@@ -11,16 +11,21 @@ import (
 
 func (a *App) side(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c.Key("sidebar")).Width(theme.SidebarWidth).Shrink(0).Background(t.Surface).
-		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Role(ui.RoleNavigation).Label("笔记侧栏").Children(func() {
+	side := ui.Column(c.Key("sidebar")).Width(theme.SidebarWidth).MinHeight(0).Background(t.Surface)
+	if a.pinnedSidebar() {
+		side.Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border)
+	} else {
+		side.FillWidth().Grow(1)
+	}
+	side.Role(ui.RoleNavigation).Label("笔记侧栏").Children(func() {
 		ui.Column(c).Padding(17, 14, 12, 14).Gap(8).Children(func() {
 			ui.SearchField(c, &a.query).Placeholder("搜索文件名或正文").Label("搜索笔记").
-				Height(33).Radius(theme.Radius).Background(t.Background).OnChange(func() {
+				Height(a.layout.target(33)).Radius(theme.Radius).Background(t.Background).OnChange(func() {
 				a.filtered = make(map[string]*bool)
 				a.buildTree()
 			})
-			b := ui.ButtonBase(c).Height(33).Radius(theme.Radius).Padding(0, 11).Gap(7).
-				Justify(ui.Start).Background(t.Accent).TextColor(t.AccentText).Label("新建笔记").KeyShortcuts(ui.Cmd, ui.KeyN)
+			b := ui.ButtonBase(c).Height(a.layout.target(33)).Radius(theme.Radius).Padding(0, 11).Gap(7).
+				Justify(ui.Start).Background(t.Accent).TextColor(t.AccentText).Label("新建笔记").KeyShortcuts(commandKey(), ui.KeyN)
 			b.Children(func() {
 				icon(c, addIcon, 15, t.AccentText)
 				ui.Text(c, "新建笔记").FontWeight(550).Grow(1).SingleLine()
@@ -29,8 +34,8 @@ func (a *App) side(c *ui.Context) {
 		})
 		ui.Row(c).Padding(2, 11, 3, 16).Gap(2).Children(func() {
 			ui.Text(c, "文件").FontSize(12).FontWeight(550).TextColor(t.TextMuted).Grow(1)
-			tool(c, addFolderIcon, "新建文件夹").OnClick(func() { a.form(newFolder, a.parentDir()) })
-			tool(c, sortIcon, "文件排序").PopoverMenuButton(func(m *ui.Menu) {
+			a.tool(c, addFolderIcon, "新建文件夹").OnClick(func() { a.form(newFolder, a.parentDir()) })
+			a.tool(c, sortIcon, "文件排序").PopoverMenuButton(func(m *ui.Menu) {
 				for i, label := range []string{"按名称排序", "按修改时间排序"} {
 					order := store.Order(i)
 					if m.Item(label).Checked(order == a.order).Chosen() {
@@ -52,7 +57,7 @@ func (a *App) side(c *ui.Context) {
 			}
 		})
 		ui.Row(c).Padding(7, 9).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-			quietButton(c, "命令面板").Grow(1).Height(30).Padding(0, 7).Gap(8).KeyShortcuts(ui.Cmd, ui.KeyK).
+			quietButton(c, "命令面板").KeepFocus().Grow(1).Height(a.layout.target(30)).Padding(0, 7).Gap(8).KeyShortcuts(commandKey(), ui.KeyK).
 				Children(func() {
 					icon(c, commandIcon, 16, t.TextMuted)
 					ui.Text(c, "命令面板").FontSize(12).TextColor(t.TextMuted).Grow(1)
@@ -72,7 +77,7 @@ func (a *App) treeRows(c *ui.Context, tree ui.TreeParts, parent string) {
 		c.Key(e.Path)
 		item := tree.Item(open)
 		chosen := a.selected == e.Path
-		row := item.Row.Height(32).Padding(0, 5, 0, 7+float32(item.Depth())*14).Gap(6).
+		row := item.Row.Height(a.layout.target(32)).Padding(0, 5, 0, 7+float32(item.Depth())*14).Gap(6).
 			Radius(theme.Radius).Label(e.Path).AccessSelected(chosen)
 		if chosen || row.Hovered() {
 			row.Background(t.SurfaceHover)
@@ -94,8 +99,8 @@ func (a *App) treeRows(c *ui.Context, tree ui.TreeParts, parent string) {
 				icon(c, fileIcon, 15, color)
 			}
 			ui.Text(c, path.Base(e.Path)).SingleLine().MinWidth(0).Grow(1).FontSize(13)
-			if chosen || row.Hovered() || row.FocusWithin() {
-				tool(c, moreIcon, e.Path+" 的操作").Size(21, 22).PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{Panel: menuPanel})
+			if a.layout.touch || chosen || row.Hovered() || row.FocusWithin() {
+				a.tool(c, moreIcon, e.Path+" 的操作").Size(a.layout.target(21), a.layout.target(22)).PopoverMenuButton(menu, ui.PopoverMenuButtonOptions{Panel: menuPanel})
 			}
 		}).OnClick(func() {
 			if open != nil {

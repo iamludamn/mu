@@ -1,0 +1,16 @@
+{
+  "name": "Mu",
+  "identifier": "com.iamludamn.mu",
+  "version": "0.1.0",
+  "main": "./cmd/app",
+  "icon": "assets/icon.png",
+  "ios": {
+    "infoPlist": {
+      "CFBundleDevelopmentRegion": "zh-Hans",
+      "CFBundleLocalizations": ["zh-Hans"],
+      "UIDeviceFamily": [2],
+      "UIFileSharingEnabled": true,
+      "LSSupportsOpeningDocumentsInPlace": true
+    }
+  }
+}

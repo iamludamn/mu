@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
@@ -44,7 +45,7 @@ func run(dir string) error {
 	}
 	mygo.App.WhenReady(func() {
 		window = mygo.NewWindow(mygo.WindowOptions{
-			Title: "Mu", Width: 1200, Height: 800, MinWidth: 760, MinHeight: 460,
+			Title: "Mu", Width: 1200, Height: 800, MinWidth: 440, MinHeight: 360,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 40, AutoHideMenuBar: true,
 			BackgroundColor: "#FFFFFF", Content: ui.View(app.View),
 		})
@@ -52,6 +53,17 @@ func run(dir string) error {
 			app.Refresh()
 			window.Invalidate()
 		})
+		if runtime.GOOS == "ios" {
+			mygo.Power.OnSuspend(func() {
+				if err := app.Flush(); err != nil {
+					log.Print(err)
+				}
+			})
+			mygo.Power.OnResume(func() {
+				app.Refresh()
+				window.Invalidate()
+			})
+		}
 		window.OnClose(func(e *mygo.CloseEvent) {
 			if err := app.Flush(); err != nil {
 				e.PreventDefault()
@@ -66,6 +78,16 @@ func run(dir string) error {
 }
 
 func main() {
+	if runtime.GOOS == "ios" {
+		documents, err := mygo.App.Path(mygo.PathDocuments)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := run(filepath.Join(documents, "notes")); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	dir := flag.String("dir", "./notes", "本地 Markdown 笔记目录")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Mu · 本地 Markdown 笔记\n用法：mdnote [-dir 目录]")

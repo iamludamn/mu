@@ -56,7 +56,8 @@ func (a *App) modal(c *ui.Context) {
 	}
 	ui.DialogBase(c.Key(int(d.kind)), &d.open, func(back, panel ui.Element) {
 		t := c.Theme()
-		back.Background(ui.RGBA(9, 9, 11, 0.22))
+		top, right, bottom, left := c.SafeArea()
+		back.Padding(top, right, bottom, left).Background(ui.RGBA(9, 9, 11, 0.22))
 		panel.Width(410).MaxWidthPercent(94).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 		if d.kind == palette {
 			panel.Width(480).Label("命令面板")
@@ -90,8 +91,9 @@ func (a *App) modal(c *ui.Context) {
 				if d.kind == newFolder {
 					hint = "文件夹名称"
 				}
-				in := ui.TextInput(c, &d.input).Placeholder(hint).Label("相对路径").Height(36).
-					Font(theme.Mono).CaretColor(theme.Blue).Background(t.Background)
+				in := ui.TextInput(c, &d.input).Placeholder(hint).Label("相对路径").Height(a.layout.target(36)).
+					Font(theme.Mono).CaretColor(theme.Blue).Background(t.Background).
+					Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnDone)
 				if d.focus {
 					in.Focus()
 					if d.kind == renameItem || d.kind == saveCopy {
@@ -111,11 +113,11 @@ func (a *App) modal(c *ui.Context) {
 			ui.Text(c, d.message).FontSize(12).TextColor(t.TextMuted).Role(ui.RoleAlert)
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			cancel := ui.Button(c, "取消").OnClick(func() { d.open = false })
+			cancel := ui.Button(c, "取消").KeepFocus().Height(a.layout.target(30)).OnClick(func() { d.open = false })
 			if d.kind == deleteItem {
 				cancel.AutoFocus()
 			}
-			ui.PrimaryButton(c, submit).Disabled(d.kind != deleteItem && strings.TrimSpace(d.input) == "").OnClick(a.submit)
+			ui.PrimaryButton(c, submit).KeepFocus().Height(a.layout.target(30)).Disabled(d.kind != deleteItem && strings.TrimSpace(d.input) == "").OnClick(a.submit)
 		})
 	})
 }
@@ -161,6 +163,7 @@ func (a *App) applyForm() error {
 		}
 		a.bind(name, "")
 		a.setMode(edit)
+		a.drawer, a.focusEditor = false, true
 	case saveCopy:
 		a.edited()
 		if err := a.draft.SaveAs(name); err != nil {
@@ -168,6 +171,7 @@ func (a *App) applyForm() error {
 		}
 		a.current = name
 		a.setMode(edit)
+		a.drawer, a.focusEditor = false, true
 	case newFolder:
 		if err := a.files.Mkdir(name); err != nil {
 			return err

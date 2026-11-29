@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 
@@ -41,6 +42,8 @@ type App struct {
 	words             int
 	mode              int
 	sidebar, dark     bool
+	drawer            bool
+	layout            viewport
 	focusEditor       bool
 	startEditor       bool
 	md                markdown.Options
@@ -52,7 +55,7 @@ func New(files *store.Store, wake func()) (*App, error) {
 	a := &App{
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
 		expanded: make(map[string]*bool), filtered: make(map[string]*bool),
-		sidebar: true, mode: preview,
+		sidebar: true, mode: preview, layout: viewport{touch: runtime.GOOS == "ios"},
 	}
 	a.md.OnTask = a.checkTask
 	if err := a.scan(); err != nil {
@@ -110,6 +113,7 @@ func (a *App) open(name string) error {
 	for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
 		*a.branch(parent) = true
 	}
+	a.drawer = false
 	return nil
 }
 
@@ -205,7 +209,7 @@ func (a *App) report(err error) {
 
 func (a *App) setMode(mode int) {
 	a.mode = mode
-	a.focusEditor = mode != preview
+	a.focusEditor = mode != preview && !a.layout.touch
 }
 
 func (a *App) parentDir() string {

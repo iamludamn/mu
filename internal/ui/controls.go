@@ -29,10 +29,17 @@ var (
 )
 
 func shortcut(key string) string {
-	if runtime.GOOS == "darwin" {
+	if commandKey() == ui.Super {
 		return "⌘" + key
 	}
 	return "Ctrl+" + key
+}
+
+func commandKey() ui.Modifiers {
+	if runtime.GOOS == "ios" {
+		return ui.Super
+	}
+	return ui.Cmd
 }
 
 func icon(c *ui.Context, image *ui.SVG, size float32, color ui.Color) {
@@ -51,8 +58,9 @@ func quietButton(c *ui.Context, label string) ui.Element {
 	return b
 }
 
-func tool(c *ui.Context, image *ui.SVG, label string) ui.Element {
-	b := quietButton(c, label).Size(26, 26).Tooltip(label)
+func (a *App) tool(c *ui.Context, image *ui.SVG, label string) ui.Element {
+	size := a.layout.target(26)
+	b := quietButton(c, label).Size(size, size).Tooltip(label)
 	return b.Children(func() { icon(c, image, 15, c.Theme().TextMuted) })
 }
 

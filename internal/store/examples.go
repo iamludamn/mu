@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -21,7 +22,16 @@ func (s *Store) SeedOnce(stateDir string) error {
 	if err := os.MkdirAll(markers, 0o700); err != nil {
 		return err
 	}
-	marker := filepath.Join(markers, fmt.Sprintf("%x", sha256.Sum256([]byte(s.Dir()))))
+	key := s.Dir()
+	if runtime.GOOS == "ios" {
+		// iPadOS can relocate the data container when updating the app.
+		var err error
+		key, err = filepath.Rel(stateDir, key)
+		if err != nil {
+			return err
+		}
+	}
+	marker := filepath.Join(markers, fmt.Sprintf("%x", sha256.Sum256([]byte(key))))
 	first, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return nil

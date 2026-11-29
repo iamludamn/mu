@@ -20,16 +20,26 @@ func (a *App) workspace(c *ui.Context) {
 		})
 		return
 	}
-	gutter := float32(36)
-	if a.mode == split {
-		gutter = 22
+	width := a.layout.width
+	if a.pinnedSidebar() {
+		width -= theme.SidebarWidth
 	}
-	ui.Row(c.Key(a.current)).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+	stacked := a.mode == split && width < 780
+	gutter, top := float32(36), float32(38)
+	if width < 550 || a.mode == split {
+		gutter = 22
+		top = 22
+	}
+	panes := ui.Row(c.Key(a.current)).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
+	if stacked {
+		panes.Column()
+	}
+	panes.Children(func() {
 		// Keep the native editor mounted so mode changes preserve its undo history.
-		ui.Column(c.Key("source")).Hidden(a.mode == preview).Grow(1).Basis(0).MinWidth(0).
+		ui.Column(c.Key("source")).Hidden(a.mode == preview).Grow(1).Basis(0).MinWidth(0).MinHeight(0).
 			AlignItems(ui.Center).Padding(0, gutter).Children(func() {
 			in := ui.TextAreaBufferBase(c, a.buffer).FillWidth().MaxWidth(theme.Measure).Grow(1).MinHeight(0).
-				Padding(38, 0, 48, 0).FontSize(theme.BodySize).LineHeight(theme.Leading).CaretColor(theme.Blue).
+				Padding(top, 0, 32, 0).FontSize(theme.BodySize).LineHeight(theme.Leading).CaretColor(theme.Blue).
 				FocusRing(false).Label("Markdown 原文").Placeholder("写下第一行…").OnChange(a.edited)
 			if a.startEditor {
 				in.SetTextSelection(0, 0)
@@ -40,12 +50,14 @@ func (a *App) workspace(c *ui.Context) {
 				a.focusEditor = false
 			}
 		})
-		if a.mode == split {
+		if stacked {
+			ui.Box(c).Height(1).Shrink(0).Background(c.Theme().Border)
+		} else if a.mode == split {
 			ui.Box(c).Width(1).Shrink(0).Background(c.Theme().Border)
 		}
 		if a.mode != edit {
-			ui.Scroll(c.Key("preview")).Grow(1).Basis(0).MinWidth(0).Label("Markdown 预览").
-				Padding(38, gutter, 58, gutter).AlignItems(ui.Center).Children(func() {
+			ui.Scroll(c.Key("preview")).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Label("Markdown 预览").
+				Padding(top, gutter, 58, gutter).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).FillWidth().MaxWidth(theme.Measure).Shrink(0).Children(func() {
 					if stamp := a.catalog[a.current].Modified; !stamp.IsZero() {
 						ui.Row(c).Gap(6).Margin(0, 0, 12, 0).Children(func() {

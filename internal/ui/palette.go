@@ -19,6 +19,7 @@ type command struct {
 }
 
 func (a *App) openPalette() {
+	a.drawer = false
 	a.dialog = dialog{open: true, kind: palette, focus: true}
 	a.filterCommands()
 }
@@ -56,7 +57,7 @@ func (a *App) filterCommands() {
 		label, image = "切换到亮色主题", sunIcon
 	}
 	add(label, "", label, image, a.toggleTheme)
-	add("折叠或展开侧栏", shortcut("\\"), "折叠或展开侧栏", panelIcon, func() { a.sidebar = !a.sidebar })
+	add("折叠或展开侧栏", shortcut("\\"), "折叠或展开侧栏", panelIcon, a.toggleSidebar)
 	slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
 	d.selection = 0
 	d.list.ScrollIntoView(0)
@@ -100,8 +101,9 @@ func (a *App) paletteView(c *ui.Context) {
 	t, d := c.Theme(), &a.dialog
 	ui.Row(c).Height(52).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		icon(c, searchIcon, 18, t.TextMuted)
-		in := ui.TextInputBase(c.Key("command-query"), &d.input).Grow(1).Height(36).
-			FocusRing(false).CaretColor(theme.Blue).FontSize(15).Label("查找命令或笔记").Placeholder("查找命令或笔记…")
+		in := ui.TextInputBase(c.Key("command-query"), &d.input).Grow(1).Height(a.layout.target(36)).
+			FocusRing(false).CaretColor(theme.Blue).FontSize(15).Label("查找命令或笔记").Placeholder("查找命令或笔记…").
+			Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 		if d.focus {
 			in.Focus()
 			d.focus = false
@@ -121,15 +123,20 @@ func (a *App) paletteView(c *ui.Context) {
 			d.list.ScrollIntoView(d.selection)
 			return true
 		})
-		mono(c, "Esc").Border(1, t.Border).Radius(4).Padding(1, 5)
+		if a.layout.touch {
+			a.tool(c, closeIcon, "关闭命令面板").KeepFocus().OnClick(func() { d.open = false })
+		} else {
+			mono(c, "Esc").Border(1, t.Border).Radius(4).Padding(1, 5)
+		}
 	})
 	if len(d.results) == 0 {
 		ui.Text(c, "没有匹配的命令或笔记").Padding(20).TextColor(t.TextMuted)
 	} else {
-		h := float32(min(len(d.results), 7)*35 + 12)
+		rowHeight := a.layout.target(35)
+		h := min(float32(min(len(d.results), 7))*rowHeight+12, max(rowHeight+12, a.layout.height-108))
 		ui.List(c, &d.list, len(d.results), func(i int) {
 			item := d.results[i]
-			b := quietButton(c, item.title).KeepFocus().Height(35).Justify(ui.Start).Gap(9).Padding(0, 10)
+			b := quietButton(c, item.title).KeepFocus().Height(rowHeight).Justify(ui.Start).Gap(9).Padding(0, 10)
 			if i == d.selection {
 				b.Background(t.SurfaceHover)
 			}
@@ -141,6 +148,9 @@ func (a *App) paletteView(c *ui.Context) {
 				}
 			}).OnClick(func() { a.runCommand(i) })
 		}).Height(h).Padding(6).Label("匹配结果")
+	}
+	if a.layout.touch {
+		return
 	}
 	ui.Row(c).Padding(7, 15).Gap(16).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 		mono(c, "↑ ↓  选择")

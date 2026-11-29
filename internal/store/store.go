@@ -1,0 +1,228 @@
+package store
+
+import (
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+var (
+	ErrPath     = errors.New("路径必须位于笔记目录内，且不能经过符号链接")
+	ErrNote     = errors.New("请选择 UTF-8 编码的 .md 文件")
+	ErrConflict = errors.New("磁盘上的笔记已更改，请将当前编辑另存为副本")
+)
+
+type Store struct {
+	root *os.Root
+	mu   sync.Mutex
+}
+
+func Open(dir string) (*Store, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return nil, err
+	}
+	abs, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(abs)
+	if err != nil {
+		return nil, err
+	}
+	return &Store{root: root}, nil
+}
+
+func (s *Store) Dir() string  { return s.root.Name() }
+func (s *Store) Close() error { return s.root.Close() }
+
+func isNote(name string) bool { return strings.EqualFold(path.Ext(name), ".md") }
+
+// os.Root also enforces confinement if a path changes between validation and use.
+func (s *Store) check(name string) error {
+	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || !filepath.IsLocal(filepath.FromSlash(name)) {
+		return fmt.Errorf("%w: %q", ErrPath, name)
+	}
+	var prefix string
+	for part := range strings.SplitSeq(name, "/") {
+		prefix = path.Join(prefix, part)
+		info, err := s.root.Lstat(prefix)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%w: %s", ErrPath, prefix)
+		}
+	}
+	return nil
+}
+
+func (s *Store) entryInfo(name string) (fs.FileInfo, error) {
+	if err := s.check(name); err != nil {
+		return nil, err
+	}
+	info, err := s.root.Lstat(name)
+	if err == nil && !info.IsDir() && !(info.Mode().IsRegular() && isNote(name)) {
+		return nil, ErrNote
+	}
+	return info, err
+}
+
+func (s *Store) Read(name string) (string, error) {
+	info, err := s.entryInfo(name)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", ErrNote
+	}
+	b, err := s.root.ReadFile(name)
+	if err != nil {
+		return "", err
+	}
+	if !utf8.Valid(b) {
+		return "", ErrNote
+	}
+	return string(b), nil
+}
+
+func writeAndClose(f *os.File, text string) error {
+	_, err := f.WriteString(text)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
+}
+
+func (s *Store) Create(name, text string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.check(name); err != nil {
+		return err
+	}
+	if !isNote(name) || !utf8.ValidString(text) {
+		return ErrNote
+	}
+	f, err := s.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if err := writeAndClose(f, text); err != nil {
+		return errors.Join(err, s.root.Remove(name))
+	}
+	return nil
+}
+
+func (s *Store) Mkdir(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.check(name); err != nil {
+		return err
+	}
+	return s.root.Mkdir(name, 0o755)
+}
+
+// Save only replaces the version this editor opened or last saved.
+func (s *Store) Save(name, previous, text string) (time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, err := s.entryInfo(name)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if info.IsDir() || !utf8.ValidString(text) {
+		return time.Time{}, ErrNote
+	}
+	tmp := path.Join(path.Dir(name), ".mu-"+rand.Text())
+	f, err := s.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer s.root.Remove(tmp)
+	if err := f.Chmod(info.Mode().Perm()); err != nil {
+		f.Close()
+		return time.Time{}, err
+	}
+	if err := writeAndClose(f, text); err != nil {
+		return time.Time{}, err
+	}
+	stamp, err := s.root.Stat(tmp)
+	if err != nil {
+		return time.Time{}, err
+	}
+	current, err := s.Read(name)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if current != previous && current != text {
+		return time.Time{}, ErrConflict
+	}
+	if err := s.root.Rename(tmp, name); err != nil {
+		return time.Time{}, err
+	}
+	return stamp.ModTime(), nil
+}
+
+func (s *Store) Rename(oldName, newName string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, err := s.entryInfo(oldName)
+	if err != nil {
+		return err
+	}
+	if err := s.check(newName); err != nil {
+		return err
+	}
+	if !info.IsDir() && !isNote(newName) {
+		return ErrNote
+	}
+	if oldName == newName {
+		return nil
+	}
+	if dest, err := s.root.Lstat(newName); !errors.Is(err, fs.ErrNotExist) {
+		if err != nil {
+			return err
+		}
+		if os.SameFile(info, dest) && strings.EqualFold(oldName, newName) {
+			// A case-insensitive lookup can find the old spelling. Two real
+			// names for the same inode are separate entries and must not merge.
+			siblings, err := fs.ReadDir(s.root.FS(), path.Dir(newName))
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(siblings, func(d fs.DirEntry) bool { return d.Name() == path.Base(newName) }) {
+				return s.root.Rename(oldName, newName)
+			}
+		}
+		return fmt.Errorf("%s: %w", newName, fs.ErrExist)
+	}
+	return s.root.Rename(oldName, newName)
+}
+
+func (s *Store) Delete(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, err := s.entryInfo(name)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return s.root.RemoveAll(name)
+	}
+	return s.root.Remove(name)
+}

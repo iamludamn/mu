@@ -1,0 +1,257 @@
+package store
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+func workspace(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(t.TempDir())
+	must(t, err)
+	t.Cleanup(func() { must(t, s.Close()) })
+	return s
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, s *Store, name string) string {
+	t.Helper()
+	text, err := s.Read(name)
+	must(t, err)
+	return text
+}
+
+func TestFileLifecycle(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Mkdir("手稿"))
+	must(t, s.Create("手稿/雨.md", "初稿\r\n"))
+	if err := s.Create("手稿/雨.md", "覆盖"); !errors.Is(err, fs.ErrExist) {
+		t.Fatal(err)
+	}
+	if got := read(t, s, "手稿/雨.md"); got != "初稿\r\n" {
+		t.Fatal(got)
+	}
+	_, err := s.Save("手稿/雨.md", "初稿\r\n", "定稿\r\n")
+	must(t, err)
+	must(t, s.Rename("手稿/雨.md", "手稿/雨夜.MD"))
+	must(t, s.Rename("手稿", "归档"))
+	if got := read(t, s, "归档/雨夜.MD"); got != "定稿\r\n" {
+		t.Fatal(got)
+	}
+	must(t, s.Create("占用.md", "保留"))
+	if err := s.Rename("归档/雨夜.MD", "占用.md"); !errors.Is(err, fs.ErrExist) {
+		t.Fatal(err)
+	}
+	must(t, s.Delete("归档/雨夜.MD"))
+	must(t, s.Create("归档/另一篇.md", ""))
+	must(t, s.Delete("归档"))
+	if _, err := s.Read("归档/另一篇.md"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if got := read(t, s, "占用.md"); got != "保留" {
+		t.Fatal(got)
+	}
+}
+
+func TestSearchAndSort(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Mkdir("field"))
+	must(t, s.Create("field/雨.md", "Storm\n屋檐"))
+	must(t, s.Create("a.md", "旧闻"))
+	must(t, s.Create("b.MD", "新篇"))
+	must(t, os.WriteFile(filepath.Join(s.Dir(), "ignore.txt"), []byte("storm"), 0o644))
+	start := time.Unix(1_700_000_000, 0)
+	for i, name := range []string{"field/雨.md", "a.md", "b.MD"} {
+		stamp := start.Add(time.Duration(i) * time.Hour)
+		must(t, os.Chtimes(filepath.Join(s.Dir(), name), stamp, stamp))
+	}
+	catalog, err := s.Scan(nil)
+	must(t, err)
+	names := func(q string, order Order) []string {
+		var got []string
+		for _, e := range catalog.Search(q, order) {
+			got = append(got, e.Path)
+		}
+		return got
+	}
+	for _, q := range []string{"雨", " STorM ", "屋檐", "FIELd"} {
+		if got := names(q, ByName); !slices.Equal(got, []string{"field", "field/雨.md"}) {
+			t.Errorf("%q: %v", q, got)
+		}
+	}
+	if got := names("", ByModified); !slices.Equal(got, []string{"field", "b.MD", "a.md", "field/雨.md"}) {
+		t.Fatal(got)
+	}
+	if got := names("", ByName); !slices.Equal(got, []string{"field", "a.md", "b.MD", "field/雨.md"}) {
+		t.Fatal(got)
+	}
+	if got := names("ignore", ByName); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
+func TestRejectUnsafePaths(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Create("keep.md", "inside"))
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "keep.md")
+	must(t, os.WriteFile(secret, []byte("outside"), 0o600))
+	names := []string{"", ".", "..", "/absolute.md", "../keep.md", "a/../keep.md", "a//b.md", "C:/keep.md", `..\keep.md`, "a\x00.md"}
+	if err := os.Symlink(outside, filepath.Join(s.Dir(), "link")); err == nil {
+		must(t, os.Symlink(secret, filepath.Join(s.Dir(), "linked.md")))
+		names = append(names, "link", "link/keep.md", "linked.md")
+		index, err := s.Scan(nil)
+		must(t, err)
+		if len(index) != 1 {
+			t.Fatal(index)
+		}
+	}
+	for _, name := range names {
+		_, readErr := s.Read(name)
+		_, saveErr := s.Save(name, "", "changed")
+		for _, err := range []error{readErr, saveErr, s.Create(name, ""), s.Mkdir(name), s.Delete(name), s.Rename("keep.md", name), s.Rename(name, "to.md")} {
+			if !errors.Is(err, ErrPath) {
+				t.Fatalf("path %q: %v", name, err)
+			}
+		}
+	}
+	if b, err := os.ReadFile(secret); err != nil || string(b) != "outside" {
+		t.Fatal(string(b), err)
+	}
+	must(t, os.WriteFile(filepath.Join(s.Dir(), "other.txt"), []byte("hello"), 0o644))
+	if !errors.Is(s.Delete("other.txt"), ErrNote) || !errors.Is(s.Rename("keep.md", "other.txt"), ErrNote) || !errors.Is(s.Create("other.txt", ""), ErrNote) {
+		t.Fatal("non-Markdown file accepted")
+	}
+}
+
+func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
+	state := t.TempDir()
+	s := workspace(t)
+	must(t, s.SeedOnce(state))
+	first, err := s.Scan(nil)
+	must(t, err)
+	count := 0
+	for _, e := range first {
+		if !e.Dir {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatal(first)
+	}
+	must(t, s.SeedOnce(state))
+	next, err := s.Scan(nil)
+	must(t, err)
+	if !reflect.DeepEqual(first, next) {
+		t.Fatal("reseeded workspace")
+	}
+	for _, e := range first {
+		if filepath.Dir(e.Path) == "." {
+			must(t, s.Delete(e.Path))
+		}
+	}
+	must(t, s.SeedOnce(state))
+	empty, err := os.ReadDir(s.Dir())
+	must(t, err)
+	if len(empty) != 0 {
+		t.Fatal(empty)
+	}
+	used := workspace(t)
+	must(t, os.WriteFile(filepath.Join(used.Dir(), "unrelated.txt"), nil, 0o644))
+	must(t, used.SeedOnce(state))
+	entries, err := os.ReadDir(used.Dir())
+	must(t, err)
+	if len(entries) != 1 {
+		t.Fatal(entries)
+	}
+}
+
+func TestDebounceAndFlush(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Create("a.md", "one"))
+	synctest.Test(t, func(t *testing.T) {
+		var saved atomic.Int32
+		d := s.Draft("a.md", "one", func() { saved.Add(1) })
+		d.Edit("two")
+		time.Sleep(400 * time.Millisecond)
+		d.Edit("three")
+		time.Sleep(499 * time.Millisecond)
+		synctest.Wait()
+		if got := read(t, s, "a.md"); got != "one" || !d.State().Dirty || saved.Load() != 0 {
+			t.Fatal(got, d.State(), saved.Load())
+		}
+		time.Sleep(time.Millisecond)
+		synctest.Wait()
+		if got := read(t, s, "a.md"); got != "three" || d.State().Dirty || saved.Load() != 1 {
+			t.Fatal(got, d.State(), saved.Load())
+		}
+		d.Edit("four")
+		must(t, d.Flush())
+		must(t, s.Rename("a.md", "b.md"))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if got := read(t, s, "b.md"); got != "four" || saved.Load() != 1 {
+			t.Fatal(got, saved.Load())
+		}
+		if _, err := s.Read("a.md"); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestFailedSavePreservesBothVersions(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Create("a.md", "original"))
+	d := s.Draft("a.md", "original", nil)
+	must(t, os.WriteFile(filepath.Join(s.Dir(), "a.md"), []byte("external"), 0o644))
+	d.Edit("mine")
+	if err := d.Flush(); !errors.Is(err, ErrConflict) || !d.State().Dirty {
+		t.Fatal(err, d.State())
+	}
+	if got := read(t, s, "a.md"); got != "external" {
+		t.Fatal(got)
+	}
+	must(t, os.WriteFile(filepath.Join(s.Dir(), "a.md"), []byte("original"), 0o644))
+	must(t, d.Flush())
+	if got := read(t, s, "a.md"); got != "mine" || d.State().Dirty {
+		t.Fatal(got, d.State())
+	}
+}
+
+func TestConflictCanBeSavedAsNewNote(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Create("a.md", "initial"))
+	d := s.Draft("a.md", "initial", nil)
+	must(t, os.WriteFile(filepath.Join(s.Dir(), "a.md"), []byte("external"), 0o644))
+	d.Edit("draft")
+	if err := d.Flush(); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
+	}
+	d.Edit("initial")
+	if !d.State().Dirty {
+		t.Fatal("disk differs even after undo")
+	}
+	if err := d.SaveAs("a.md"); !errors.Is(err, fs.ErrExist) {
+		t.Fatal(err)
+	}
+	must(t, d.SaveAs("copy.md"))
+	d.Edit("recovered")
+	must(t, d.Flush())
+	if read(t, s, "a.md") != "external" || read(t, s, "copy.md") != "recovered" {
+		t.Fatal("wrong file after saving a copy")
+	}
+}

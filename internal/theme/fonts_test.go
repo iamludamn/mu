@@ -18,7 +18,7 @@ func TestProseUsesSerifGlyphs(t *testing.T) {
 	}
 	for _, sample := range []struct{ text, family string }{
 		{"Ag", "Newsreader"},
-		{"永门骨直", "Source Han Serif CN"},
+		{"\u6c38\u95e8\u9aa8\u76f4", "Source Han Serif CN"},
 	} {
 		family := sample.family
 		if !registered[family] {

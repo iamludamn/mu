@@ -79,17 +79,17 @@ func (a *App) messages(c *ui.Context, state store.SaveState) {
 		if state.Err != nil {
 			message := state.Err.Error()
 			if errors.Is(state.Err, fs.ErrNotExist) {
-				message = "磁盘上的笔记已被移除"
+				message = "This note was removed from disk"
 			}
-			ui.Text(c, "保存失败 · "+message).Role(ui.RoleAlert).FontSize(12).MinWidth(0)
+			ui.Text(c, "Could not save · "+message).Role(ui.RoleAlert).FontSize(12).MinWidth(0)
 			ui.Row(c).Gap(8).Children(func() {
-				ui.Button(c, "另存为").Height(a.layout.target(28)).OnClick(func() { a.form(saveCopy, a.current) })
-				ui.Button(c, "放弃更改").Height(a.layout.target(28)).OnClick(func() { a.form(discardDraft, a.current) })
-				ui.Button(c, "重试").Height(a.layout.target(28)).OnClick(func() { a.report(a.Flush()) })
+				ui.Button(c, "Save as").Height(a.layout.target(28)).OnClick(func() { a.form(saveCopy, a.current) })
+				ui.Button(c, "Discard changes").Height(a.layout.target(28)).OnClick(func() { a.form(discardDraft, a.current) })
+				ui.Button(c, "Retry").Height(a.layout.target(28)).OnClick(func() { a.report(a.Flush()) })
 			})
 		} else {
 			ui.Text(c, a.notice).Role(ui.RoleAlert).FontSize(12).TextColor(t.Text).Grow(1).MinWidth(0)
-			a.tool(c, closeIcon, "关闭提示").OnClick(func() { a.notice = "" })
+			a.tool(c, closeIcon, "Dismiss").OnClick(func() { a.notice = "" })
 		}
 	})
 }

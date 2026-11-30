@@ -39,8 +39,8 @@ func read(t *testing.T, s *Store, name string) string {
 
 func TestUntitledFilesAndFirstLineTitles(t *testing.T) {
 	s := workspace(t)
-	must(t, s.Mkdir("手稿"))
-	must(t, s.Create("手稿/未命名笔记.md", "保留"))
+	must(t, s.Mkdir("Drafts"))
+	must(t, s.Create("Drafts/Untitled.md", "Keep"))
 	other, err := Open(s.Dir())
 	must(t, err)
 	defer other.Close()
@@ -51,7 +51,7 @@ func TestUntitledFilesAndFirstLineTitles(t *testing.T) {
 	results := make(chan result, 2)
 	for _, client := range []*Store{s, other} {
 		go func() {
-			e, err := client.CreateUntitled("手稿")
+			e, err := client.CreateUntitled("Drafts")
 			results <- result{e, err}
 		}()
 	}
@@ -64,77 +64,99 @@ func TestUntitledFilesAndFirstLineTitles(t *testing.T) {
 			t.Fatal(r.entry)
 		}
 	}
-	if !names["手稿/未命名笔记 2.md"] || !names["手稿/未命名笔记 3.md"] || read(t, s, "手稿/未命名笔记.md") != "保留" {
+	if !names["Drafts/Untitled 2.md"] || !names["Drafts/Untitled 3.md"] || read(t, s, "Drafts/Untitled.md") != "Keep" {
 		t.Fatal(names)
 	}
-	for _, dir := range []string{"", "../other", "手稿/../手稿", ".hidden", "/tmp"} {
+	for _, dir := range []string{"", "../other", "Drafts/../Drafts", ".hidden", "/tmp"} {
 		if _, err := s.CreateUntitled(dir); !errors.Is(err, ErrPath) {
 			t.Fatalf("invalid directory %q: %v", dir, err)
 		}
 	}
-	const name = "手稿/未命名笔记 2.md"
-	const source = "\r\n\r\n**河岸**手记\r\n渡口的芦苇。\r\n"
+	const name = "Drafts/Untitled 2.md"
+	const source = "\r\n\r\n**River** notes\r\nReeds by the ferry.\r\n"
 	_, err = s.Save(name, "", source)
 	must(t, err)
 	catalog, err := s.Scan(nil)
 	must(t, err)
 	e := catalog[name]
-	if e.Title() != "河岸手记" || e.Excerpt != "渡口的芦苇。" || len(catalog.Search("河岸手记", ByModified)) != 2 || read(t, s, name) != source {
+	if e.Title() != "River notes" || e.Excerpt != "Reeds by the ferry." || len(catalog.Search("River notes", ByModified)) != 2 || read(t, s, name) != source {
 		t.Fatalf("title=%q excerpt=%q", e.Title(), e.Excerpt)
 	}
 	catalog.Update(name, "", e.Modified)
-	if entry := catalog[name]; entry.Title() != "未命名笔记 2" || entry.Excerpt != "" {
+	if entry := catalog[name]; entry.Title() != "Untitled 2" || entry.Excerpt != "" {
 		t.Fatal(entry)
 	}
-	must(t, s.Rename(name, "手稿/河边.md"))
+	must(t, s.Rename(name, "Drafts/Riverside.md"))
 	catalog, err = s.Scan(catalog)
 	must(t, err)
-	if got := catalog["手稿/河边.md"].Title(); got != "河边" {
+	if got := catalog["Drafts/Riverside.md"].Title(); got != "Riverside" {
 		t.Fatal(got)
 	}
 }
 
 func TestFileLifecycle(t *testing.T) {
 	s := workspace(t)
-	must(t, s.Mkdir("手稿"))
-	must(t, s.Create("手稿/雨.md", "初稿\r\n"))
-	if err := s.Create("手稿/雨.md", "覆盖"); !errors.Is(err, fs.ErrExist) {
+	must(t, s.Mkdir("Drafts"))
+	must(t, s.Create("Drafts/Rain.md", "First draft\r\n"))
+	if err := s.Create("Drafts/Rain.md", "Overwrite"); !errors.Is(err, fs.ErrExist) {
 		t.Fatal(err)
 	}
-	if got := read(t, s, "手稿/雨.md"); got != "初稿\r\n" {
+	if got := read(t, s, "Drafts/Rain.md"); got != "First draft\r\n" {
 		t.Fatal(got)
 	}
-	_, err := s.Save("手稿/雨.md", "初稿\r\n", "定稿\r\n")
+	_, err := s.Save("Drafts/Rain.md", "First draft\r\n", "Final draft\r\n")
 	must(t, err)
-	must(t, s.Rename("手稿/雨.md", "手稿/雨夜.MD"))
-	must(t, s.Rename("手稿", "归档"))
-	if got := read(t, s, "归档/雨夜.MD"); got != "定稿\r\n" {
+	must(t, s.Rename("Drafts/Rain.md", "Drafts/Rain at Night.MD"))
+	must(t, s.Rename("Drafts", "Archive"))
+	if got := read(t, s, "Archive/Rain at Night.MD"); got != "Final draft\r\n" {
 		t.Fatal(got)
 	}
-	must(t, s.Create("占用.md", "保留"))
-	if err := s.Rename("归档/雨夜.MD", "占用.md"); !errors.Is(err, fs.ErrExist) {
+	must(t, s.Create("Existing.md", "Keep"))
+	if err := s.Rename("Archive/Rain at Night.MD", "Existing.md"); !errors.Is(err, fs.ErrExist) {
 		t.Fatal(err)
 	}
-	must(t, s.Delete("归档/雨夜.MD"))
-	must(t, s.Create("归档/另一篇.md", ""))
-	must(t, s.Delete("归档"))
-	if _, err := s.Read("归档/另一篇.md"); !errors.Is(err, fs.ErrNotExist) {
+	must(t, s.Delete("Archive/Rain at Night.MD"))
+	must(t, s.Create("Archive/Another note.md", ""))
+	must(t, s.Delete("Archive"))
+	if _, err := s.Read("Archive/Another note.md"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
-	if got := read(t, s, "占用.md"); got != "保留" {
+	if got := read(t, s, "Existing.md"); got != "Keep" {
 		t.Fatal(got)
+	}
+}
+
+func TestLegacyUntitledFilesKeepTheirDisplayTitles(t *testing.T) {
+	const stem = "\u672a\u547d\u540d\u7b14\u8bb0"
+	const body = "# Morning ferry\r\n\r\nFirst crossing of the day.\r\n"
+	s := workspace(t)
+	for _, name := range []string{stem, stem + " 2", stem + " 02"} {
+		must(t, s.Create(name+".md", body))
+	}
+	catalog, err := s.Scan(nil)
+	must(t, err)
+	for _, name := range []string{stem, stem + " 2"} {
+		if got := catalog[name+".md"].Title(); got != "Morning ferry" {
+			t.Errorf("display title for %q: %q", name, got)
+		}
+		if read(t, s, name+".md") != body {
+			t.Errorf("indexing changed %q", name)
+		}
+	}
+	if got := catalog[stem+" 02.md"].Title(); got != stem+" 02" {
+		t.Errorf("explicit filename lost its title: %q", got)
 	}
 }
 
 func TestSearchAndSort(t *testing.T) {
 	s := workspace(t)
 	must(t, s.Mkdir("field"))
-	must(t, s.Create("field/雨.md", "Storm\n屋檐"))
-	must(t, s.Create("a.md", "旧闻"))
-	must(t, s.Create("b.MD", "新篇"))
+	must(t, s.Create("field/Rain.md", "Storm\nEaves"))
+	must(t, s.Create("a.md", "Old news"))
+	must(t, s.Create("b.MD", "New entry"))
 	must(t, os.WriteFile(filepath.Join(s.Dir(), "ignore.txt"), []byte("storm"), 0o644))
 	start := time.Unix(1_700_000_000, 0)
-	for i, name := range []string{"field/雨.md", "a.md", "b.MD"} {
+	for i, name := range []string{"field/Rain.md", "a.md", "b.MD"} {
 		stamp := start.Add(time.Duration(i) * time.Hour)
 		must(t, os.Chtimes(filepath.Join(s.Dir(), name), stamp, stamp))
 	}
@@ -147,15 +169,15 @@ func TestSearchAndSort(t *testing.T) {
 		}
 		return got
 	}
-	for _, q := range []string{"雨", " STorM ", "屋檐", "FIELd"} {
-		if got := names(q, ByName); !slices.Equal(got, []string{"field", "field/雨.md"}) {
+	for _, q := range []string{"Rain", " STorM ", "Eaves", "FIELd"} {
+		if got := names(q, ByName); !slices.Equal(got, []string{"field", "field/Rain.md"}) {
 			t.Errorf("%q: %v", q, got)
 		}
 	}
-	if got := names("", ByModified); !slices.Equal(got, []string{"field", "b.MD", "a.md", "field/雨.md"}) {
+	if got := names("", ByModified); !slices.Equal(got, []string{"field", "b.MD", "a.md", "field/Rain.md"}) {
 		t.Fatal(got)
 	}
-	if got := names("", ByName); !slices.Equal(got, []string{"field", "a.md", "b.MD", "field/雨.md"}) {
+	if got := names("", ByName); !slices.Equal(got, []string{"field", "a.md", "b.MD", "field/Rain.md"}) {
 		t.Fatal(got)
 	}
 	if got := names("ignore", ByName); len(got) != 0 {
@@ -327,7 +349,7 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	must(t, err)
 	b, err := workspace(t).Prepare(config)
 	must(t, err)
-	settings := Session{Current: "日记.md", Dark: true, Order: ByModified}
+	settings := Session{Current: "Journal.md", Dark: true, Order: ByModified}
 	must(t, a.Save(settings))
 	got, err := a.Load()
 	must(t, err)
@@ -339,10 +361,10 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	if got != (Session{}) {
 		t.Fatal("preferences leaked to another workspace", got)
 	}
-	must(t, os.WriteFile(a.path, []byte(`{"current":"日记.md","mode":"split","dark":true}`), 0o600))
+	must(t, os.WriteFile(a.path, []byte(`{"current":"Journal.md","mode":"split","dark":true}`), 0o600))
 	legacy, err := a.Load()
 	must(t, err)
-	if legacy.Current != "日记.md" || !legacy.Dark {
+	if legacy.Current != "Journal.md" || !legacy.Dark {
 		t.Fatal("old workspace session lost", legacy)
 	}
 	must(t, os.WriteFile(a.path, []byte("{broken"), 0o600))
@@ -369,8 +391,8 @@ func TestPortableSessionSurvivesContainerRelocation(t *testing.T) {
 	state, err := s.prepare(filepath.Join(alias, "Library", "Mu"), true)
 	must(t, err)
 	must(t, state.Save(Session{Dark: true}))
-	must(t, s.Delete("方法"))
-	must(t, s.Delete("雨落在三种屋面.md"))
+	must(t, s.Delete("Methods"))
+	must(t, s.Delete("Rain on Three Roofs.md"))
 	must(t, s.Close())
 	must(t, os.Rename(original, moved))
 	s, err = Open(filepath.Join(moved, "Documents", "notes"))
@@ -435,12 +457,12 @@ func TestConflictCanBeSavedAsNewNote(t *testing.T) {
 
 func TestLibraryExcerptsAndFullTextSearch(t *testing.T) {
 	files := workspace(t)
-	raw := "# 河岸\n\n沿岸的**青石**仍然温热，见[手记](notes.md)。\n\n> 第二天再来。\n\n" + strings.Repeat("水", 1000) + "NeedleFarFromPreview"
-	must(t, files.Create("河岸.md", raw))
+	raw := "# Riverbank\n\nThe **stone** is still warm. See the [notes](notes.md).\n\n> Return tomorrow.\n\n" + strings.Repeat("\u6c34", 1000) + "NeedleFarFromPreview"
+	must(t, files.Create("Riverbank.md", raw))
 	c, err := files.Scan(nil)
 	must(t, err)
-	e := c["河岸.md"]
-	if e.Title() != "河岸" || !strings.HasPrefix(e.Excerpt, "沿岸的青石仍然温热，见手记。\n\n第二天再来。") || strings.Contains(e.Excerpt, "Needle") || !utf8.ValidString(e.Excerpt) {
+	e := c["Riverbank.md"]
+	if e.Title() != "Riverbank" || !strings.HasPrefix(e.Excerpt, "The stone is still warm. See the notes.\n\nReturn tomorrow.") || strings.Contains(e.Excerpt, "Needle") || !utf8.ValidString(e.Excerpt) {
 		t.Fatalf("incorrect preview %q", e.Excerpt)
 	}
 	if got := c.Search("needlefar", ByName); len(got) != 1 || got[0].Path != e.Path {
@@ -454,14 +476,14 @@ func TestLibraryExcerptsAndFullTextSearch(t *testing.T) {
 
 func TestImageAttachmentsStayInWorkspace(t *testing.T) {
 	f := workspace(t)
-	must(t, os.WriteFile(filepath.Join(f.Dir(), "图.png"), []byte("image data"), 0600))
-	must(t, os.Symlink(filepath.Join(f.Dir(), "图.png"), filepath.Join(f.Dir(), "别名.png")))
-	b, err := f.ReadImage("图.png")
+	must(t, os.WriteFile(filepath.Join(f.Dir(), "image.png"), []byte("image data"), 0600))
+	must(t, os.Symlink(filepath.Join(f.Dir(), "image.png"), filepath.Join(f.Dir(), "alias.png")))
+	b, err := f.ReadImage("image.png")
 	must(t, err)
 	if string(b) != "image data" {
 		t.Fatal(string(b))
 	}
-	for _, name := range []string{"../图.png", "/图.png", ".private/a.png", "别名.png", "A.md"} {
+	for _, name := range []string{"../image.png", "/image.png", ".private/a.png", "alias.png", "A.md"} {
 		if _, err = f.ReadImage(name); err == nil {
 			t.Fatalf("unexpected image access %s", name)
 		}

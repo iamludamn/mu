@@ -46,7 +46,7 @@ func (a *App) form(kind dialogKind, target string) {
 	case renameItem:
 		d.input = target
 	case saveCopy:
-		d.input = strings.TrimSuffix(target, path.Ext(target)) + "（副本）.md"
+		d.input = strings.TrimSuffix(target, path.Ext(target)) + " (copy).md"
 	}
 	a.picker = false
 	a.dialog = d
@@ -64,40 +64,40 @@ func (a *App) modal(c *ui.Context) {
 		back.Padding(top, right, bottom, left).Background(ui.RGBA(9, 9, 11, 0.22))
 		panel.Width(410).MaxWidthPercent(94).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 		if d.kind == palette {
-			panel.Width(480).Label("命令面板")
+			panel.Width(480).Label("Command palette")
 			a.paletteView(c)
 			return
 		}
-		title, submit := "新建文件夹", "创建"
+		title, submit := "New folder", "Create"
 		switch d.kind {
 		case renameItem:
-			title, submit = "重命名", "保存"
+			title, submit = "Rename", "Save"
 		case deleteItem:
-			title, submit = "删除确认", "删除"
+			title, submit = "Confirm deletion", "Delete"
 		case saveCopy:
-			title, submit = "另存为副本", "另存为"
+			title, submit = "Save a copy", "Save as"
 		case discardDraft:
-			title, submit = "放弃本次更改？", "放弃更改"
+			title, submit = "Discard your changes?", "Discard changes"
 		}
 		panel.Label(title).Padding(20).Gap(14)
 		ui.Text(c, title).FontSize(18).FontWeight(650)
 		if d.kind.confirmation() {
-			message := "永久删除这篇笔记？"
+			message := "Permanently delete this note?"
 			if d.kind == discardDraft {
-				message = "重新载入磁盘版本。如果文件已移除，将关闭这篇笔记。"
+				message = "Reload the version on disk? If the file was removed, this note will close."
 			} else if a.catalog[d.target].Dir {
-				message = "永久删除这个文件夹及其中的全部文件？"
+				message = "Permanently delete this folder and everything in it?"
 			}
 			ui.Text(c, message)
 			mono(c, d.target).Tooltip(d.target)
 		} else {
 			ui.Column(c).Gap(6).Children(func() {
 				mono(c, a.rootName+" /")
-				hint := "笔记名称.md"
+				hint := "Note name.md"
 				if d.kind == newFolder {
-					hint = "文件夹名称"
+					hint = "Folder name"
 				}
-				in := ui.TextInput(c, &d.input).Placeholder(hint).Label("相对路径").Height(a.layout.target(36)).
+				in := ui.TextInput(c, &d.input).Placeholder(hint).Label("Relative path").Height(a.layout.target(36)).
 					Font(theme.Mono).CaretColor(theme.Blue).Background(t.Background).
 					Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnDone)
 				if d.focus {
@@ -119,7 +119,7 @@ func (a *App) modal(c *ui.Context) {
 			ui.Text(c, d.message).FontSize(12).TextColor(t.TextMuted).Role(ui.RoleAlert)
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-			cancel := ui.Button(c, "取消").KeepFocus().Height(a.layout.target(30)).OnClick(func() { d.open = false })
+			cancel := ui.Button(c, "Cancel").KeepFocus().Height(a.layout.target(30)).OnClick(func() { d.open = false })
 			if d.kind.confirmation() {
 				cancel.AutoFocus()
 			}
@@ -133,9 +133,9 @@ func (a *App) submit() {
 	if err := a.applyForm(); err != nil {
 		switch {
 		case errors.Is(err, fs.ErrExist):
-			d.message = "同名文件或文件夹已存在。"
+			d.message = "A file or folder with that name already exists."
 		case errors.Is(err, fs.ErrNotExist):
-			d.message = "找不到文件或上级文件夹。"
+			d.message = "The file or its parent folder could not be found."
 		default:
 			d.message = err.Error()
 		}
@@ -152,7 +152,7 @@ func (a *App) applyForm() error {
 	name := strings.TrimSpace(d.input)
 	if d.kind != deleteItem {
 		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:\x00") {
-			return errors.New("请输入工作区内的相对路径，使用 / 分隔文件夹")
+			return errors.New("Enter a path relative to the workspace, using / between folders")
 		}
 		note := d.kind != newFolder && !(d.kind == renameItem && a.catalog[d.target].Dir)
 		if note && !strings.EqualFold(path.Ext(name), ".md") {

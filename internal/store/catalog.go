@@ -33,12 +33,17 @@ func (e Entry) Title() string {
 }
 
 func isUntitled(base string) bool {
-	if base == untitled {
+	// Earlier releases created untitled files with a Simplified Chinese name.
+	const legacyUntitled = "\u672a\u547d\u540d\u7b14\u8bb0"
+	name, suffix, numbered := strings.Cut(base, " ")
+	if name != untitled && name != legacyUntitled {
+		return false
+	}
+	if !numbered {
 		return true
 	}
-	suffix, ok := strings.CutPrefix(base, untitled+" ")
 	n, err := strconv.Atoi(suffix)
-	return ok && err == nil && n >= 2 && strconv.Itoa(n) == suffix
+	return err == nil && n >= 2 && strconv.Itoa(n) == suffix
 }
 
 // Index the entire note for search, and only its opening for the library preview.

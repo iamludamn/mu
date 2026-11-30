@@ -34,7 +34,7 @@ func writingTest(t *testing.T, body string) (*App, *ui.Tester) {
 }
 
 func TestDocumentTypesetting(t *testing.T) {
-	raw := "# 一\n\n## 二\n\n### 三\n\n#### 四\n\n##### 五\n\n###### 六\n\n~~河岸~~ <u>旧码头</u> 和 `hello`\n\n> 引用\n> 第二行\n\n---\n\n```go\nfunc main() {}\n```\n"
+	raw := "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n\n~~Riverbank~~ <u>Old dock</u> and `hello`\n\n> Quote\n> Second line\n\n---\n\n```go\nfunc main() {}\n```\n"
 	app, tt := writingTest(t, raw)
 	p := app.page
 	tt.Key(commandKey(), ui.KeyEnd)
@@ -56,7 +56,7 @@ func TestDocumentTypesetting(t *testing.T) {
 	for _, r := range p.state.Replacements() {
 		labels[r.Label] = true
 	}
-	if !labels["分隔线"] || !labels["hello"] {
+	if !labels["Horizontal rule"] || !labels["hello"] {
 		t.Fatal("missing divider or code span", labels)
 	}
 	if err := app.Flush(); err != nil {
@@ -69,7 +69,7 @@ func TestDocumentTypesetting(t *testing.T) {
 
 func TestDocumentListEditing(t *testing.T) {
 	for _, tc := range []struct{ name, src, after string }{
-		{"bullet", "- 桥下", "- 桥下\n- "}, {"number", "8. 记录", "8. 记录\n9. "}, {"checked", "- [x] 完成", "- [x] 完成\n- [ ] "}, {"quote", "> 记录", "> 记录\n> "}, {"nested", "> - 现场", "> - 现场\n> - "}, {"exit", "- [ ] ", ""}, {"fence", "```\n- 原样", "```\n- 原样\n"},
+		{"bullet", "- Under the bridge", "- Under the bridge\n- "}, {"number", "8. Record", "8. Record\n9. "}, {"checked", "- [x] Done", "- [x] Done\n- [ ] "}, {"quote", "> Record", "> Record\n> "}, {"nested", "> - Field", "> - Field\n> - "}, {"exit", "- [ ] ", ""}, {"fence", "```\n- As written", "```\n- As written\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, tt := writingTest(t, tc.src)
@@ -83,18 +83,18 @@ func TestDocumentListEditing(t *testing.T) {
 	a, tt := writingTest(t, "")
 	tt.Type("[]")
 	tt.Type(" ")
-	tt.Type("回听")
-	if a.text != "- [ ] 回听" {
+	tt.Type("Listen")
+	if a.text != "- [ ] Listen" {
 		t.Fatal(a.text)
 	}
 	a.page.inputMethod.ReplaceText(nil, "\n")
 	tt.Frame()
-	if a.text != "- [ ] 回听\n- [ ] " {
+	if a.text != "- [ ] Listen\n- [ ] " {
 		t.Fatal("native continuation", a.text)
 	}
 	a.page.inputMethod.ReplaceText(nil, "\n")
 	tt.Frame()
-	if a.text != "- [ ] 回听\n\n" {
+	if a.text != "- [ ] Listen\n\n" {
 		t.Fatal("native exit", a.text)
 	}
 }
@@ -104,19 +104,19 @@ func TestParagraphAfterListOrQuote(t *testing.T) {
 		begin, prefix string
 		parent        parser.Kind
 	}{
-		{"- [x] 回听", "", parser.Root},
-		{"1. 回听", "", parser.Root},
-		{"> 回听", "", parser.Root},
-		{"> - 回听", "> ", parser.Quote},
-		{"> > 回听", "> ", parser.Quote},
+		{"- [x] Listen", "", parser.Root},
+		{"1. Listen", "", parser.Root},
+		{"> Listen", "", parser.Root},
+		{"> - Listen", "> ", parser.Quote},
+		{"> > Listen", "> ", parser.Quote},
 	} {
 		t.Run(tc.begin, func(t *testing.T) {
 			a, tt := writingTest(t, tc.begin)
 			a.page.state.Select(len(tc.begin), len(tc.begin))
 			tt.Key(0, ui.KeyEnter)
 			tt.Key(0, ui.KeyEnter)
-			tt.Type("回到河岸。")
-			want := tc.begin + "\n" + strings.TrimSpace(tc.prefix) + "\n" + tc.prefix + "回到河岸。"
+			tt.Type("Back at the river.")
+			want := tc.begin + "\n" + strings.TrimSpace(tc.prefix) + "\n" + tc.prefix + "Back at the river."
 			if a.text != want {
 				t.Fatalf("got %q, want %q", a.text, want)
 			}
@@ -139,14 +139,14 @@ func TestEmptyTaskAndCodeGutter(t *testing.T) {
 	p.state.Select(len(body), len(body))
 	tt.Type("[]")
 	tt.Type(" ")
-	if _, ok := tt.Find("标记为完成"); !ok {
+	if _, ok := tt.Find("Mark complete"); !ok {
 		t.Fatal("empty task has no checkbox")
 	}
-	tt.Type("到河岸")
+	tt.Type("Visit the river")
 	tt.Key(0, ui.KeyEnter)
 	count := 0
 	for _, r := range p.state.Replacements() {
-		if r.Label == "标记为完成" {
+		if r.Label == "Mark complete" {
 			count++
 		}
 	}
@@ -171,44 +171,44 @@ func TestMarksFollowInlineFaces(t *testing.T) {
 }
 
 func TestCommandsAndCompositionOnRenderedContent(t *testing.T) {
-	raw := "开头\n## 次标题\n\n| 甲 | 乙 |\n| --- | --- |\n| 一 | 二 |\n\n[结尾](#结尾)\n\n## 结尾\n"
+	raw := "Opening\n## Subheading\n\n| A | B |\n| --- | --- |\n| One | Two |\n\n[end](#end)\n\n## end\n"
 	a, tt := writingTest(t, raw)
 	p := a.page
-	at := strings.Index(raw, "次标题")
+	at := strings.Index(raw, "Subheading")
 	p.state.Select(at, at)
 	tt.Frame()
 	tt.Command("delete")
-	if !strings.HasPrefix(a.text, "开头\n次标题") {
+	if !strings.HasPrefix(a.text, "Opening\nSubheading") {
 		t.Fatal("command joined lines", a.text)
 	}
 	p.state.Select(0, 0)
 	p.inputMethod.SetMarkedText(nil, "ni", ui.TextInputRange{Start: 2, End: 2})
 	tt.Frame()
-	if err := tt.Click("乙"); err != nil {
+	if err := tt.Click("B"); err != nil {
 		t.Fatal(err)
 	}
 	if p.inputMethod.marked != nil {
 		t.Fatal("table click left composition active")
 	}
-	p.inputMethod.ReplaceText(nil, "丙")
+	p.inputMethod.ReplaceText(nil, "C")
 	tt.Frame()
-	if !strings.Contains(a.text, "丙乙") || !strings.HasPrefix(a.text, "ni开头") {
+	if !strings.Contains(a.text, "CB") || !strings.HasPrefix(a.text, "niOpening") {
 		t.Fatal(a.text)
 	}
 	p.state.Select(0, 0)
 	p.inputMethod.SetMarkedText(nil, "hao", ui.TextInputRange{Start: 3, End: 3})
 	tt.Frame()
-	a.follow("#结尾", ui.Services{})
-	p.inputMethod.ReplaceText(nil, "末")
+	a.follow("#end", ui.Services{})
+	p.inputMethod.ReplaceText(nil, "the ")
 	tt.Frame()
-	if !strings.Contains(a.text, "## 末结尾") || p.inputMethod.marked != nil {
+	if !strings.Contains(a.text, "## the end") || p.inputMethod.marked != nil {
 		t.Fatal(a.text)
 	}
 }
 
 func TestDesktopFileMenuSurvivesPointerMove(t *testing.T) {
 	for _, list := range []bool{false, true} {
-		a, tt := writingTest(t, "一段正文")
+		a, tt := writingTest(t, "A paragraph")
 		a.showHome()
 		a.list = list
 		tt.Frame()
@@ -217,10 +217,10 @@ func TestDesktopFileMenuSurvivesPointerMove(t *testing.T) {
 			t.Fatal("missing note")
 		}
 		tt.Move(card.X+8, card.Y+8)
-		if err := tt.Click("A.md 的操作"); err != nil {
+		if err := tt.Click("A.md actions"); err != nil {
 			t.Fatal(err)
 		}
-		r, ok := tt.Find("重命名")
+		r, ok := tt.Find("Rename")
 		if !ok {
 			t.Fatal("missing menu")
 		}
@@ -233,27 +233,27 @@ func TestDesktopFileMenuSurvivesPointerMove(t *testing.T) {
 }
 
 func TestDocumentInlineCommands(t *testing.T) {
-	a, tt := writingTest(t, "雨声")
+	a, tt := writingTest(t, "Rain")
 	p := a.page
 	for _, tc := range []struct {
 		key  ui.Key
 		mods ui.Modifiers
 		want string
-	}{{ui.KeyB, commandKey(), "**雨声**"}, {ui.KeyI, commandKey(), "*雨声*"}, {ui.KeyE, commandKey(), "`雨声`"}, {ui.KeyU, commandKey(), "<u>雨声</u>"}, {ui.KeyS, commandKey() | ui.Shift, "~~雨声~~"}} {
-		p.state.Select(0, len("雨声"))
+	}{{ui.KeyB, commandKey(), "**Rain**"}, {ui.KeyI, commandKey(), "*Rain*"}, {ui.KeyE, commandKey(), "`Rain`"}, {ui.KeyU, commandKey(), "<u>Rain</u>"}, {ui.KeyS, commandKey() | ui.Shift, "~~Rain~~"}} {
+		p.state.Select(0, len("Rain"))
 		tt.Key(tc.mods, tc.key)
 		if a.text != tc.want {
 			t.Fatalf("got %q want %q", a.text, tc.want)
 		}
 		tt.Key(tc.mods, tc.key)
-		if a.text != "雨声" {
+		if a.text != "Rain" {
 			t.Fatal("toggle failed", a.text)
 		}
 	}
 }
 
 func TestStrikethroughKeepsCompleteRunes(t *testing.T) {
-	a, tt := writingTest(t, "~好~ 和 ~~取消~~\n")
+	a, tt := writingTest(t, "~\u597d~ and ~~\u53d6\u6d88~~\n")
 	st := &a.page.state
 	st.GoTo(editor.Pos{Line: 1})
 	tt.Frame()
@@ -262,16 +262,16 @@ func TestStrikethroughKeepsCompleteRunes(t *testing.T) {
 	}
 	for _, m := range a.page.decoration.marks {
 		v := st.Buffer.Slice(m.start, m.end)
-		if v != "好" && v != "取消" {
+		if v != "\u597d" && v != "\u53d6\u6d88" {
 			t.Fatal(v)
 		}
 	}
 }
 
 func TestLocalDocumentImageAndFootnote(t *testing.T) {
-	raw := "# 图像\n\n![岸线](岸线.svg)\n\n参见脚注[^1]。\n\n[^1]: 桥南。\n"
+	raw := "# Image\n\n![Shoreline](Shoreline.svg)\n\nSee the footnote[^1].\n\n[^1]: South of the bridge.\n"
 	a, tt := writingTest(t, raw)
-	err := os.WriteFile(filepath.Join(a.files.Dir(), "岸线.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#445566"/></svg>`), 0600)
+	err := os.WriteFile(filepath.Join(a.files.Dir(), "Shoreline.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#445566"/></svg>`), 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,14 +279,14 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 	tt.Frame()
 	var width float32
 	for _, r := range a.page.state.Replacements() {
-		if r.Label == "岸线" {
+		if r.Label == "Shoreline" {
 			width = r.Width
 		}
 	}
 	if width != 120 {
 		t.Fatalf("image width %v", width)
 	}
-	if err := tt.Click("脚注 1"); err != nil {
+	if err := tt.Click("Footnote 1"); err != nil {
 		t.Fatal(err)
 	}
 	if a.page.state.Cursor() != strings.Index(raw, "[^1]:") {

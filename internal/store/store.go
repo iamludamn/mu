@@ -17,9 +17,9 @@ import (
 )
 
 var (
-	ErrPath     = errors.New("请选择笔记目录内的可见路径，且避开符号链接")
-	ErrNote     = errors.New("请选择 UTF-8 编码的 .md 文件")
-	ErrConflict = errors.New("磁盘上的笔记已被其他程序修改")
+	ErrPath     = errors.New("Choose a visible path inside the notes folder without symbolic links")
+	ErrNote     = errors.New("Choose a UTF-8 Markdown (.md) file")
+	ErrConflict = errors.New("Another app changed this note on disk")
 )
 
 type Store struct {
@@ -113,7 +113,7 @@ func (s *Store) ReadImage(name string) ([]byte, error) {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
 	default:
-		return nil, errors.New("不支持的图片格式")
+		return nil, errors.New("Unsupported image format")
 	}
 	info, err := s.root.Lstat(name)
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *Store) ReadImage(name string) ([]byte, error) {
 	}
 	const limit = 32 << 20
 	if !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, errors.New("图片无法读取")
+		return nil, errors.New("Could not read the image")
 	}
 	f, err := s.root.Open(name)
 	if err != nil {
@@ -130,7 +130,7 @@ func (s *Store) ReadImage(name string) ([]byte, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if len(data) > limit {
-		return nil, errors.New("图片超过 32 MiB")
+		return nil, errors.New("Image exceeds 32 MiB")
 	}
 	return data, err
 }
@@ -155,7 +155,7 @@ func (s *Store) Create(name, text string) error {
 	return s.create(name, text)
 }
 
-const untitled = "未命名笔记"
+const untitled = "Untitled"
 
 // CreateUntitled reserves an empty Markdown file without replacing an existing note.
 func (s *Store) CreateUntitled(dir string) (Entry, error) {
@@ -296,7 +296,7 @@ func (s *Store) Delete(name string) error {
 				return err
 			}
 			if strings.HasPrefix(d.Name(), ".") || (!d.IsDir() && (!d.Type().IsRegular() || !isNote(p))) {
-				return fmt.Errorf("文件夹包含笔记树以外的项目，请先移出 %s", p)
+				return fmt.Errorf("Move %s out of the folder before deleting it", p)
 			}
 			visible = append(visible, p)
 			return nil

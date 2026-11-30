@@ -63,7 +63,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 			t.quote(b, first, last)
 		case parser.ThematicBreak:
 			if !t.editingLine(first) {
-				t.marks = append(t.marks, editor.Replacement{Start: b.Start, End: b.End, Width: max(1, key.width-24), Label: "分隔线", Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+				t.marks = append(t.marks, editor.Replacement{Start: b.Start, End: b.End, Width: max(1, key.width-24), Label: "Horizontal rule", Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 					e.Center().Children(func() { ui.Box(c).FillWidth().Height(1).Background(c.Theme().Border) })
 				}})
 			}
@@ -268,9 +268,9 @@ func (t *typesetter) item(b *parser.Block) {
 		return
 	}
 	done := task == parser.Checked
-	label := "标记为完成"
+	label := "Mark complete"
 	if done {
-		label = "标记为待办"
+		label = "Mark incomplete"
 	}
 	p := t.page
 	target := t.key.taskTarget
@@ -316,10 +316,10 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 				pos := t.doc.Block(def).Start
 				p := t.page
 				w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Size: 11, Font: theme.Mono})
-				t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 5, Interactive: true, Label: "脚注 " + v.Text,
+				t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 5, Interactive: true, Label: "Footnote " + v.Text,
 					Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 						e.Children(func() {
-							ui.ButtonBase(c).KeepFocus().Fill().AlignItems(ui.Start).Role(ui.RoleLink).Label("脚注 " + v.Text).Children(func() { mono(c, v.Text).TextColor(c.Theme().Focus) }).
+							ui.ButtonBase(c).KeepFocus().Fill().AlignItems(ui.Start).Role(ui.RoleLink).Label("Footnote " + v.Text).Children(func() { mono(c, v.Text).TextColor(c.Theme().Focus) }).
 								OnClick(func() {
 									p.inputMethod.UnmarkText()
 									p.state.Select(pos, pos)

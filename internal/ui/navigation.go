@@ -32,7 +32,7 @@ func (a *App) noteNav(c *ui.Context) {
 		}
 		name := entry.Title()
 		room := a.layout.width - bar.Left - bar.Right - 29 - 2*a.layout.target(26)
-		b := quietButton(c, "切换笔记").HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
+		b := quietButton(c, "Switch notes").HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
 			Height(a.layout.target(28)).MinWidth(a.layout.target(28)).MaxWidth(min(a.layout.width*0.55, room)).Padding(0, 8).Gap(5)
 		if a.picker {
 			b.Background(t.SurfaceHover)
@@ -46,8 +46,8 @@ func (a *App) noteNav(c *ui.Context) {
 				a.recent = a.notes("", "", store.ByModified)
 			}
 		})
-		a.tool(c, composeIcon, "新建笔记").Tooltip("New · 新建笔记 "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
-		a.tool(c, homeIcon, "返回首页").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
+		a.tool(c, composeIcon, "New note").Tooltip("New note "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
+		a.tool(c, homeIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
 		ui.PopoverBase(c.Key("recent-notes"), b, &a.picker, func(panel ui.Element) {
 			now := time.Now()
 			dates := datesAt(now)
@@ -60,7 +60,7 @@ func (a *App) noteNav(c *ui.Context) {
 			}
 			row := a.layout.target(34)
 			height := min(float32(len(a.recent))*row+float32(groups)*30+12, min(404, max(68, a.layout.height-70)))
-			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("最近笔记").Width(min(286, a.layout.width-24)).
+			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("Recent notes").Width(min(286, a.layout.width-24)).
 				Margin(4, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 			ui.List(c, nil, len(a.recent), func(i int) {
 				e := a.recent[i]

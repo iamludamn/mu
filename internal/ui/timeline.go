@@ -22,21 +22,21 @@ func datesAt(now time.Time) noteDates {
 func (d noteDates) group(at time.Time) string {
 	switch {
 	case !at.Before(d.tomorrow):
-		return "未来日期"
+		return "Future dates"
 	case !at.Before(d.today):
-		return "今天"
+		return "Today"
 	case !at.Before(d.yesterday):
-		return "昨天"
+		return "Yesterday"
 	case !at.Before(d.week):
-		return "过去 7 天"
+		return "Previous 7 days"
 	case !at.Before(d.month):
-		return "过去 30 天"
+		return "Previous 30 days"
 	}
 	local := at.In(d.today.Location())
 	if local.Year() == d.today.Year() {
-		return local.Format("1 月")
+		return local.Format("January")
 	}
-	return local.Format("2006 年")
+	return local.Format("2006")
 }
 
 func (d noteDates) stamp(at time.Time) string {
@@ -45,7 +45,7 @@ func (d noteDates) stamp(at time.Time) string {
 		return local.Format("15:04")
 	}
 	if !at.Before(d.yesterday) && at.Before(d.today) {
-		return "昨天 " + local.Format("15:04")
+		return "Yesterday " + local.Format("15:04")
 	}
 	if local.Year() == d.today.Year() {
 		return local.Format("01-02")
@@ -78,7 +78,7 @@ func (g *libraryGrid) arrange(notes []store.Entry, columns int, order store.Orde
 	}
 	start, heading := -1, ""
 	if order == store.ByModified {
-		heading = "今天"
+		heading = "Today"
 		if len(notes) > 0 && !notes[0].Modified.Before(dates.tomorrow) {
 			heading = ""
 		}

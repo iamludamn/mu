@@ -17,16 +17,16 @@ func (a *App) homepage(c *ui.Context) {
 	}
 	margin := max(pad, (a.layout.width-1080)/2)
 	width := a.layout.width - 2*margin
-	ui.Column(c.Key("home")).Fill().Background(t.Surface).Label("笔记首页").Children(func() {
+	ui.Column(c.Key("home")).Fill().Background(t.Surface).Label("Note library").Children(func() {
 		ui.Row(c).Height(max(28, bar.Height)).Shrink(0).DragWindow()
 		ui.Column(c).Grow(1).MinHeight(0).Padding(0, margin).Children(func() {
 			ui.Row(c).Height(a.layout.target(42)).Gap(10).Children(func() {
 				ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).DragWindow().Children(func() {
 					ui.Icon(c, wordmark).Size(64, 32).Shrink(0).Label("Mu").TextColor(t.Text)
 				})
-				image, label := moonIcon, "切换到暗色主题"
+				image, label := moonIcon, "Switch to dark mode"
 				if a.dark {
-					image, label = sunIcon, "切换到亮色主题"
+					image, label = sunIcon, "Switch to light mode"
 				}
 				a.tool(c, image, label).OnClick(a.toggleTheme)
 			})
@@ -42,11 +42,11 @@ func (a *App) homepage(c *ui.Context) {
 					a.searchBox(c, min(224, width*0.34))
 				}
 				a.folderButton(c)
-				a.tool(c, sortIcon, "笔记排序").PopoverMenuButton(func(m *ui.Menu) {
+				a.tool(c, sortIcon, "Sort notes").PopoverMenuButton(func(m *ui.Menu) {
 					for _, v := range []struct {
 						label string
 						order store.Order
-					}{{"最近修改", store.ByModified}, {"按文件名", store.ByName}} {
+					}{{"Last modified", store.ByModified}, {"File name", store.ByName}} {
 						if m.Item(v.label).Checked(a.order == v.order).Chosen() {
 							a.order = v.order
 							a.refilterLibrary()
@@ -55,7 +55,7 @@ func (a *App) homepage(c *ui.Context) {
 				}, endMenu())
 			})
 			if a.folder != "" {
-				quietButton(c, "清除文件夹筛选").Height(a.layout.target(28)).AlignSelf(ui.Start).Gap(6).Padding(0, 6).Children(func() {
+				quietButton(c, "Clear folder filter").Height(a.layout.target(28)).AlignSelf(ui.Start).Gap(6).Padding(0, 6).Children(func() {
 					mono(c, a.folder).MaxWidth(width - 44)
 					icon(c, closeIcon, 12, t.TextMuted)
 				}).OnClick(func() { a.folder = ""; a.refilterLibrary() })
@@ -67,7 +67,7 @@ func (a *App) homepage(c *ui.Context) {
 }
 
 func (a *App) searchBox(c *ui.Context, width float32) {
-	field := ui.SearchField(c.Key("library-search"), &a.query).Label("搜索笔记").Placeholder("搜索文件名或正文").
+	field := ui.SearchField(c.Key("library-search"), &a.query).Label("Search notes").Placeholder("Search names or text").
 		Height(a.layout.target(32)).Radius(theme.Radius).Background(c.Theme().Background).OnChange(a.refilterLibrary)
 	if width > 0 {
 		field.Width(width)
@@ -83,7 +83,7 @@ func (a *App) viewSwitch(c *ui.Context) {
 			label string
 			icon  *ui.SVG
 			list  bool
-		}{{"列表", listIcon, true}, {"卡片", gridIcon, false}} {
+		}{{"List", listIcon, true}, {"Cards", gridIcon, false}} {
 			selected := a.list == v.list
 			b := quietButton(c, v.label).Height(a.layout.target(27)).MinWidth(a.layout.target(0)).Padding(0, 9).Gap(4).AccessSelected(selected)
 			color := t.TextMuted
@@ -112,26 +112,26 @@ func endMenu() ui.PopoverMenuButtonOptions {
 }
 
 func (a *App) folderButton(c *ui.Context) {
-	a.tool(c, filterIcon, "文件夹筛选").PopoverMenuButton(func(m *ui.Menu) {
+	a.tool(c, filterIcon, "Filter by folder").PopoverMenuButton(func(m *ui.Menu) {
 		choose := func(label, dir string) {
 			if m.Item(label).Checked(a.folder == dir).Chosen() {
 				a.folder = dir
 				a.refilterLibrary()
 			}
 		}
-		choose("所有文件夹", "")
+		choose("All folders", "")
 		for _, folder := range a.folders {
 			choose(folder, folder)
 		}
 		m.Separator()
-		if m.Item("新建文件夹").Chosen() {
+		if m.Item("New folder").Chosen() {
 			a.form(newFolder, a.parentDir())
 		}
 		if a.folder != "" {
-			if m.Item("重命名文件夹").Chosen() {
+			if m.Item("Rename folder").Chosen() {
 				a.form(renameItem, a.folder)
 			}
-			if m.Item("删除文件夹…").Chosen() {
+			if m.Item("Delete folder…").Chosen() {
 				a.form(deleteItem, a.folder)
 			}
 		}
@@ -140,7 +140,7 @@ func (a *App) folderButton(c *ui.Context) {
 
 func (a *App) libraryView(c *ui.Context, width float32) {
 	if len(a.library) == 0 && strings.TrimSpace(a.query) != "" {
-		ui.Text(c, "没有匹配的笔记").FontSize(13).TextColor(c.Theme().TextMuted).Padding(0, 0, 12, 0)
+		ui.Text(c, "No matching notes").FontSize(13).TextColor(c.Theme().TextMuted).Padding(0, 0, 12, 0)
 	}
 	now := time.Now()
 	dates := datesAt(now)
@@ -180,12 +180,12 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 				}
 			}
 		})
-	}).Grow(1).MinHeight(0).Label("笔记集合")
+	}).Grow(1).MinHeight(0).Label("Notes")
 }
 
 func (a *App) blankNote(c *ui.Context, width, height float32) {
 	t := c.Theme()
-	b := quietButton(c.Key("compose"), "新建笔记").Width(width).Height(height).Center().Tooltip("新建笔记 "+shortcut("N")).
+	b := quietButton(c.Key("compose"), "New note").Width(width).Height(height).Center().Tooltip("New note "+shortcut("N")).
 		KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
 	size := float32(27)
 	if a.list {
@@ -204,16 +204,16 @@ func (a *App) noteButton(c *ui.Context, e store.Entry) ui.Element {
 }
 
 func (a *App) noteMenu(m *ui.Menu, name string) {
-	if m.Item("重命名").Chosen() {
+	if m.Item("Rename").Chosen() {
 		a.form(renameItem, name)
 	}
-	if m.Item("删除…").Chosen() {
+	if m.Item("Delete…").Chosen() {
 		a.form(deleteItem, name)
 	}
 }
 
 func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
-	button := a.tool(c, moreIcon, e.Path+" 的操作")
+	button := a.tool(c, moreIcon, e.Path+" actions")
 	if !a.layout.touch && !owner.Hovered() && !owner.FocusWithin() && !button.Hovered() {
 		button.Opacity(0)
 	}

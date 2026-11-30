@@ -53,7 +53,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	if card.H < 160 {
 		t.Fatal("card too short", card)
 	}
-	tap("列表")
+	tap("List")
 	if !app.list || bounds("B.md").H >= card.H {
 		t.Fatal("list did not condense the notes")
 	}
@@ -61,26 +61,26 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	if app.home || app.current != "B.md" {
 		t.Fatal("note did not open")
 	}
-	for _, name := range []string{"切换笔记", "新建笔记", "返回首页"} {
+	for _, name := range []string{"Switch notes", "New note", "Back to library"} {
 		r := bounds(name)
 		if r.W < 44 || r.H < 44 || r.X < 744/2 || r.Y < 24 {
 			t.Fatalf("note navigation %s: %+v", name, r)
 		}
 	}
-	for _, name := range []string{"笔记侧栏", "折叠或展开侧栏", "搜索笔记", "0 字", "UNSAVED", "切换到暗色主题"} {
+	for _, name := range []string{"Sidebar", "Toggle sidebar", "Search notes", "0 words", "UNSAVED", "Switch to dark mode"} {
 		if _, ok := tt.Find(name); ok {
 			t.Fatalf("%q on writing surface", name)
 		}
 	}
-	tap("笔记正文")
-	tt.Type("一段未完成的文字")
+	tap("Note body")
+	tt.Type("An unfinished sentence")
 	tt.SetSize(1133, 744)
-	body := bounds("笔记正文")
+	body := bounds("Note body")
 	if body.W != 700 || body.X < 215 || body.X > 218 || body.H < 575 {
 		t.Fatalf("landscape body %+v", body)
 	}
-	tap("切换笔记")
-	menu := bounds("最近笔记")
+	tap("Switch notes")
+	menu := bounds("Recent notes")
 	if menu.X < 1133/2 || menu.Y < 24 || menu.X+menu.W > 1133 {
 		t.Fatal("unanchored switcher", menu)
 	}
@@ -88,10 +88,10 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	if app.current != "A.md" || app.picker {
 		t.Fatal("switching via recents failed")
 	}
-	if text, err := files.Read("B.md"); err != nil || text != "一段未完成的文字" {
+	if text, err := files.Read("B.md"); err != nil || text != "An unfinished sentence" {
 		t.Fatal(text, err)
 	}
-	tap("返回首页")
+	tap("Back to library")
 	if !app.home || !app.list {
 		t.Fatal("home lost chosen view")
 	}
@@ -103,30 +103,30 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	app.Refresh()
 	tt.Frame()
 	tap("A.md")
-	tap("切换笔记")
-	bounds("今天")
-	bounds("过去 30 天")
-	tap("切换笔记")
+	tap("Switch notes")
+	bounds("Today")
+	bounds("Previous 30 days")
+	tap("Switch notes")
 	if app.picker {
 		t.Fatal("switcher did not toggle closed")
 	}
-	tap("返回首页")
+	tap("Back to library")
 	tt.SetSize(430, 744)
 	tt.SetInsets(24, 0, 328, 0)
-	tap("新建笔记")
+	tap("New note")
 	first := app.current
 	if first == "" || app.text != "" || app.dialog.open || app.home {
 		t.Fatal("blank row did not open an empty note")
 	}
-	tt.Type("# 初雪")
-	tap("新建笔记")
+	tt.Type("# First snow")
+	tap("New note")
 	if first == app.current || app.home || app.dialog.open || app.text != "" {
 		t.Fatal("editor compose button did not open a second note")
 	}
-	if body, err := files.Read(first); err != nil || body != "# 初雪" {
+	if body, err := files.Read(first); err != nil || body != "# First snow" {
 		t.Fatal("new note focus or previous note save failed", body, err)
 	}
-	tap("返回首页")
+	tap("Back to library")
 	restored, err := New(files, nil, app.Session())
 	if err != nil || !restored.home || !restored.list || restored.current != app.current {
 		t.Fatal("home view did not survive restart", err)
@@ -140,7 +140,7 @@ func TestTouchTableAndTasksInWritingSurface(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	const src = "# 表格\n\n| 位置 | 回听记录 |\n| --- | --- |\n| 书店 | 雨声 |\n\n- [ ] 归档\n"
+	const src = "# Table\n\n| Place | Listening notes |\n| --- | --- |\n| Bookshop | Rain |\n\n- [ ] Archive\n"
 	if err := files.Create("A.md", src); err != nil {
 		t.Fatal(err)
 	}
@@ -152,23 +152,23 @@ func TestTouchTableAndTasksInWritingSurface(t *testing.T) {
 	tt := ui.NewTester(app.View, 744, 1133)
 	for _, width := range []int{744, 430, 1133} {
 		tt.SetSize(width, 744)
-		body, ok := tt.Find("笔记正文")
-		cell, found := tt.Find("回听记录")
+		body, ok := tt.Find("Note body")
+		cell, found := tt.Find("Listening notes")
 		if !ok || !found || cell.W == 0 || cell.X+cell.W > body.X+body.W {
 			t.Fatalf("table at %d: cell %+v, body %+v", width, cell, body)
 		}
 	}
-	tt.Click("标记为完成")
-	if !strings.Contains(app.text, "- [x] 归档") {
+	tt.Click("Mark complete")
+	if !strings.Contains(app.text, "- [x] Archive") {
 		t.Fatal("task did not update Markdown", app.text)
 	}
-	tt.Click("雨声")
-	tt.Type("小")
+	tt.Click("Rain")
+	tt.Type("Light ")
 	if err := app.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	got, err := files.Read("A.md")
-	if err != nil || !strings.Contains(got, "| 书店 | 小雨声 |") {
+	if err != nil || !strings.Contains(got, "| Bookshop | Light Rain |") {
 		t.Fatalf("editing a table cell: %q %v", got, err)
 	}
 }
@@ -179,10 +179,10 @@ func TestHomeSearchAndFileActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	if err = files.Mkdir("现场"); err != nil {
+	if err = files.Mkdir("Field"); err != nil {
 		t.Fatal(err)
 	}
-	for name, raw := range map[string]string{"随记.md": "海风", "现场/随记.md": "回听声场"} {
+	for name, raw := range map[string]string{"Notebook.md": "Sea breeze", "Field/Notebook.md": "Play back the soundscape"} {
 		if err = files.Create(name, raw); err != nil {
 			t.Fatal(err)
 		}
@@ -206,47 +206,47 @@ func TestHomeSearchAndFileActions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	click("搜索笔记")
-	tt.Type("声场")
-	if len(a.library) != 1 || a.library[0].Path != "现场/随记.md" {
+	click("Search notes")
+	tt.Type("soundscape")
+	if len(a.library) != 1 || a.library[0].Path != "Field/Notebook.md" {
 		t.Fatal(a.library)
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
-	menu("文件夹筛选", "现场")
-	if a.parentDir() != "现场" || len(a.library) != 1 {
+	menu("Filter by folder", "Field")
+	if a.parentDir() != "Field" || len(a.library) != 1 {
 		t.Fatal("folder selection", a.library)
 	}
-	click("现场/随记.md")
-	click("切换笔记")
-	if _, ok := tt.Find("随记.md"); !ok {
+	click("Field/Notebook.md")
+	click("Switch notes")
+	if _, ok := tt.Find("Notebook.md"); !ok {
 		t.Fatal("recent menu inherited home filters")
 	}
-	click("随记.md")
-	click("返回首页")
-	menu("现场/随记.md 的操作", "重命名")
-	tt.Type("回声")
-	click("保存")
-	if a.dialog.open || len(a.library) != 1 || a.library[0].Path != "现场/回声.md" {
+	click("Notebook.md")
+	click("Back to library")
+	menu("Field/Notebook.md actions", "Rename")
+	tt.Type("Echo")
+	click("Save")
+	if a.dialog.open || len(a.library) != 1 || a.library[0].Path != "Field/Echo.md" {
 		t.Fatal("rename", a.dialog.message, a.library)
 	}
-	menu("现场/回声.md 的操作", "删除…")
-	click("取消")
-	if _, err = files.Read("现场/回声.md"); err != nil {
+	menu("Field/Echo.md actions", "Delete…")
+	click("Cancel")
+	if _, err = files.Read("Field/Echo.md"); err != nil {
 		t.Fatal("cancel deleted file", err)
 	}
-	menu("现场/回声.md 的操作", "删除…")
-	click("删除")
+	menu("Field/Echo.md actions", "Delete…")
+	click("Delete")
 	if len(a.library) != 0 || !a.home {
 		t.Fatal(a.library)
 	}
-	click("新建笔记")
-	tt.Type("新稿")
-	if filepath.Dir(a.current) != "现场" || a.home || a.text != "新稿" || a.catalog[a.current].Title() != "新稿" {
+	click("New note")
+	tt.Type("New draft")
+	if filepath.Dir(a.current) != "Field" || a.home || a.text != "New draft" || a.catalog[a.current].Title() != "New draft" {
 		t.Fatal(a.current)
 	}
-	click("返回首页")
-	if len(a.library) != 1 || a.library[0].Title() != "新稿" {
+	click("Back to library")
+	if len(a.library) != 1 || a.library[0].Title() != "New draft" {
 		t.Fatal("new note missing from folder", a.library)
 	}
 }

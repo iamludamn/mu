@@ -9,7 +9,6 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
-	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
@@ -32,7 +31,7 @@ func run(dir string) error {
 	}
 	lastSaved, err := settings.Load()
 	if err != nil {
-		log.Printf("读取工作区设置：%v", err)
+		log.Printf("Could not read workspace settings: %v", err)
 	}
 	var window *mygo.Window
 	app, err := mu.New(files, func() { window.Invalidate() }, lastSaved)
@@ -40,7 +39,7 @@ func run(dir string) error {
 		return err
 	}
 	mygo.App.SetName("Mu")
-	mygo.App.SetLanguages("zh-Hans")
+	mygo.App.SetLanguages("en")
 	background := theme.LightBackground
 	app.ThemeChanged = func(dark bool) {
 		source := mygo.ThemeLight
@@ -61,7 +60,7 @@ func run(dir string) error {
 		session := app.Session()
 		if session != lastSaved {
 			if err := settings.Save(session); err != nil {
-				log.Printf("保存工作区设置：%v", err)
+				log.Printf("Could not save workspace settings: %v", err)
 				return
 			}
 			lastSaved = session
@@ -191,9 +190,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	dir := flag.String("dir", defaultDir, "本地 Markdown 笔记目录")
+	dir := flag.String("dir", defaultDir, "local Markdown notes folder")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Mu · 本地 Markdown 笔记\n用法：mdnote [-dir 目录]")
+		fmt.Fprintln(flag.CommandLine.Output(), "Mu · Local Markdown notes\nUsage: mdnote [-dir folder]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

@@ -48,14 +48,14 @@ func (a *App) filterCommands() {
 			a.report(a.open(e.Path))
 		})
 	}
-	add("新建笔记", shortcut("N"), "新建笔记 new", composeIcon, a.newNote)
-	label, image := "切换到暗色主题", moonIcon
+	add("New note", shortcut("N"), "New note", composeIcon, a.newNote)
+	label, image := "Switch to dark mode", moonIcon
 	if a.dark {
-		label, image = "切换到亮色主题", sunIcon
+		label, image = "Switch to light mode", sunIcon
 	}
 	add(label, "", label, image, a.toggleTheme)
 	if !a.home {
-		add("返回首页", shortcut("\\"), "返回首页", homeIcon, a.showHome)
+		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
 	}
 	slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
 	d.selection = 0
@@ -101,7 +101,7 @@ func (a *App) paletteView(c *ui.Context) {
 	ui.Row(c).Height(52).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		icon(c, searchIcon, 18, t.TextMuted)
 		in := ui.TextInputBase(c.Key("command-query"), &d.input).Grow(1).Height(a.layout.target(36)).
-			FocusRing(false).CaretColor(theme.Blue).FontSize(15).Label("查找命令或笔记").Placeholder("查找命令或笔记…").
+			FocusRing(false).CaretColor(theme.Blue).FontSize(15).Label("Find a command or note").Placeholder("Find a command or note…").
 			Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 		if d.focus {
 			in.Focus()
@@ -123,13 +123,13 @@ func (a *App) paletteView(c *ui.Context) {
 			return true
 		})
 		if a.layout.touch {
-			a.tool(c, closeIcon, "关闭命令面板").KeepFocus().OnClick(func() { d.open = false })
+			a.tool(c, closeIcon, "Close command palette").KeepFocus().OnClick(func() { d.open = false })
 		} else {
 			mono(c, "Esc").Border(1, t.Border).Radius(4).Padding(1, 5)
 		}
 	})
 	if len(d.results) == 0 {
-		ui.Text(c, "没有匹配的命令或笔记").Padding(20).TextColor(t.TextMuted)
+		ui.Text(c, "No matching commands or notes").Padding(20).TextColor(t.TextMuted)
 	} else {
 		rowHeight := a.layout.target(35)
 		h := min(float32(min(len(d.results), 7))*rowHeight+12, max(rowHeight+12, a.layout.height-108))
@@ -148,13 +148,13 @@ func (a *App) paletteView(c *ui.Context) {
 					mono(c, item.hint).MaxWidth(140)
 				}
 			}).OnClick(func() { a.runCommand(i) })
-		}).Height(h).Padding(6).Label("匹配结果")
+		}).Height(h).Padding(6).Label("Search results")
 	}
 	if a.layout.touch {
 		return
 	}
 	ui.Row(c).Padding(7, 15).Gap(16).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		mono(c, "↑ ↓  选择")
-		mono(c, "↵  打开")
+		mono(c, "↑ ↓  Select")
+		mono(c, "↵  Open")
 	})
 }

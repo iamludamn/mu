@@ -116,7 +116,7 @@ func TestRestoreSessionAndKeepLibraryFilter(t *testing.T) {
 		t.Fatal(app, err)
 	}
 	app.follow("missing.md", ui.Services{})
-	if app.notice != "找不到链接的笔记「missing.md」" || app.current != "A.md" {
+	if app.notice != "Linked note not found: missing.md" || app.current != "A.md" {
 		t.Fatal(app.notice, app.current)
 	}
 }
@@ -128,12 +128,12 @@ func TestCompositionAndNoteSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	for _, name := range []string{"现场.md", "归档.md"} {
+	for _, name := range []string{"Field.md", "Archive.md"} {
 		if err := files.Create(name, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	app, err := New(files, nil, store.Session{Current: "归档.md"})
+	app, err := New(files, nil, store.Session{Current: "Archive.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,8 +146,8 @@ func TestCompositionAndNoteSwitch(t *testing.T) {
 	if err := app.Flush(); err != nil || app.text != "" || app.draft.State().Dirty {
 		t.Fatal("preedit reached the draft", app.text, err)
 	}
-	tt.Type("中文")
-	if app.text != "中文" {
+	tt.Type("\u4e2d\u6587")
+	if app.text != "\u4e2d\u6587" {
 		t.Fatal("commit did not reach the draft", app.text)
 	}
 	tt.Command("undo")
@@ -155,18 +155,18 @@ func TestCompositionAndNoteSwitch(t *testing.T) {
 		t.Fatalf("undo: %q", app.text)
 	}
 	tt.Command("redo")
-	if app.text != "中文" {
+	if app.text != "\u4e2d\u6587" {
 		t.Fatalf("redo: %q", app.text)
 	}
 	old := app.current
 	tt.Key(ui.Cmd, ui.KeyK)
-	tt.Type("现m")
+	tt.Type("fldm")
 	tt.Key(0, ui.KeyEnter)
-	if app.current != "现场.md" || app.text != "" {
+	if app.current != "Field.md" || app.text != "" {
 		t.Fatalf("palette opened %q with %q", app.current, app.text)
 	}
 	got, err := files.Read(old)
-	if err != nil || got != "中文" {
+	if err != nil || got != "\u4e2d\u6587" {
 		t.Fatalf("switched before flushing %q: %q, %v", old, got, err)
 	}
 }
@@ -184,11 +184,11 @@ func TestFlushIncludesNativeCommitBeforeNextFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.page.state.Buffer.Edit(editor.Edit{Text: "最后一次输入"})
+	app.page.state.Buffer.Edit(editor.Edit{Text: "Final edit"})
 	if err := app.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if text, err := files.Read("temp.md"); err != nil || text != "最后一次输入" {
+	if text, err := files.Read("temp.md"); err != nil || text != "Final edit" {
 		t.Fatal(text, err)
 	}
 }
@@ -218,33 +218,33 @@ func TestMarkdownTakesEffectAtTheCaret(t *testing.T) {
 		return false
 	}
 	tt.Type("# ")
-	tt.Type("桥下")
+	tt.Type("Under the bridge")
 	if len(st.LineStyles()) != 1 || st.LineStyles()[0].Font.Size <= 20 || !hasMark("# ") {
 		t.Fatal("heading did not render during typing", st.LineStyles(), st.Replacements())
 	}
-	tt.Type("\n\n**回")
+	tt.Type("\n\n**Ec")
 	if hasMark("**") {
 		t.Fatal("unclosed emphasis disappeared")
 	}
-	tt.Type("声**")
+	tt.Type("ho**")
 	if !hasMark("**") || st.Cursor() != len(app.text) {
 		t.Fatal("completed emphasis required a focus change", st.Replacements(), st.Cursor())
 	}
-	tt.Type("。")
-	if app.text != "# 桥下\n\n**回声**。" {
+	tt.Type(".")
+	if app.text != "# Under the bridge\n\n**Echo**." {
 		t.Fatal(app.text)
 	}
-	tt.Type("\n\n```sh\n# literal\n```\n\n[另一页](B.md)")
+	tt.Type("\n\n```sh\n# literal\n```\n\n[Other page](B.md)")
 	for _, r := range st.Replacements() {
 		if st.Buffer.Pos(r.Start).Line == 5 && st.Buffer.Slice(r.Start, r.End) == "# " {
 			t.Fatal("code was rendered as a heading")
 		}
 	}
 	tt.Type("\n")
-	if err := files.Create("B.md", "另一页"); err != nil {
+	if err := files.Create("B.md", "Other page"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("另一页"); err != nil {
+	if err := tt.Click("Other page"); err != nil {
 		t.Fatal(err)
 	}
 	if app.current != "B.md" {
@@ -258,7 +258,7 @@ func TestWritingPreservesSurroundingMarkdownAndLineEndings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	const before = "---\r\nkey: value\r\n---\n\r\n```go\r\n// 保留\r\n```\n\n[ref]: https://example.org/\r\n\n| a | b |\r\n|:-|--:|\r\n| 1 | 2 |\r\n\n"
+	const before = "---\r\nkey: value\r\n---\n\r\n```go\r\n// Keep\r\n```\n\n[ref]: https://example.org/\r\n\n| a | b |\r\n|:-|--:|\r\n| 1 | 2 |\r\n\n"
 	if err := files.Create("A.md", before); err != nil {
 		t.Fatal(err)
 	}
@@ -268,12 +268,12 @@ func TestWritingPreservesSurroundingMarkdownAndLineEndings(t *testing.T) {
 	}
 	tt := ui.NewTester(app.View, 900, 600)
 	tt.Key(commandKey(), ui.KeyEnd)
-	tt.Type("新的一行")
+	tt.Type("Another line")
 	if err := app.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	got, err := files.Read("A.md")
-	if err != nil || got != before+"新的一行" {
+	if err != nil || got != before+"Another line" {
 		t.Fatalf("raw file changed outside the edit: %q %v", got, err)
 	}
 }
@@ -284,7 +284,7 @@ func TestEditingAtRenderedBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	const raw = "# 标题\n\n正文\n## 次标题\n"
+	const raw = "# Title\n\nBody\n## Subheading\n"
 	if err := files.Create("A.md", raw); err != nil {
 		t.Fatal(err)
 	}
@@ -294,8 +294,8 @@ func TestEditingAtRenderedBoundaries(t *testing.T) {
 	}
 	defer a.Flush()
 	tt := ui.NewTester(a.View, 1040, 640)
-	tt.Type("新")
-	if a.text != "# 新标题\n\n正文\n## 次标题\n" {
+	tt.Type("New ")
+	if a.text != "# New Title\n\nBody\n## Subheading\n" {
 		t.Fatal("typing at title start", a.text)
 	}
 	st := &a.page.state
@@ -303,13 +303,13 @@ func TestEditingAtRenderedBoundaries(t *testing.T) {
 	st.Select(at, at)
 	tt.Frame()
 	tt.Key(0, ui.KeyBackspace)
-	if !strings.Contains(a.text, "正文\n次标题") {
+	if !strings.Contains(a.text, "Body\nSubheading") {
 		t.Fatal("backspace merged a heading into its previous paragraph", a.text)
 	}
 	tt.Key(commandKey(), ui.KeyEnd)
-	tt.Type("[桥](B.md)")
+	tt.Type("[Bridge](B.md)")
 	tt.Key(0, ui.KeyBackspace)
-	if !strings.HasSuffix(a.text, "[桥](B.md") {
+	if !strings.HasSuffix(a.text, "[Bridge](B.md") {
 		t.Fatal("link deleted in one keypress", a.text)
 	}
 	tt.Type(")\nhttps://example.org/x")
@@ -317,7 +317,7 @@ func TestEditingAtRenderedBoundaries(t *testing.T) {
 	if !strings.HasSuffix(a.text, "https://example.org/") {
 		t.Fatal("URL boundary", a.text)
 	}
-	tt.Type("\n~好~ ~~取消~~")
+	tt.Type("\n~\u597d~ ~~\u53d6\u6d88~~")
 	for _, r := range st.Replacements() {
 		if !utf8.ValidString(st.Buffer.Slice(r.Start, r.End)) {
 			t.Fatal("invalid UTF-8 replacement", r)
@@ -331,7 +331,7 @@ func TestNativeMarkedTextStaysOutOfCommittedBuffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	const raw = "🌱河岸\r\n一段原文"
+	const raw = "🌱\u6cb3\u5cb8\r\nOriginal paragraph"
 	if err := files.Create("A.md", raw); err != nil {
 		t.Fatal(err)
 	}
@@ -363,11 +363,11 @@ func TestNativeMarkedTextStaysOutOfCommittedBuffer(t *testing.T) {
 		t.Fatal("cancel lost original selection")
 	}
 	in.SetMarkedText(nil, "he", ui.TextInputRange{Start: 2, End: 2})
-	in.ReplaceText(nil, "河畔")
+	in.ReplaceText(nil, "\u6cb3\u7554")
 	if err := a.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := files.Read("A.md"); got != "🌱河畔\r\n一段原文" {
+	if got, _ := files.Read("A.md"); got != "🌱\u6cb3\u7554\r\nOriginal paragraph" {
 		t.Fatal(got)
 	}
 	tt.Command("undo")
@@ -375,15 +375,15 @@ func TestNativeMarkedTextStaysOutOfCommittedBuffer(t *testing.T) {
 		t.Fatal("one undo must restore replaced selection", a.text)
 	}
 	in.SetTextSelection(ui.TextInputRange{Start: 4, End: 4})
-	in.SetMarkedText(nil, "岸", ui.TextInputRange{Start: 1, End: 1})
+	in.SetMarkedText(nil, "\u5cb8", ui.TextInputRange{Start: 1, End: 1})
 	in.UnmarkText()
 	tt.Command("undo")
 	tt.Key(0, ui.KeyEnd)
-	tt.Type("。")
+	tt.Type("\u3002")
 	if err := a.Flush(); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := files.Read("A.md"); !strings.Contains(got, "。") {
+	if got, _ := files.Read("A.md"); !strings.Contains(got, "\u3002") {
 		t.Fatal("saving stayed blocked after unmark")
 	}
 }
@@ -394,7 +394,7 @@ func TestNestedMarkdownDecorations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	const raw = "第一行\n第二行\n======\n\n> | 图 | 值 |\n> | --- | --- |\n> | a | b |\n\n> ~~~go\n> # code\n> ~~~\n"
+	const raw = "First line\nSecond line\n======\n\n> | Image | Value |\n> | --- | --- |\n> | a | b |\n\n> ~~~go\n> # code\n> ~~~\n"
 	if err := files.Create("A.md", raw); err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +403,7 @@ func TestNestedMarkdownDecorations(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(a.View, 1040, 640)
-	if _, ok := tt.Find("值"); !ok {
+	if _, ok := tt.Find("Value"); !ok {
 		t.Fatal("nested table lost its cells")
 	}
 	st := &a.page.state
@@ -431,10 +431,10 @@ func TestNativeRepositionDuringMark(t *testing.T) {
 	p := newPage("AB")
 	in := p.inputMethod
 	p.state.Select(1, 1)
-	in.SetMarkedText(nil, "中", ui.TextInputRange{Start: 1, End: 1})
+	in.SetMarkedText(nil, "\u4e2d", ui.TextInputRange{Start: 1, End: 1})
 	in.SetTextSelection(ui.TextInputRange{Start: 3, End: 3})
-	in.ReplaceText(nil, "。")
-	if s := in.stored.String(); s != "A中B。" {
+	in.ReplaceText(nil, "\u3002")
+	if s := in.stored.String(); s != "A\u4e2dB\u3002" {
 		t.Fatalf("moving the native caret redirected a later edit to the stale composition: %q", s)
 	}
 }

@@ -41,7 +41,7 @@ func newPage(body string) *page {
 	buffer := editor.NewBuffer(body)
 	buffer.SetLanguage(editor.LanguageNamed("Markdown"))
 	p := &page{markdown: parser.New(parser.GFM | parser.ExtFootnotes), state: editor.State{
-		Buffer: buffer, Label: "笔记正文", Placeholder: "写下第一行…", SoftWrap: true,
+		Buffer: buffer, Label: "Note body", Placeholder: "Write your first line…", SoftWrap: true,
 		LineNumbers: editor.LineNumbersOff, Whitespace: editor.WhitespaceNone, LineHeight: theme.Leading,
 		NoActiveLine: true, NoAutoClose: true, NoFolding: true, NoIndentGuides: true,
 		NoScrollPastEnd: true, NoDefinitionClick: true, NoPointerHover: true,
@@ -145,7 +145,7 @@ func (a *App) follow(dest string, services ui.Services) {
 	if u.Path != "" {
 		if err := a.open(path.Join(path.Dir(a.current), u.Path)); err != nil {
 			if errors.Is(err, fs.ErrNotExist) && (a.draft == nil || !a.draft.State().Dirty) {
-				a.report(fmt.Errorf("找不到链接的笔记「%s」", u.Path))
+				a.report(fmt.Errorf("Linked note not found: %s", u.Path))
 			} else {
 				a.report(err)
 			}

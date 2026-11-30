@@ -1,0 +1,94 @@
+package ui
+
+import (
+	"image/color"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/iamludamn/mu/internal/theme"
+)
+
+func TestDocumentTableGrid(t *testing.T) {
+	const detail = "The last stars faded over the eastern ridge"
+	const src = "# Log\n\n| Station | Observation | UTC |\n| --- | --- | ---: |\n| River | " + detail + " | 05:08 |\n| Hill | Fog | 05:12 |\n"
+	app, tt := writingTest(t, src)
+	bounds := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing cell %q", label)
+		}
+		return r
+	}
+	geometry := func() ui.Rect {
+		t.Helper()
+		first, description, last := bounds("Station"), bounds("Observation"), bounds("UTC")
+		row, next := bounds(detail), bounds("Fog")
+		if description.W <= first.W || description.W <= last.W || row.X != description.X || row.W != description.W || next.X != row.X || next.W != row.W {
+			t.Fatalf("column widths or alignment: %+v %+v %+v / %+v %+v", first, description, last, row, next)
+		}
+		if body := bounds("Note body"); last.X+last.W > body.X+body.W {
+			t.Fatalf("last column exceeds the page: %+v, %+v", last, body)
+		}
+		return row
+	}
+	wide := geometry()
+	for _, palette := range theme.Palettes {
+		for _, dark := range []bool{false, true} {
+			app.setAppearance(palette, dark)
+			tt.Frame()
+			header, body := bounds("Station"), bounds("River")
+			scheme := palette.Light
+			if dark {
+				scheme = palette.Dark
+			}
+			want := scheme.UI.Background
+			canvas := color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}
+			im := tt.Image()
+			x := int(header.X) + 3
+			for _, r := range []ui.Rect{header, body} {
+				if px := im.RGBAAt(x, int(r.Y+r.H/2)); px != canvas {
+					t.Fatalf("%s dark=%t: shaded cell %v, want page color %v", palette.Name, dark, px, canvas)
+				}
+			}
+			line := scheme.UI.Background.Mix(scheme.UI.Text, .4)
+			if px := im.RGBAAt(x, int(body.Y)-1); px != (color.RGBA{R: line.R, G: line.G, B: line.B, A: 255}) {
+				t.Fatalf("%s dark=%t: horizontal rule %v, want %v", palette.Name, dark, px, line)
+			}
+		}
+	}
+	tt.SetSize(340, 740)
+	if narrow := geometry(); narrow.H <= wide.H || narrow.W >= wide.W {
+		t.Fatalf("expected a wrapped row: wide %+v, narrow %+v", wide, narrow)
+	}
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := app.files.Read("A.md"); err != nil || body != src {
+		t.Fatal("viewing the table changed its Markdown", err)
+	}
+}
+
+func TestTableInlineFaces(t *testing.T) {
+	doc := parser.New(parser.GFM)
+	doc.Set("| Notes |\n| --- |\n| **Steady *wind*** and `NNE` |\n")
+	for i := 1; i < doc.Len(); i++ {
+		if doc.Block(i).Kind != parser.TableCell {
+			continue
+		}
+		in := doc.Inlines(i)
+		if !strings.Contains(inlineText(in), "wind") {
+			continue
+		}
+		face := ui.Span{Font: theme.TableFont, Size: tableSize, Weight: 400}
+		spans := tableSpans(nil, in, 0, len(in), face)
+		if len(spans) != 4 || spans[0].Weight != 700 || spans[1].Text != "wind" || !spans[1].Italic || spans[1].Weight != 700 ||
+			spans[2].Weight != 400 || spans[2].Italic || spans[3].Font != theme.Mono {
+			t.Fatalf("unexpected inline styles: %+v", spans)
+		}
+		return
+	}
+	t.Fatal("missing table body")
+}

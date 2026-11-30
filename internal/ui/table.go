@@ -9,72 +9,91 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
+const (
+	tableSize    = 14
+	tableLeading = 1.35
+	tablePadY    = 7
+)
+
 type tableCell struct {
-	text string
-	at   int
+	label string
+	at    int
+	spans []ui.Span
+	width float32
+}
+
+type tableRow struct {
+	line  int
+	font  ui.Font
+	cells []tableCell
 }
 
 func (t *typesetter) table(i int) {
-	b := t.doc.Block(i)
-	n := len(b.Align)
-	if n == 0 {
+	align := t.doc.Block(i).Align
+	if len(align) == 0 {
 		return
 	}
-	width := max(1, t.key.width-28)
-	colWidth := width / float32(n)
-	var rows [][]tableCell
-	var lines []int
+	width := max(2, t.key.width-28)
+	room := width - 1 // The row owns the left rule; each cell owns its right rule.
+	padX := min(12, room/float32(len(align))/6)
+	inset := 2*padX + 1
+	widths := make([]float32, len(align))
+	var rows []tableRow
 	for r := range t.doc.Children(i) {
-		var row []tableCell
+		b := t.doc.Block(r)
+		row := tableRow{line: t.text.LineOf(b.Start), font: ui.Font{
+			Family: theme.TableFont, Size: tableSize, Weight: 400, LineHeight: tableLeading,
+		}}
+		if b.Header {
+			row.font.Weight = 700
+		}
 		for j := range t.doc.Children(r) {
-			cell := tableCell{inlineText(t.doc.Inlines(j)), t.doc.Block(j).Start}
-			col := len(row)
-			if col == n {
-				break
-			}
-			row = append(row, cell)
+			in := t.doc.Inlines(j)
+			face := ui.Span{Font: row.font.Family, Size: row.font.Size, Weight: row.font.Weight}
+			spans := tableSpans(nil, in, 0, len(in), face)
+			w, _ := t.c.MeasureText(0, spans...)
+			col := len(row.cells)
+			widths[col] = max(widths[col], w+inset)
+			row.cells = append(row.cells, tableCell{inlineText(in), t.doc.Block(j).Start, spans, w})
 		}
 		rows = append(rows, row)
-		lines = append(lines, t.text.LineOf(t.doc.Block(r).Start))
 	}
-	for row, cells := range rows {
-		line := lines[row]
-		if t.editingLine(line) {
+	fitTableColumns(widths, room, inset)
+	rule := t.scheme.UI.Background.Mix(t.scheme.UI.Text, 0.4)
+	p := t.page
+	for n, row := range rows {
+		if t.editingLine(row.line) {
 			continue
 		}
-		header := row == 0
-		weight := 400
-		if header {
-			weight = 700
+		var top float32
+		if n == 0 || t.editingLine(rows[n-1].line) || t.editingLine(row.line-1) {
+			top = 1
 		}
-		h := float32(34)
-		for _, v := range cells {
-			_, th := t.c.MeasureText(max(1, colWidth-18), ui.Span{Text: v.text, Size: theme.BodySize, Weight: weight, Font: theme.ProseFont})
-			h = max(h, th+13)
+		textHeight := float32(tableSize * tableLeading)
+		for j, cell := range row.cells {
+			w := max(1, float32(math.Floor(float64(widths[j]-inset))))
+			if cell.width > w {
+				_, h := ui.ShapeRichText(cell.spans, row.font, w).Size()
+				textHeight = max(textHeight, h)
+			}
 		}
-		t.lines = append(t.lines, editor.LineStyle{Line: line, LineHeight: float32(math.Ceil(float64(h))) / theme.BodySize})
-		p := t.page
-		t.marks = append(t.marks, editor.Replacement{Start: t.text.LineStart(line), End: t.text.LineEnd(line), Width: width, Interactive: true,
+		height := float32(math.Ceil(float64(textHeight))) + 2*tablePadY + 1 + top
+		t.lines = append(t.lines, editor.LineStyle{Line: row.line, LineHeight: height / theme.BodySize})
+		t.marks = append(t.marks, editor.Replacement{
+			Start: t.text.LineStart(row.line), End: t.text.LineEnd(row.line), Width: width, Interactive: true,
 			Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-				e.Row().AlignItems(ui.Stretch).Role(ui.RoleRow).BorderWidth(0, 1, 1, 1).BorderColor(c.Theme().Border)
-				if header {
-					e.Background(c.Theme().SurfaceHover).Radius(6, 6, 0, 0).BorderWidth(1, 1, 1, 1)
-				} else if row == len(rows)-1 {
-					e.Radius(0, 0, 6, 6)
-				}
-				e.Children(func() {
-					for j, v := range cells {
-						cell := ui.ButtonBase(c).KeepFocus().Width(colWidth).Shrink(0).Padding(4, 8).Justify(ui.Start).Label(v.text).Cursor(ui.CursorText)
-						if j > 0 {
-							cell.BorderWidth(0, 0, 0, 1).BorderColor(c.Theme().Border)
+				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rule).Children(func() {
+					for j, cell := range row.cells {
+						btn := ui.ButtonBase(c).KeepFocus().Column().AlignItems(ui.Stretch).Justify(ui.Start).
+							Width(widths[j]).MinWidth(0).Padding(tablePadY, padX).BorderWidth(0, 1, 0, 0).BorderColor(rule).
+							Clip().Role(ui.RoleCell).Label(cell.label).Cursor(ui.CursorText)
+						if n == 0 {
+							btn.Role(ui.RoleColumnHeader)
 						}
-						cell.Role(ui.RoleCell)
-						if header {
-							cell.Role(ui.RoleColumnHeader)
-						}
-						cell.Children(func() {
-							s := ui.Text(c, v.text).Font(theme.ProseFont).FontSize(theme.BodySize).FontWeight(weight).FillWidth()
-							switch b.Align[j] {
+						btn.Children(func() {
+							s := ui.RichText(c, cell.spans...).Font(row.font.Family).FontSize(row.font.Size).
+								FontWeight(row.font.Weight).LineHeight(tableLeading).FillWidth()
+							switch align[j] {
 							case parser.AlignCenter:
 								s.TextAlign(ui.Center)
 							case parser.AlignRight:
@@ -82,12 +101,64 @@ func (t *typesetter) table(i int) {
 							}
 						}).OnClick(func() {
 							p.inputMethod.UnmarkText()
-							p.state.Select(v.at, v.at)
+							p.state.Select(cell.at, cell.at)
 							p.input.Focus(c)
 						})
 					}
 				})
-			}})
+			},
+		})
 	}
-	t.foldLine(lines[0] + 1)
+	t.foldLine(rows[0].line + 1)
+}
+
+// Allocate spare width in proportion to content. When space is tight, keep a
+// readable minimum for short columns and wrap the longer ones first.
+func fitTableColumns(widths []float32, room, inset float32) {
+	minWidth := min(room/float32(len(widths)), inset+2*tableSize)
+	var total float32
+	for i, w := range widths {
+		widths[i] = max(minWidth, min(w, room))
+		total += widths[i]
+	}
+	floor := float32(0)
+	if total > room {
+		floor = minWidth
+	}
+	reserved := float32(len(widths)) * floor
+	var scale float32
+	if room > reserved {
+		scale = (room - reserved) / (total - reserved)
+	}
+	for i, w := range widths {
+		widths[i] = floor + (w-floor)*scale
+	}
+}
+
+func tableSpans(out []ui.Span, in []parser.Inline, start, end int, face ui.Span) []ui.Span {
+	for i := start; i < end; i = in[i].Next {
+		node := in[i]
+		run := face
+		switch node.Kind {
+		case parser.Strong:
+			run.Weight = 700
+		case parser.Emphasis:
+			run.Italic = true
+		case parser.Strikethrough:
+			run.Strikethrough = true
+		case parser.Code:
+			run.Font = theme.Mono
+			run.Text = node.Text
+		case parser.Text, parser.Math, parser.Reference, parser.Mention:
+			run.Text = node.Text
+		case parser.SoftBreak, parser.LineBreak:
+			run.Text = " "
+		}
+		if node.Next > i+1 {
+			out = tableSpans(out, in, i+1, node.Next, run)
+		} else if run.Text != "" {
+			out = append(out, run)
+		}
+	}
+	return out
 }

@@ -14,6 +14,7 @@ const (
 	Radius      = 6
 	UIFont      = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
 	ProseFont   = "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
+	TableFont   = "Charter, Iowan Old Style, Georgia, Liberation Serif, Source Han Serif CN, serif"
 	Mono        = "monospace, Noto Sans Mono CJK SC, PingFang SC"
 )
 

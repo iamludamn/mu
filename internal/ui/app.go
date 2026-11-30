@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"io/fs"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -140,7 +141,10 @@ func (a *App) edited() {
 	}
 	a.text, a.snapshot = snapshot.String(), snapshot
 	a.words = wordCount(a.text)
-	a.draft.Edit(a.text)
+	if a.draft.Edit(a.text) {
+		a.report(a.reloadDraft())
+		return
+	}
 	a.catalog.Update(a.current, a.text, a.catalog[a.current].Modified)
 	if a.query != "" {
 		a.buildTree()
@@ -164,13 +168,36 @@ func (a *App) state() store.SaveState {
 }
 
 func (a *App) Flush() error {
+	a.edited()
 	if a.draft == nil {
 		return nil
 	}
-	a.edited()
 	err := a.draft.Flush()
 	a.state()
 	return err
+}
+
+func (a *App) reloadDraft() error {
+	body, err := a.draft.Reload()
+	switch {
+	case err == nil:
+		a.bind(a.current, body)
+	case errors.Is(err, fs.ErrNotExist):
+		a.bind("", "")
+	default:
+		return err
+	}
+	a.notice = ""
+	if err := a.scan(); err != nil {
+		return err
+	}
+	if a.current == "" {
+		a.chooseFirst()
+	} else {
+		a.catalog.Update(a.current, body, a.catalog[a.current].Modified)
+		a.buildTree()
+	}
+	return nil
 }
 
 func (a *App) Refresh() {

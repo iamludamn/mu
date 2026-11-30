@@ -53,12 +53,16 @@ func run(dir string) error {
 			app.Refresh()
 			window.Invalidate()
 		})
+		flush := func() {
+			if err := app.Flush(); err != nil {
+				log.Print(err)
+				window.Invalidate()
+			}
+		}
+		window.OnBlur(flush)
 		if runtime.GOOS == "ios" {
-			mygo.Power.OnSuspend(func() {
-				if err := app.Flush(); err != nil {
-					log.Print(err)
-				}
-			})
+			mygo.App.OnDidResignActive(flush)
+			mygo.Power.OnSuspend(flush)
 			mygo.Power.OnResume(func() {
 				app.Refresh()
 				window.Invalidate()

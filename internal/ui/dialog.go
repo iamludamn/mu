@@ -20,7 +20,10 @@ const (
 	renameItem
 	deleteItem
 	saveCopy
+	discardDraft
 )
+
+func (kind dialogKind) confirmation() bool { return kind == deleteItem || kind == discardDraft }
 
 type dialog struct {
 	open      bool
@@ -74,12 +77,16 @@ func (a *App) modal(c *ui.Context) {
 			title, submit = "删除确认", "删除"
 		case saveCopy:
 			title, submit = "另存为副本", "另存为"
+		case discardDraft:
+			title, submit = "放弃本次更改？", "放弃更改"
 		}
 		panel.Label(title).Padding(20).Gap(14)
 		ui.Text(c, title).FontSize(18).FontWeight(650)
-		if d.kind == deleteItem {
+		if d.kind.confirmation() {
 			message := "永久删除这篇笔记？"
-			if a.catalog[d.target].Dir {
+			if d.kind == discardDraft {
+				message = "重新载入磁盘版本。如果文件已移除，将关闭这篇笔记。"
+			} else if a.catalog[d.target].Dir {
 				message = "永久删除这个文件夹及其中的全部文件？"
 			}
 			ui.Text(c, message)
@@ -114,10 +121,10 @@ func (a *App) modal(c *ui.Context) {
 		}
 		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
 			cancel := ui.Button(c, "取消").KeepFocus().Height(a.layout.target(30)).OnClick(func() { d.open = false })
-			if d.kind == deleteItem {
+			if d.kind.confirmation() {
 				cancel.AutoFocus()
 			}
-			ui.PrimaryButton(c, submit).KeepFocus().Height(a.layout.target(30)).Disabled(d.kind != deleteItem && strings.TrimSpace(d.input) == "").OnClick(a.submit)
+			ui.PrimaryButton(c, submit).KeepFocus().Height(a.layout.target(30)).Disabled(!d.kind.confirmation() && strings.TrimSpace(d.input) == "").OnClick(a.submit)
 		})
 	})
 }
@@ -140,6 +147,9 @@ func (a *App) submit() {
 
 func (a *App) applyForm() error {
 	d := &a.dialog
+	if d.kind == discardDraft {
+		return a.reloadDraft()
+	}
 	name := strings.TrimSpace(d.input)
 	if d.kind != deleteItem {
 		if !fs.ValidPath(name) || name == "." || strings.ContainsAny(name, "\\:\x00") {
@@ -150,8 +160,8 @@ func (a *App) applyForm() error {
 			name += ".md"
 		}
 	}
-	changesCurrent := (d.kind == renameItem || d.kind == deleteItem) && within(a.current, d.target)
-	if d.kind == newNote || changesCurrent {
+	changesCurrent := within(a.current, d.target)
+	if d.kind == newNote || (d.kind == renameItem && changesCurrent) {
 		if err := a.Flush(); err != nil {
 			return err
 		}
@@ -184,11 +194,13 @@ func (a *App) applyForm() error {
 			a.bind(name+strings.TrimPrefix(a.current, d.target), a.text)
 		}
 	case deleteItem:
-		if err := a.files.Delete(d.target); err != nil {
-			return err
-		}
-		if within(a.current, d.target) {
+		if changesCurrent {
+			if err := a.draft.Delete(d.target); err != nil {
+				return err
+			}
 			a.bind("", "")
+		} else if err := a.files.Delete(d.target); err != nil {
+			return err
 		}
 	}
 	a.query, a.notice = "", ""

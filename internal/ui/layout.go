@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"strings"
 
@@ -187,13 +189,24 @@ func (a *App) messages(c *ui.Context, state store.SaveState) {
 		return
 	}
 	t := c.Theme()
-	ui.Row(c).Padding(6, 14).Gap(8).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
+	panel := ui.Row(c).Padding(6, 14).Gap(8).Background(t.Surface).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+	if state.Err != nil {
+		panel.Column().AlignItems(ui.Stretch)
+	}
+	panel.Children(func() {
 		if state.Err != nil {
-			ui.Text(c, "保存失败 · "+state.Err.Error()).Role(ui.RoleAlert).FontSize(12).Grow(1).MinWidth(0)
-			ui.Button(c, "重试").Height(a.layout.target(28)).OnClick(func() { a.report(a.Flush()) })
-			ui.Button(c, "另存为").Height(a.layout.target(28)).OnClick(func() { a.form(saveCopy, a.current) })
+			message := state.Err.Error()
+			if errors.Is(state.Err, fs.ErrNotExist) {
+				message = "磁盘上的笔记已被移除"
+			}
+			ui.Text(c, "保存失败 · "+message).Role(ui.RoleAlert).FontSize(12).MinWidth(0)
+			ui.Row(c).Gap(8).Children(func() {
+				ui.Button(c, "另存为").Height(a.layout.target(28)).OnClick(func() { a.form(saveCopy, a.current) })
+				ui.Button(c, "放弃更改").Height(a.layout.target(28)).OnClick(func() { a.form(discardDraft, a.current) })
+				ui.Button(c, "重试").Height(a.layout.target(28)).OnClick(func() { a.report(a.Flush()) })
+			})
 		} else {
-			ui.Text(c, a.notice).Role(ui.RoleAlert).FontSize(12).TextColor(t.Text).Grow(1)
+			ui.Text(c, a.notice).Role(ui.RoleAlert).FontSize(12).TextColor(t.Text).Grow(1).MinWidth(0)
 			a.tool(c, closeIcon, "关闭提示").OnClick(func() { a.notice = "" })
 		}
 	})

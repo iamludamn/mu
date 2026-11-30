@@ -25,8 +25,17 @@ func (s *Store) Scan(previous Catalog) (Catalog, error) {
 	defer s.mu.Unlock()
 	next := make(Catalog)
 	err := fs.WalkDir(s.root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if name != "." && errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err != nil {
 			return err
+		}
+		if name != "." && strings.HasPrefix(d.Name(), ".") {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		if name == "." || d.Type()&fs.ModeSymlink != 0 || (!d.IsDir() && (!d.Type().IsRegular() || !isNote(name))) {
 			return nil
@@ -46,6 +55,9 @@ func (s *Store) Scan(previous Catalog) (Catalog, error) {
 		}
 		if !e.Dir {
 			data, err := s.root.ReadFile(name)
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
 			if err != nil {
 				return err
 			}

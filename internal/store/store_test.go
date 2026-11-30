@@ -232,6 +232,53 @@ func TestFailedSavePreservesBothVersions(t *testing.T) {
 	}
 }
 
+func TestWorkspaceMetadataStaysOutsideTheTree(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Mkdir("journal"))
+	must(t, s.Create("journal/keep.md", "visible"))
+	for _, name := range []string{".git/refs.md", "journal/.obsidian/layout.md", "journal/.draft.md"} {
+		p := filepath.Join(s.Dir(), name)
+		must(t, os.MkdirAll(filepath.Dir(p), 0o700))
+		must(t, os.WriteFile(p, []byte("private"), 0o600))
+		if _, err := s.Read(name); !errors.Is(err, ErrPath) {
+			t.Fatal(name, err)
+		}
+		if err := s.Delete(name); !errors.Is(err, ErrPath) {
+			t.Fatal(name, err)
+		}
+	}
+	c, err := s.Scan(nil)
+	must(t, err)
+	if len(c) != 2 || len(c.Search("private", ByName)) != 0 {
+		t.Fatal(c)
+	}
+	if s.Delete("journal") == nil || read(t, s, "journal/keep.md") != "visible" {
+		t.Fatal("a protected folder was partially removed")
+	}
+}
+
+func TestDeleteWhileAutosaveIsPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := workspace(t)
+		must(t, s.Mkdir("journal"))
+		name := "journal/a.md"
+		must(t, s.Create(name, "original"))
+		d := s.Draft(name, "original", nil)
+		d.Edit("pending")
+		if err := d.Delete("another"); !errors.Is(err, ErrPath) || !d.State().Dirty {
+			t.Fatal(err, d.State())
+		}
+		must(t, d.Delete("journal"))
+		must(t, s.Mkdir("journal"))
+		must(t, s.Create(name, "original"))
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if read(t, s, name) != "original" || d.State().Dirty {
+			t.Fatal("a cancelled timer wrote to the new note")
+		}
+	})
+}
+
 func TestConflictCanBeSavedAsNewNote(t *testing.T) {
 	s := workspace(t)
 	must(t, s.Create("a.md", "initial"))

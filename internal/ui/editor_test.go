@@ -1,11 +1,75 @@
 package ui
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
 )
+
+func TestConflictRecovery(t *testing.T) {
+	for _, action := range []string{"discard", "undo", "removed", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			files, err := store.Open(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer files.Close()
+			for _, name := range []string{"A.md", "B.md"} {
+				if err := files.Create(name, "original"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			app, err := New(files, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := filepath.Join(files.Dir(), "A.md")
+			if action == "removed" {
+				err = os.Remove(p)
+			} else {
+				err = os.WriteFile(p, []byte("external"), 0o644)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.buffer.Replace(0, 0, "my ")
+			if err := app.Flush(); !errors.Is(err, store.ErrConflict) && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("expected a disk conflict, got %v", err)
+			}
+			switch action {
+			case "undo":
+				app.buffer.Replace(0, 3, "")
+				app.edited()
+			case "delete":
+				app.form(deleteItem, app.current)
+				app.submit()
+			default:
+				app.form(discardDraft, app.current)
+				app.submit()
+			}
+			if app.state().Dirty || app.dialog.open {
+				t.Fatal(app.state(), app.dialog.message)
+			}
+			if action == "discard" || action == "undo" {
+				if app.current != "A.md" || app.text != "external" {
+					t.Fatal(app.current, app.text)
+				}
+			} else if app.current != "B.md" {
+				t.Fatal("missing fallback", app.current)
+			}
+			if err := app.open("B.md"); err != nil {
+				t.Fatal(err)
+			}
+			if err := app.Flush(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
 
 // Exercise the editor, command overlay and file handoff through real MyGo input.
 func TestCompositionAndNoteSwitch(t *testing.T) {

@@ -1,6 +1,9 @@
 package store
 
 import (
+	"errors"
+	"io/fs"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,17 +33,21 @@ func (s *Store) Draft(name, text string, wake func()) *Draft {
 	return &Draft{store: s, path: name, saved: text, pending: text, wake: wake}
 }
 
-func (d *Draft) Edit(text string) {
+// Edit reports when undo has removed the last local change after a save failure.
+func (d *Draft) Edit(text string) (reload bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if text == d.pending {
-		return
+		return false
 	}
 	d.stopTimer()
 	d.pending = text
-	d.state.Dirty = text != d.saved || d.state.Err != nil
+	if text == d.saved && d.state.Err != nil {
+		return true
+	}
+	d.state.Dirty = text != d.saved
 	if !d.state.Dirty {
-		return
+		return false
 	}
 	version := d.version
 	d.timer = time.AfterFunc(SaveDelay, func() {
@@ -56,6 +63,7 @@ func (d *Draft) Edit(text string) {
 			d.wake()
 		}
 	})
+	return false
 }
 
 func (d *Draft) State() SaveState {
@@ -70,6 +78,33 @@ func (d *Draft) Flush() error {
 	d.stopTimer()
 	d.save()
 	return d.state.Err
+}
+
+// Reload discards pending edits only when the disk version (or its removal) is known.
+func (d *Draft) Reload() (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	text, err := d.store.Read(d.path)
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		d.stopTimer()
+		d.saved, d.pending, d.state = text, text, SaveState{}
+	}
+	return text, err
+}
+
+// Delete removes the note or an enclosing folder while holding off its autosave.
+func (d *Draft) Delete(target string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if target != d.path && !strings.HasPrefix(d.path, target+"/") {
+		return ErrPath
+	}
+	if err := d.store.Delete(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	d.stopTimer()
+	d.state = SaveState{}
+	return nil
 }
 
 // SaveAs moves the editing session to a new file only after the copy is on disk.

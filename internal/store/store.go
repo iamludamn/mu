@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	ErrPath     = errors.New("路径必须位于笔记目录内，且不能经过符号链接")
+	ErrPath     = errors.New("请选择笔记目录内的可见路径，且避开符号链接")
 	ErrNote     = errors.New("请选择 UTF-8 编码的 .md 文件")
-	ErrConflict = errors.New("磁盘上的笔记已更改，请将当前编辑另存为副本")
+	ErrConflict = errors.New("磁盘上的笔记已被其他程序修改")
 )
 
 type Store struct {
@@ -57,6 +57,9 @@ func (s *Store) check(name string) error {
 	}
 	var prefix string
 	for part := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(part, ".") {
+			return fmt.Errorf("%w: %s", ErrPath, part)
+		}
 		prefix = path.Join(prefix, part)
 		info, err := s.root.Lstat(prefix)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -222,7 +225,25 @@ func (s *Store) Delete(name string) error {
 		return err
 	}
 	if info.IsDir() {
-		return s.root.RemoveAll(name)
+		var visible []string
+		if err := fs.WalkDir(s.root.FS(), name, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if strings.HasPrefix(d.Name(), ".") || (!d.IsDir() && (!d.Type().IsRegular() || !isNote(p))) {
+				return fmt.Errorf("文件夹包含笔记树以外的项目，请先移出 %s", p)
+			}
+			visible = append(visible, p)
+			return nil
+		}); err != nil {
+			return err
+		}
+		for _, p := range slices.Backward(visible) {
+			if err := s.root.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+		return nil
 	}
 	return s.root.Remove(name)
 }

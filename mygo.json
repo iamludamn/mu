@@ -1,7 +1,7 @@
 {
   "name": "Mu",
   "identifier": "com.iamludamn.mu",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "main": "./cmd/app",
   "icon": "assets/icon.png",
   "ios": {

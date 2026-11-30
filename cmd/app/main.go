@@ -69,8 +69,21 @@ func run(dir string) error {
 	}
 	mygo.App.WhenReady(func() {
 		lastView := lastSaved
+		var area mygo.Rectangle
+		if runtime.GOOS != "ios" {
+			display := mygo.Screen.PrimaryDisplay()
+			area = display.WorkArea
+			if area.Width <= 0 || area.Height <= 0 {
+				area = display.Bounds
+			}
+		}
+		width, height := paperWindowSize(area)
+		// On Wayland the compositor chooses placement when the surface is first
+		// mapped. Release the initial size hint as soon as the window has focus.
+		initialSizeHint := runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") != ""
 		window = mygo.NewWindow(mygo.WindowOptions{
-			Title: "Mu", Width: 1200, Height: 800, MinWidth: 440, MinHeight: 360,
+			Title: "Mu", Width: width, Height: height, MinWidth: min(440, width), MinHeight: min(360, height),
+			DisableResize: initialSizeHint,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 40, AutoHideMenuBar: true,
 			BackgroundColor: background, Content: ui.View(func(c *ui.Context) {
 				app.View(c)
@@ -81,6 +94,10 @@ func run(dir string) error {
 			}),
 		})
 		window.OnFocus(func() {
+			if initialSizeHint {
+				initialSizeHint = false
+				window.SetResizable(true)
+			}
 			app.Refresh()
 			window.Invalidate()
 		})
@@ -113,6 +130,18 @@ func run(dir string) error {
 	}
 	persist()
 	return app.Flush()
+}
+
+func paperWindowSize(area mygo.Rectangle) (int, int) {
+	// A4 is 210 by 297 mm, or 70 by 99 in any display unit.
+	height := 990
+	if area.Height > 0 {
+		height = min(1089, max(1, area.Height*9/10))
+	}
+	if area.Width > 0 {
+		height = min(height, max(1, area.Width*9/10*99/70))
+	}
+	return max(1, (height*70+49)/99), height
 }
 
 func main() {

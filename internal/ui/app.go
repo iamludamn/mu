@@ -7,58 +7,62 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"unicode"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
 )
 
 type App struct {
 	ThemeChanged func(dark bool)
 
-	files    *store.Store
-	rootName string
-	wake     func()
-	catalog  store.Catalog
-	children map[string][]store.Entry
-	expanded map[string]*bool
-	filtered map[string]*bool
-	order    store.Order
-	query    string
-
-	selected, current string
-	text              string
-	page              *page
-	version           uint64
-	draft             *store.Draft
-	words             int
-	sidebar, dark     bool
-	drawer            bool
-	layout            viewport
-	focusEditor       bool
-	dialog            dialog
-	notice            string
+	files                   *store.Store
+	rootName                string
+	wake                    func()
+	catalog                 store.Catalog
+	order                   store.Order
+	query, folder           string
+	library                 []store.Entry
+	folders                 []string
+	titleCounts             map[string]int
+	cardsScroll, rowsScroll ui.ListState
+	current, text           string
+	page                    *page
+	version                 uint64
+	draft                   *store.Draft
+	home, list, dark        bool
+	picker                  bool
+	recent                  []store.Entry
+	layout                  viewport
+	focusEditor             bool
+	dialog                  dialog
+	notice                  string
 }
 
 func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	a := &App{
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
-		expanded: make(map[string]*bool), filtered: make(map[string]*bool),
-		sidebar: true, dark: saved.Dark, layout: viewport{touch: runtime.GOOS == "ios"},
+		dark: saved.Dark, list: saved.List, layout: viewport{touch: runtime.GOOS == "ios"},
 	}
-	if saved.Order == store.ByModified {
-		a.order = saved.Order
+	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
+		a.order = store.ByModified
 	}
 	if err := a.scan(); err != nil {
 		return nil, err
 	}
-	if e, ok := a.catalog[saved.Current]; !ok || e.Dir || a.open(saved.Current) != nil {
-		a.chooseFirst()
+	if saved.Current != "" {
+		if e, ok := a.catalog[saved.Current]; !ok || e.Dir || a.open(saved.Current) != nil {
+			a.chooseFirst()
+		}
+	}
+	a.home = saved.Home || a.current == ""
+	if a.home {
+		a.focusEditor = false
 	}
 	return a, nil
 }
 
 func (a *App) Session() store.Session {
-	return store.Session{Current: a.current, Order: a.order, Dark: a.dark}
+	return store.Session{Current: a.current, Order: a.order, Dark: a.dark, Home: a.home, List: a.list}
 }
 
 func (a *App) scan() error {
@@ -67,16 +71,47 @@ func (a *App) scan() error {
 		return err
 	}
 	a.catalog = catalog
-	a.buildTree()
+	a.folders = nil
+	a.titleCounts = make(map[string]int)
+	for _, e := range catalog.Search("", store.ByName) {
+		if e.Dir {
+			a.folders = append(a.folders, e.Path)
+		} else {
+			a.titleCounts[e.Title()]++
+		}
+	}
+	if !a.catalog[a.folder].Dir {
+		a.folder = ""
+	}
+	a.rebuildLibrary()
+	if a.picker {
+		a.recent = a.notes("", "", store.ByModified)
+	}
 	return nil
 }
 
-func (a *App) buildTree() {
-	a.children = make(map[string][]store.Entry)
-	for _, e := range a.catalog.Search(a.query, a.order) {
-		dir := path.Dir(e.Path)
-		a.children[dir] = append(a.children[dir], e)
+func (a *App) notes(query, folder string, order store.Order) []store.Entry {
+	result := a.catalog.Search(query, order)
+	files := result[:0]
+	for _, e := range result {
+		if !e.Dir && (folder == "" || within(e.Path, folder)) {
+			files = append(files, e)
+		}
 	}
+	return files
+}
+
+func (a *App) rebuildLibrary() {
+	a.library = a.notes(a.query, a.folder, a.order)
+}
+
+func (a *App) showHome() {
+	if err := a.Flush(); err != nil {
+		a.report(err)
+		return
+	}
+	a.home, a.picker, a.focusEditor = true, false, false
+	a.rebuildLibrary()
 }
 
 func (a *App) chooseFirst() {
@@ -95,7 +130,7 @@ func (a *App) chooseFirst() {
 }
 
 func (a *App) open(name string) error {
-	if name != a.current {
+	if name != a.current || a.home {
 		if err := a.Flush(); err != nil {
 			return err
 		}
@@ -103,22 +138,19 @@ func (a *App) open(name string) error {
 		if err != nil {
 			return err
 		}
-		a.bind(name, body)
-	}
-	a.selected = name
-	for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-		a.expanded[parent] = new(true)
-		if a.query != "" {
-			a.filtered[parent] = new(true)
+		if name != a.current || body != a.text {
+			a.bind(name, body)
 		}
 	}
-	a.drawer = false
+	if a.home && !a.layout.touch {
+		a.focusEditor = true
+	}
+	a.home, a.picker = false, false
 	return nil
 }
 
 func (a *App) bind(name, body string) {
-	a.current, a.selected, a.text = name, name, body
-	a.words = wordCount(body)
+	a.current, a.text = name, body
 	a.draft, a.page = nil, nil
 	a.focusEditor = name != "" && !a.layout.touch
 	if name != "" {
@@ -140,14 +172,13 @@ func (a *App) edited() {
 	snapshot := buffer.Snapshot()
 	_, _ = snapshot.WriteTo(&body)
 	a.text, a.version = body.String(), snapshot.Version()
-	a.words = wordCount(a.text)
 	if a.draft.Edit(a.text) {
 		a.report(a.reloadDraft())
 		return
 	}
 	a.catalog.Update(a.current, a.text, a.catalog[a.current].Modified)
-	if a.query != "" {
-		a.buildTree()
+	if a.home {
+		a.rebuildLibrary()
 	}
 }
 
@@ -160,8 +191,11 @@ func (a *App) state() store.SaveState {
 	if ok && !state.Modified.IsZero() && !state.Modified.Equal(e.Modified) {
 		e.Modified = state.Modified
 		a.catalog[a.current] = e
-		if a.order == store.ByModified {
-			a.buildTree()
+		if a.home {
+			a.rebuildLibrary()
+		}
+		if a.picker {
+			a.recent = a.notes("", "", store.ByModified)
 		}
 	}
 	return state
@@ -192,10 +226,10 @@ func (a *App) reloadDraft() error {
 		return err
 	}
 	if a.current == "" {
-		a.chooseFirst()
+		a.fallback()
 	} else {
 		a.catalog.Update(a.current, body, a.catalog[a.current].Modified)
-		a.buildTree()
+		a.rebuildLibrary()
 	}
 	return nil
 }
@@ -208,12 +242,12 @@ func (a *App) Refresh() {
 	}
 	if a.draft != nil && a.draft.State().Dirty {
 		a.catalog.Update(a.current, a.text, a.catalog[a.current].Modified)
-		a.buildTree()
+		a.rebuildLibrary()
 		return
 	}
 	if _, ok := a.catalog[a.current]; !ok {
 		a.bind("", "")
-		a.chooseFirst()
+		a.fallback()
 		return
 	}
 	body, err := a.files.Read(a.current)
@@ -234,42 +268,21 @@ func (a *App) report(err error) {
 	a.notice = err.Error()
 }
 
+func (a *App) fallback() {
+	if !a.home {
+		a.chooseFirst()
+	}
+	if a.current == "" {
+		a.home, a.picker = true, false
+	}
+}
+
 func (a *App) parentDir() string {
-	if e, ok := a.catalog[a.selected]; ok && e.Dir {
-		return e.Path
-	}
-	return path.Dir(a.selected)
-}
-
-func (a *App) branch(name string) *bool {
-	table := a.expanded
-	searching := strings.TrimSpace(a.query) != ""
-	if searching {
-		table = a.filtered
-	}
-	if b := table[name]; b != nil {
-		return b
-	}
-	open := searching || path.Dir(name) == "."
-	table[name] = &open
-	return &open
-}
-
-func wordCount(text string) int {
-	count, inWord := 0, false
-	for _, r := range text {
-		switch {
-		case unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul):
-			count++
-			inWord = false
-		case unicode.IsLetter(r) || unicode.IsNumber(r):
-			if !inWord {
-				count++
-			}
-			inWord = true
-		case !unicode.IsMark(r):
-			inWord = false
+	if a.home {
+		if a.folder != "" {
+			return a.folder
 		}
+		return "."
 	}
-	return count
+	return path.Dir(a.current)
 }

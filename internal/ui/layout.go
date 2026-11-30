@@ -2,10 +2,7 @@ package ui
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
-	"path"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
@@ -24,16 +21,6 @@ func (v viewport) target(desktop float32) float32 {
 	return desktop
 }
 
-func (a *App) pinnedSidebar() bool { return a.layout.width >= 900 && a.sidebar }
-
-func (a *App) toggleSidebar() {
-	if a.layout.width < 900 {
-		a.drawer = !a.drawer
-	} else {
-		a.sidebar = !a.sidebar
-	}
-}
-
 func (a *App) View(c *ui.Context) {
 	scheme := theme.Light
 	if a.dark {
@@ -43,38 +30,20 @@ func (a *App) View(c *ui.Context) {
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()
 	a.layout.width, a.layout.height = w-left-right, h-top-bottom
-	if a.layout.width >= 900 {
-		a.drawer = false
-	}
 	state := a.state()
 	if !a.dialog.open {
 		a.shortcuts(c)
 	}
-	ui.Column(c).Fill().Children(func() {
-		a.header(c, state)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if a.pinnedSidebar() {
-				a.side(c)
-			}
-			ui.Column(c.Key("workspace")).Grow(1).MinWidth(0).Role(ui.RoleMain).Children(func() {
-				a.messages(c, state)
-				a.workspace(c, scheme)
-			})
-		})
+	ui.Column(c).Fill().Role(ui.RoleMain).Children(func() {
+		if a.home {
+			a.messages(c, state)
+			a.homepage(c)
+		} else {
+			a.noteNav(c)
+			a.messages(c, state)
+			a.workspace(c, scheme)
+		}
 	})
-	if a.drawer && !a.dialog.open {
-		ui.DialogBase(c.Key("files-drawer"), &a.drawer, func(back, panel ui.Element) {
-			t := c.Theme()
-			back.Justify(ui.Start).AlignItems(ui.Start).Background(ui.RGBA(9, 9, 11, 0.22))
-			panel.Width(theme.SidebarWidth+left).FillHeight().Padding(top, 0, bottom, left).Background(t.Surface).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Label("浏览笔记")
-			ui.Row(c).Height(a.barHeight()).Padding(0, 6, 0, 16).Gap(9).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-				brand(c)
-				ui.Spacer(c)
-				a.tool(c, closeIcon, "收起侧栏").OnClick(a.toggleSidebar)
-			})
-			a.side(c)
-		})
-	}
 	a.modal(c)
 }
 
@@ -89,58 +58,7 @@ func (a *App) shortcuts(c *ui.Context) {
 	bind(ui.KeyK, a.openPalette)
 	bind(ui.KeyN, func() { a.form(newNote, a.parentDir()) })
 	bind(ui.KeyS, func() { a.report(a.Flush()) })
-	bind(ui.KeyBackslash, a.toggleSidebar)
-}
-
-func (a *App) barHeight() float32 {
-	if a.layout.touch {
-		return 56
-	}
-	return theme.BarHeight
-}
-
-func brand(c *ui.Context) {
-	ui.Text(c, "Mu").FontSize(17).FontWeight(650)
-}
-
-func (a *App) header(c *ui.Context, state store.SaveState) {
-	t, bar := c.Theme(), c.TitleBar()
-	narrow := a.layout.width < 600
-	ui.Row(c).Height(a.barHeight()).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).AlignItems(ui.Stretch).Children(func() {
-		left := bar.Left
-		if a.pinnedSidebar() {
-			ui.Row(c).Width(theme.SidebarWidth).Shrink(0).Padding(0, 16, 0, left+16).Gap(9).DragWindow().
-				Background(t.Surface).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() { brand(c) })
-			left = 0
-		}
-		ui.Row(c).Padding(0, bar.Right+8, 0, left+6).Gap(8).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-			a.tool(c, panelIcon, "折叠或展开侧栏").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.toggleSidebar)
-			crumb := a.rootName
-			if a.current != "" {
-				crumb += " / " + strings.ReplaceAll(a.current, "/", " / ")
-			}
-			label := crumb
-			if narrow && a.current != "" {
-				label = path.Base(a.current)
-			}
-			mono(c, label).Grow(1).MinWidth(0).DragWindow().Tooltip(crumb)
-			if state.Dirty && state.Err == nil {
-				mono(c, "UNSAVED").Role(ui.RoleStatus).FontSize(10).Shrink(0)
-			}
-			a.wordCount(c)
-			image, label := moonIcon, "切换到暗色主题"
-			if a.dark {
-				image, label = sunIcon, "切换到亮色主题"
-			}
-			a.tool(c, image, label).OnClick(a.toggleTheme)
-		})
-	})
-}
-
-func (a *App) wordCount(c *ui.Context) {
-	if a.current != "" {
-		mono(c, fmt.Sprintf("%d 字", a.words)).Shrink(0)
-	}
+	bind(ui.KeyBackslash, a.showHome)
 }
 
 func (a *App) messages(c *ui.Context, state store.SaveState) {

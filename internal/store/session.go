@@ -15,6 +15,8 @@ type Session struct {
 	Current string `json:"current"`
 	Order   Order  `json:"order"`
 	Dark    bool   `json:"dark"`
+	Home    bool   `json:"home,omitempty"`
+	List    bool   `json:"list,omitempty"`
 }
 
 type SessionFile struct{ path string }

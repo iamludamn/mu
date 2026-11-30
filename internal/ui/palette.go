@@ -19,7 +19,7 @@ type command struct {
 }
 
 func (a *App) openPalette() {
-	a.drawer = false
+	a.picker = false
 	a.dialog = dialog{open: true, kind: palette, focus: true}
 	a.filterCommands()
 }
@@ -42,12 +42,7 @@ func (a *App) filterCommands() {
 			dir = ""
 		}
 		add(path.Base(e.Path), dir, e.Path, fileIcon, func() {
-			if err := a.open(e.Path); err != nil {
-				a.report(err)
-				return
-			}
-			a.query = ""
-			a.buildTree()
+			a.report(a.open(e.Path))
 		})
 	}
 	add("新建笔记", shortcut("N"), "新建笔记", addIcon, func() { a.form(newNote, a.parentDir()) })
@@ -56,7 +51,9 @@ func (a *App) filterCommands() {
 		label, image = "切换到亮色主题", sunIcon
 	}
 	add(label, "", label, image, a.toggleTheme)
-	add("折叠或展开侧栏", shortcut("\\"), "折叠或展开侧栏", panelIcon, a.toggleSidebar)
+	if !a.home {
+		add("返回首页", shortcut("\\"), "返回首页", homeIcon, a.showHome)
+	}
 	slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
 	d.selection = 0
 	d.list.ScrollIntoView(0)

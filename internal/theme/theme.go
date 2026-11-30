@@ -8,8 +8,6 @@ import (
 const (
 	LightBackground = "#FFFFFF"
 	DarkBackground  = "#111113"
-	SidebarWidth    = 240
-	BarHeight       = 40
 	Measure         = 700
 	BodySize        = 15
 	Leading         = 1.7

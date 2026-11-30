@@ -49,6 +49,7 @@ func (a *App) form(kind dialogKind, target string) {
 	case saveCopy:
 		d.input = strings.TrimSuffix(target, path.Ext(target)) + "（副本）.md"
 	}
+	a.picker = false
 	a.dialog = d
 }
 
@@ -172,21 +173,25 @@ func (a *App) applyForm() error {
 			return err
 		}
 		a.bind(name, "")
-		a.drawer, a.focusEditor = false, true
+		a.home, a.focusEditor = false, true
 	case saveCopy:
 		a.edited()
 		if err := a.draft.SaveAs(name); err != nil {
 			return err
 		}
 		a.current = name
-		a.drawer, a.focusEditor = false, true
+		a.home, a.focusEditor = false, true
 	case newFolder:
 		if err := a.files.Mkdir(name); err != nil {
 			return err
 		}
+		a.folder = name
 	case renameItem:
 		if err := a.files.Rename(d.target, name); err != nil {
 			return err
+		}
+		if within(a.folder, d.target) {
+			a.folder = name + strings.TrimPrefix(a.folder, d.target)
 		}
 		if within(a.current, d.target) {
 			a.bind(name+strings.TrimPrefix(a.current, d.target), a.text)
@@ -201,18 +206,15 @@ func (a *App) applyForm() error {
 			return err
 		}
 	}
-	a.query, a.notice = "", ""
-	a.report(a.scan())
-	if d.kind == deleteItem {
-		a.selected = a.current
-		if a.current == "" {
-			a.chooseFirst()
-		}
-	} else {
-		a.selected = name
-		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-			*a.branch(dir) = true
-		}
+	a.notice = ""
+	if d.kind == newFolder {
+		a.query = ""
+	}
+	if err := a.scan(); err != nil {
+		return err
+	}
+	if d.kind == deleteItem && a.current == "" {
+		a.fallback()
 	}
 	return nil
 }

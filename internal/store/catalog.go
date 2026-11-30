@@ -8,14 +8,64 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 type Entry struct {
 	Path     string
 	Dir      bool
 	Modified time.Time
+	Excerpt  string
 	size     int64
 	text     string
+}
+
+func (e Entry) Title() string {
+	name := path.Base(e.Path)
+	return strings.TrimSuffix(name, path.Ext(name))
+}
+
+// Index the entire note for search, and only its opening for the library preview.
+func (e *Entry) index(body string) {
+	e.text = strings.ToLower(body)
+	e.size = int64(len(body))
+	if len(body) > 2048 {
+		end := 2048
+		for end > 0 && !utf8.RuneStart(body[end]) {
+			end--
+		}
+		body = body[:end]
+	}
+	doc := parser.New(parser.GFM)
+	doc.Set(body)
+	var parts []string
+	for i := 1; i < doc.Len() && len(parts) < 4; i++ {
+		b := doc.Block(i)
+		var out strings.Builder
+		switch b.Kind {
+		case parser.Heading, parser.Paragraph, parser.TableCell:
+			for _, v := range doc.Inlines(i) {
+				switch v.Kind {
+				case parser.Text, parser.Code, parser.Math, parser.Mention, parser.Reference:
+					out.WriteString(v.Text)
+				case parser.LineBreak, parser.SoftBreak:
+					out.WriteByte(' ')
+				}
+			}
+		case parser.CodeBlock:
+			out.WriteString(doc.Lines(i))
+		default:
+			continue
+		}
+		line := strings.Join(strings.Fields(out.String()), " ")
+		if line == "" || (i == 1 && b.Kind == parser.Heading && line == e.Title()) {
+			continue
+		}
+		parts = append(parts, line)
+	}
+	e.Excerpt = strings.Join(parts, "\n\n")
 }
 
 type Catalog map[string]Entry
@@ -61,7 +111,7 @@ func (s *Store) Scan(previous Catalog) (Catalog, error) {
 			if err != nil {
 				return err
 			}
-			e.text = strings.ToLower(string(data))
+			e.index(string(data))
 		}
 		next[name] = e
 		return nil
@@ -74,8 +124,7 @@ func (catalog Catalog) Update(name, text string, modified time.Time) {
 	if !ok {
 		return
 	}
-	e.text = strings.ToLower(text)
-	e.size = int64(len(text))
+	e.index(text)
 	e.Modified = modified
 	catalog[name] = e
 }

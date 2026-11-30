@@ -50,6 +50,9 @@ func (in *textInput) Selection() ui.TextInputSelection {
 
 func (in *textInput) SetTextSelection(r ui.TextInputRange) {
 	a, z := in.bytes(r)
+	if m := in.marked; m != nil && (min(r.Start, r.End) < m.Start || max(r.Start, r.End) > m.End) {
+		in.UnmarkText()
+	}
 	in.state.Select(a, z)
 }
 

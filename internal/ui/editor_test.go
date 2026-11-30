@@ -26,7 +26,7 @@ func TestConflictRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			app, err := New(files, nil, store.Session{})
+			app, err := New(files, nil, store.Session{Current: "A.md"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +74,7 @@ func TestConflictRecovery(t *testing.T) {
 	}
 }
 
-func TestRestoreSessionAndRevealFilteredNote(t *testing.T) {
+func TestRestoreSessionAndKeepLibraryFilter(t *testing.T) {
 	files, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -96,14 +96,18 @@ func TestRestoreSessionAndRevealFilteredNote(t *testing.T) {
 	if err != nil || app.Session() != s {
 		t.Fatal(app, err)
 	}
-	*app.branch("field/rain") = false
-	app.query = "audio"
-	if err := app.open(nested); err != nil {
-		t.Fatal(err)
+	app.showHome()
+	app.folder, app.query = "field", "audio"
+	app.rebuildLibrary()
+	if len(app.library) != 1 || app.library[0].Path != nested {
+		t.Fatal(app.library)
 	}
-	app.query = ""
-	if !*app.branch("field/rain") {
-		t.Fatal("selected note hidden after clearing search")
+	if err := app.open(nested); err != nil || app.home {
+		t.Fatal("note did not open", err)
+	}
+	app.showHome()
+	if app.folder != "field" || app.query != "audio" || len(app.library) != 1 {
+		t.Fatal("lost library context")
 	}
 	s.Current, s.Order = "../bad.md", 42
 	app, err = New(files, nil, s)
@@ -128,7 +132,7 @@ func TestCompositionAndNoteSwitch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app, err := New(files, nil, store.Session{})
+	app, err := New(files, nil, store.Session{Current: "归档.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +179,7 @@ func TestFlushIncludesNativeCommitBeforeNextFrame(t *testing.T) {
 	if err := files.Create("temp.md", ""); err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(files, nil, store.Session{})
+	app, err := New(files, nil, store.Session{Current: "temp.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +201,7 @@ func TestMarkdownTakesEffectAtTheCaret(t *testing.T) {
 	if err := files.Create("A.md", ""); err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(files, nil, store.Session{})
+	app, err := New(files, nil, store.Session{Current: "A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +261,7 @@ func TestWritingPreservesSurroundingMarkdownAndLineEndings(t *testing.T) {
 	if err := files.Create("A.md", before); err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(files, nil, store.Session{})
+	app, err := New(files, nil, store.Session{Current: "A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +287,7 @@ func TestEditingAtRenderedBoundaries(t *testing.T) {
 	if err := files.Create("A.md", raw); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(files, nil, store.Session{})
+	a, err := New(files, nil, store.Session{Current: "A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +334,7 @@ func TestNativeMarkedTextStaysOutOfCommittedBuffer(t *testing.T) {
 	if err := files.Create("A.md", raw); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(files, nil, store.Session{})
+	a, err := New(files, nil, store.Session{Current: "A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +397,7 @@ func TestNestedMarkdownDecorations(t *testing.T) {
 	if err := files.Create("A.md", raw); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(files, nil, store.Session{})
+	a, err := New(files, nil, store.Session{Current: "A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,5 +423,17 @@ func TestNestedMarkdownDecorations(t *testing.T) {
 	}
 	if !hidden["======\n"] || !hidden["> ~~~go\n"] || !hidden["> ~~~\n"] {
 		t.Fatal(hidden)
+	}
+}
+
+func TestNativeRepositionDuringMark(t *testing.T) {
+	p := newPage("AB")
+	in := p.inputMethod
+	p.state.Select(1, 1)
+	in.SetMarkedText(nil, "中", ui.TextInputRange{Start: 1, End: 1})
+	in.SetTextSelection(ui.TextInputRange{Start: 3, End: 3})
+	in.ReplaceText(nil, "。")
+	if s := in.stored.String(); s != "A中B。" {
+		t.Fatalf("moving the native caret redirected a later edit to the stale composition: %q", s)
 	}
 }

@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 )
 
 func workspace(t *testing.T) *Store {
@@ -371,5 +373,24 @@ func TestConflictCanBeSavedAsNewNote(t *testing.T) {
 	must(t, d.Flush())
 	if read(t, s, "a.md") != "external" || read(t, s, "copy.md") != "recovered" {
 		t.Fatal("wrong file after saving a copy")
+	}
+}
+
+func TestLibraryExcerptsAndFullTextSearch(t *testing.T) {
+	files := workspace(t)
+	raw := "# 河岸\n\n沿岸的**青石**仍然温热，见[手记](notes.md)。\n\n> 第二天再来。\n\n" + strings.Repeat("水", 1000) + "NeedleFarFromPreview"
+	must(t, files.Create("河岸.md", raw))
+	c, err := files.Scan(nil)
+	must(t, err)
+	e := c["河岸.md"]
+	if e.Title() != "河岸" || !strings.HasPrefix(e.Excerpt, "沿岸的青石仍然温热，见手记。\n\n第二天再来。") || strings.Contains(e.Excerpt, "Needle") || !utf8.ValidString(e.Excerpt) {
+		t.Fatalf("incorrect preview %q", e.Excerpt)
+	}
+	if got := c.Search("needlefar", ByName); len(got) != 1 || got[0].Path != e.Path {
+		t.Fatal("search missed full note")
+	}
+	c.Update(e.Path, "# Revised\n\nRead `TakeOne`.", e.Modified)
+	if c[e.Path].Excerpt != "Revised\n\nRead TakeOne." {
+		t.Fatal(c[e.Path].Excerpt)
 	}
 }

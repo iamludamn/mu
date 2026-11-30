@@ -55,20 +55,10 @@ func newPage(body string) *page {
 }
 
 func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
-	if a.page == nil {
-		ui.Column(c).Fill().Center().Gap(14).Children(func() {
-			ui.Text(c, "没有打开的笔记").TextColor(c.Theme().TextMuted)
-			ui.PrimaryButton(c, "新建笔记").OnClick(func() { a.form(newNote, a.parentDir()) })
-		})
-		return
-	}
 	width := a.layout.width
-	if a.pinnedSidebar() {
-		width -= theme.SidebarWidth
-	}
-	gutter, top := float32(30), float32(34)
+	gutter := float32(30)
 	if width < 600 {
-		gutter, top = 12, 16
+		gutter = 18
 	}
 	p := a.page
 	st := &p.state
@@ -81,7 +71,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 				p.inputMethod.cancel()
 				return true
 			}
-			if ev.Kind == ui.InputCommand {
+			if ev.Kind == ui.InputCommand || ev.Kind == ui.InputPointerDown {
 				p.inputMethod.UnmarkText()
 			}
 		}
@@ -96,7 +86,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		}
 		return false
 	}
-	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, 12, gutter).Children(func() {
+	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(12, gutter, 12, gutter).Children(func() {
 		contentWidth := max(1, min(theme.Measure, width-2*gutter))
 		k := pageLayout{st.Buffer.Version(), st.Buffer, st.Selection(), contentWidth, st.Focused(), scheme.Editor}
 		if !p.ready || k != p.last {
@@ -166,7 +156,6 @@ func (p *page) backspaceMarker() bool {
 	}
 	for _, r := range st.Replacements() {
 		if r.End == s.Head && r.Text == "" && r.Content == nil && st.Buffer.Pos(r.Start).Line == st.Buffer.Pos(r.End).Line {
-			st.Select(r.Start, r.End)
 			st.Buffer.Edit(editor.Edit{Start: r.Start, End: r.End})
 			st.Select(r.Start, r.Start)
 			return true

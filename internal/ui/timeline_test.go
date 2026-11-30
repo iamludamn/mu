@@ -45,6 +45,20 @@ func TestTimelineCalendarAndGrid(t *testing.T) {
 	if rows[1].heading != "昨天" {
 		t.Fatal("did not roll over at midnight", rows)
 	}
+	future := store.Entry{Modified: day.AddDate(1, 0, 0)}
+	grid = libraryGrid{}
+	rows = grid.arrange([]store.Entry{future, notes[0]}, 2, store.ByModified, dates)
+	if !slices.Equal(rows, []libraryRow{{"", -1, 0}, {"未来日期", 0, 1}, {"今天", 1, 2}}) {
+		t.Fatal("a future timestamp displaced the blank note or duplicated Today", rows)
+	}
+	for _, tc := range []struct {
+		at   time.Time
+		want string
+	}{{day, "00:00"}, {day.Add(-time.Minute), "昨天 23:59"}, {dates.tomorrow, "11-03"}, {future.Modified, "2027-11-02"}} {
+		if got := dates.stamp(tc.at.UTC()); got != tc.want {
+			t.Fatalf("%v: %q, want %q", tc.at, got, tc.want)
+		}
+	}
 }
 
 func TestQuickCreateAndChronology(t *testing.T) {
@@ -79,7 +93,7 @@ func TestQuickCreateAndChronology(t *testing.T) {
 	tt.Key(commandKey(), ui.KeyN)
 	tt.Type("小记")
 	tt.Key(commandKey(), ui.KeyK)
-	tt.Type("新建笔记")
+	tt.Type("new")
 	tt.Key(0, ui.KeyEnter)
 	if a.text != "" || a.home || a.dialog.open || len(a.catalog) != 5 {
 		t.Fatal("keyboard and palette should use one-step creation", a.current, a.text, len(a.catalog))

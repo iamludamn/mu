@@ -48,7 +48,7 @@ func (a *App) filterCommands() {
 			a.report(a.open(e.Path))
 		})
 	}
-	add("新建笔记", shortcut("N"), "新建笔记", composeIcon, a.newNote)
+	add("新建笔记", shortcut("N"), "新建笔记 new", composeIcon, a.newNote)
 	label, image := "切换到暗色主题", moonIcon
 	if a.dark {
 		label, image = "切换到亮色主题", sunIcon

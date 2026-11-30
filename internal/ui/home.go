@@ -144,7 +144,7 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 	}
 	now := time.Now()
 	dates := datesAt(now)
-	c.After(dates.today.AddDate(0, 0, 1).Sub(now))
+	c.After(dates.tomorrow.Sub(now))
 	const gap = float32(12)
 	cols := max(1, min(4, int((width+gap)/(208+gap))))
 	key, scroll, spacing := "cards", &a.cardsScroll, gap

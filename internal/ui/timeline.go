@@ -7,17 +7,22 @@ import (
 )
 
 type noteDates struct {
-	today, yesterday, week, month time.Time
+	tomorrow, today, yesterday, week, month time.Time
 }
 
 func datesAt(now time.Time) noteDates {
 	y, m, d := now.Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
-	return noteDates{today, today.AddDate(0, 0, -1), today.AddDate(0, 0, -7), today.AddDate(0, 0, -30)}
+	return noteDates{
+		tomorrow: today.AddDate(0, 0, 1), today: today, yesterday: today.AddDate(0, 0, -1),
+		week: today.AddDate(0, 0, -7), month: today.AddDate(0, 0, -30),
+	}
 }
 
 func (d noteDates) group(at time.Time) string {
 	switch {
+	case !at.Before(d.tomorrow):
+		return "未来日期"
 	case !at.Before(d.today):
 		return "今天"
 	case !at.Before(d.yesterday):
@@ -36,8 +41,11 @@ func (d noteDates) group(at time.Time) string {
 
 func (d noteDates) stamp(at time.Time) string {
 	local := at.In(d.today.Location())
-	if !at.Before(d.yesterday) {
+	if !at.Before(d.today) && at.Before(d.tomorrow) {
 		return local.Format("15:04")
+	}
+	if !at.Before(d.yesterday) && at.Before(d.today) {
+		return "昨天 " + local.Format("15:04")
 	}
 	if local.Year() == d.today.Year() {
 		return local.Format("01-02")
@@ -71,6 +79,9 @@ func (g *libraryGrid) arrange(notes []store.Entry, columns int, order store.Orde
 	start, heading := -1, ""
 	if order == store.ByModified {
 		heading = "今天"
+		if len(notes) > 0 && !notes[0].Modified.Before(dates.tomorrow) {
+			heading = ""
+		}
 		for i, note := range notes {
 			if next := dates.group(note.Modified); next != heading {
 				add(heading, start, i)

@@ -51,7 +51,7 @@ func (a *App) noteNav(c *ui.Context) {
 		ui.PopoverBase(c.Key("recent-notes"), b, &a.picker, func(panel ui.Element) {
 			now := time.Now()
 			dates := datesAt(now)
-			c.After(dates.today.AddDate(0, 0, 1).Sub(now))
+			c.After(dates.tomorrow.Sub(now))
 			groups := 0
 			for i, e := range a.recent {
 				if i == 0 || dates.group(e.Modified) != dates.group(a.recent[i-1].Modified) {

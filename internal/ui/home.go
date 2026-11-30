@@ -17,7 +17,7 @@ func (a *App) homepage(c *ui.Context) {
 	}
 	margin := max(pad, (a.layout.width-1080)/2)
 	width := a.layout.width - 2*margin
-	ui.Column(c.Key("home")).Fill().Background(t.Surface).Label("Note library").Children(func() {
+	ui.Column(c.Key("home")).Fill().Background(t.Background).Label("Note library").Children(func() {
 		ui.Row(c).Height(max(28, bar.Height)).Shrink(0).DragWindow()
 		ui.Column(c).Grow(1).MinHeight(0).Padding(0, margin).Children(func() {
 			ui.Row(c).Height(a.layout.target(42)).Gap(10).Children(func() {
@@ -53,7 +53,7 @@ func (a *App) homepage(c *ui.Context) {
 							a.refilterLibrary()
 						}
 					}
-				}, endMenu())
+				}, endMenu(t))
 			})
 			if a.folder != "" {
 				quietButton(c, "Clear folder filter").Height(a.layout.target(28)).AlignSelf(ui.Start).Gap(6).Padding(0, 6).Children(func() {
@@ -69,9 +69,11 @@ func (a *App) homepage(c *ui.Context) {
 
 func (a *App) paletteButton(c *ui.Context) {
 	t := c.Theme()
-	b := quietButton(c, "Color palette").Tooltip("Color palette").Height(a.layout.target(26)).Padding(0, 8).Gap(5)
+	b := buttonWithFill(c, "Color palette", t.Surface).Tooltip("Color palette").
+		Height(a.layout.target(26)).Padding(0, 8).Gap(6).Border(1, t.Border)
 	b.Children(func() {
-		ui.Text(c, a.palette.Name).FontSize(12).TextColor(t.TextMuted)
+		ui.Box(c).Size(12, 12).Shrink(0).Radius(6).Background(t.Background).Border(1, t.TextMuted)
+		ui.Text(c, a.palette.Name).FontSize(12).TextColor(t.Text)
 		icon(c, chevronIcon, 10, t.TextMuted)
 	}).PopoverMenuButton(func(m *ui.Menu) {
 		for _, palette := range theme.Palettes {
@@ -79,12 +81,12 @@ func (a *App) paletteButton(c *ui.Context) {
 				a.setAppearance(palette, a.dark)
 			}
 		}
-	}, endMenu())
+	}, endMenu(t))
 }
 
 func (a *App) searchBox(c *ui.Context, width float32) {
 	field := ui.SearchField(c.Key("library-search"), &a.query).Label("Search notes").Placeholder("Search names or text").
-		Height(a.layout.target(32)).Radius(theme.Radius).Background(c.Theme().Background).OnChange(a.refilterLibrary)
+		Height(a.layout.target(32)).Radius(theme.Radius).OnChange(a.refilterLibrary)
 	if width > 0 {
 		field.Width(width)
 	} else {
@@ -94,7 +96,7 @@ func (a *App) searchBox(c *ui.Context, width float32) {
 
 func (a *App) viewSwitch(c *ui.Context) {
 	t := c.Theme()
-	ui.Row(c).Padding(2).Radius(theme.Radius).Background(t.SurfaceHover).Children(func() {
+	ui.Row(c).Padding(2).Radius(theme.Radius).Border(1, t.Border).Background(t.Surface).Children(func() {
 		for _, v := range []struct {
 			label string
 			icon  *ui.SVG
@@ -104,8 +106,8 @@ func (a *App) viewSwitch(c *ui.Context) {
 			b := quietButton(c, v.label).Height(a.layout.target(27)).MinWidth(a.layout.target(0)).Padding(0, 9).Gap(4).AccessSelected(selected)
 			color := t.TextMuted
 			if selected {
-				b.Background(t.Background).Border(1, t.Border)
-				color = t.Text
+				b.Background(t.Accent)
+				color = t.AccentText
 			}
 			b.Children(func() { icon(c, v.icon, 13, color); ui.Text(c, v.label).FontSize(12).TextColor(color) }).
 				OnClick(func() { a.list = v.list })
@@ -123,8 +125,8 @@ func (a *App) libraryTop() {
 	a.rowsScroll.ScrollIntoView(0)
 }
 
-func endMenu() ui.PopoverMenuButtonOptions {
-	return ui.PopoverMenuButtonOptions{Panel: menuPanel, At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}
+func endMenu(t *ui.Theme) ui.PopoverMenuButtonOptions {
+	return ui.PopoverMenuButtonOptions{Panel: menuPanel(t), At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd}
 }
 
 func (a *App) folderButton(c *ui.Context) {
@@ -151,7 +153,7 @@ func (a *App) folderButton(c *ui.Context) {
 				a.form(deleteItem, a.folder)
 			}
 		}
-	}, endMenu())
+	}, endMenu(c.Theme()))
 }
 
 func (a *App) libraryView(c *ui.Context, width float32) {
@@ -183,7 +185,20 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 			}
 			ui.Text(c, row.heading).Role(ui.RoleHeading).Level(2).FontSize(18).FontWeight(650).Padding(top, 0, 9, 0)
 		}
-		ui.Row(c).Padding(0, 0, spacing, 0).Gap(gap).Children(func() {
+		items := ui.Row(c).Padding(0, 0, spacing, 0).Gap(gap)
+		if a.list {
+			var top, bottom, topBorder float32
+			if i == 0 || row.heading != "" {
+				top, topBorder = theme.Radius, 1
+			}
+			if i+1 == len(rows) || rows[i+1].heading != "" {
+				bottom = theme.Radius
+			}
+			t := c.Theme()
+			items.Radius(top, top, bottom, bottom).Clip().Background(t.Surface).
+				BorderWidth(topBorder, 1, 1, 1).BorderColor(t.Border)
+		}
+		items.Children(func() {
 			for index := row.start; index < row.end; index++ {
 				if index == -1 {
 					a.blankNote(c, tile, height)
@@ -201,21 +216,22 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 
 func (a *App) blankNote(c *ui.Context, width, height float32) {
 	t := c.Theme()
-	b := quietButton(c.Key("compose"), "New note").Width(width).Height(height).Center().Tooltip("New note "+shortcut("N")).
+	b := quietButton(c.Key("compose"), "New note").Height(height).Center().Tooltip("New note "+shortcut("N")).
 		KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
 	size := float32(27)
 	if a.list {
 		size = 22
-		b.Radius(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+		b.FillWidth().Radius(0)
 	} else {
-		b.Border(1, t.Border).BorderStyle(ui.BorderDashed)
+		b.Width(width).Border(1, t.Border).BorderStyle(ui.BorderDashed)
 	}
 	b.Children(func() { icon(c, plusIcon, size, t.TextMuted) })
 }
 
 func (a *App) noteButton(c *ui.Context, e store.Entry) ui.Element {
-	b := quietButton(c.Key(e.Path), e.Path).Description(e.Title()).Tooltip(e.Path)
-	b.PopoverMenu(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, ui.PopoverMenuOptions{Panel: menuPanel})
+	t := c.Theme()
+	b := buttonWithFill(c.Key(e.Path), e.Path, t.Surface).Description(e.Title()).Tooltip(e.Path)
+	b.PopoverMenu(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, ui.PopoverMenuOptions{Panel: menuPanel(t)})
 	return b.OnClick(func() { a.report(a.open(e.Path)) })
 }
 
@@ -233,16 +249,13 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 	if !a.layout.touch && !owner.Hovered() && !owner.FocusWithin() && !button.Hovered() {
 		button.Opacity(0)
 	}
-	button.PopoverMenuButton(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, endMenu())
+	button.PopoverMenuButton(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, endMenu(c.Theme()))
 }
 
 func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
 	t := c.Theme()
 	b := a.noteButton(c, e).Column().Width(width).Height(height).AlignItems(ui.Stretch).Justify(ui.Start).
 		Padding(15, 16, 7, 16).Border(1, t.Border).Clip()
-	if !b.Hovered() && !b.Pressed() {
-		b.Background(t.Background)
-	}
 	b.Children(func() {
 		ui.Text(c, e.Title()).Font(theme.ProseFont).FontSize(17).FontWeight(700).LineHeight(1.3).MaxLines(2).Shrink(0)
 		if e.Excerpt != "" {
@@ -263,8 +276,7 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stam
 
 func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string) {
 	t := c.Theme()
-	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10).
-		Radius(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10).Radius(0)
 	b.Children(func() {
 		label := e.Title()
 		if detail := a.titleDetail(e); detail != "" {

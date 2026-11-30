@@ -54,11 +54,17 @@ func mono(c *ui.Context, text string) ui.Element {
 }
 
 func quietButton(c *ui.Context, label string) ui.Element {
+	return buttonWithFill(c, label, ui.Transparent)
+}
+
+func buttonWithFill(c *ui.Context, label string, fill ui.Color) ui.Element {
 	b := ui.ButtonBase(c).Label(label).Radius(theme.Radius).Cursor(ui.CursorPointer)
-	if b.Hovered() || b.Pressed() {
-		b.Background(c.Theme().SurfaceHover)
+	if b.Pressed() {
+		fill = c.Theme().SurfacePressed
+	} else if b.Hovered() {
+		fill = c.Theme().SurfaceHover
 	}
-	return b
+	return b.Background(fill)
 }
 
 func (a *App) tool(c *ui.Context, image *ui.SVG, label string) ui.Element {
@@ -67,4 +73,6 @@ func (a *App) tool(c *ui.Context, image *ui.SVG, label string) ui.Element {
 	return b.Children(func() { icon(c, image, 15, c.Theme().TextMuted) })
 }
 
-func menuPanel(panel ui.Element) { panel.NoShadow().Radius(theme.Radius) }
+func menuPanel(t *ui.Theme) func(ui.Element) {
+	return func(panel ui.Element) { panel.NoShadow().Radius(theme.Radius).Background(t.Surface) }
+}

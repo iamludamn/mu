@@ -56,7 +56,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		})
 	}
 	bind(ui.KeyK, a.openPalette)
-	bind(ui.KeyN, func() { a.form(newNote, a.parentDir()) })
+	bind(ui.KeyN, a.newNote)
 	bind(ui.KeyS, func() { a.report(a.Flush()) })
 	bind(ui.KeyBackslash, a.showHome)
 }

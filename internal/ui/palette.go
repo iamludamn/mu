@@ -41,11 +41,14 @@ func (a *App) filterCommands() {
 		if dir == "." {
 			dir = ""
 		}
-		add(path.Base(e.Path), dir, e.Path, fileIcon, func() {
+		if detail := a.titleDetail(e); detail != "" {
+			dir = detail
+		}
+		add(e.Title(), dir, e.Title()+" "+e.Path, fileIcon, func() {
 			a.report(a.open(e.Path))
 		})
 	}
-	add("新建笔记", shortcut("N"), "新建笔记", addIcon, func() { a.form(newNote, a.parentDir()) })
+	add("新建笔记", shortcut("N"), "新建笔记", composeIcon, a.newNote)
 	label, image := "切换到暗色主题", moonIcon
 	if a.dark {
 		label, image = "切换到亮色主题", sunIcon

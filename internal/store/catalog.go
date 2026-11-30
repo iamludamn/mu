@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,17 +19,32 @@ type Entry struct {
 	Dir      bool
 	Modified time.Time
 	Excerpt  string
+	title    string
 	size     int64
 	text     string
 }
 
 func (e Entry) Title() string {
+	if e.title != "" {
+		return e.title
+	}
 	name := path.Base(e.Path)
 	return strings.TrimSuffix(name, path.Ext(name))
 }
 
+func isUntitled(base string) bool {
+	if base == untitled {
+		return true
+	}
+	suffix, ok := strings.CutPrefix(base, untitled+" ")
+	n, err := strconv.Atoi(suffix)
+	return ok && err == nil && n >= 2 && strconv.Itoa(n) == suffix
+}
+
 // Index the entire note for search, and only its opening for the library preview.
 func (e *Entry) index(body string) {
+	e.title = ""
+	fromFirstLine := isUntitled(e.Title())
 	e.text = strings.ToLower(body)
 	e.size = int64(len(body))
 	if len(body) > 2048 {
@@ -51,7 +67,7 @@ func (e *Entry) index(body string) {
 				case parser.Text, parser.Code, parser.Math, parser.Mention, parser.Reference:
 					out.WriteString(v.Text)
 				case parser.LineBreak, parser.SoftBreak:
-					out.WriteByte(' ')
+					out.WriteByte('\n')
 				}
 			}
 		case parser.CodeBlock:
@@ -59,8 +75,14 @@ func (e *Entry) index(body string) {
 		default:
 			continue
 		}
-		line := strings.Join(strings.Fields(out.String()), " ")
-		if line == "" || (i == 1 && b.Kind == parser.Heading && line == e.Title()) {
+		raw := strings.TrimSpace(out.String())
+		if fromFirstLine && e.title == "" && raw != "" {
+			first, rest, _ := strings.Cut(raw, "\n")
+			e.title = strings.Join(strings.Fields(first), " ")
+			raw = rest
+		}
+		line := strings.Join(strings.Fields(raw), " ")
+		if line == "" || (!fromFirstLine && i == 1 && b.Kind == parser.Heading && line == e.Title()) {
 			continue
 		}
 		parts = append(parts, line)
@@ -147,7 +169,7 @@ func (catalog Catalog) Search(query string, order Order) []Entry {
 	} else {
 		seen := make(map[string]bool)
 		for name, e := range catalog {
-			if !strings.Contains(strings.ToLower(name), query) && !strings.Contains(e.text, query) {
+			if !strings.Contains(strings.ToLower(name), query) && !strings.Contains(e.text, query) && !strings.Contains(strings.ToLower(e.title), query) {
 				continue
 			}
 			for p := name; p != "." && !seen[p]; p = path.Dir(p) {

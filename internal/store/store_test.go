@@ -37,6 +37,63 @@ func read(t *testing.T, s *Store, name string) string {
 	return text
 }
 
+func TestUntitledFilesAndFirstLineTitles(t *testing.T) {
+	s := workspace(t)
+	must(t, s.Mkdir("手稿"))
+	must(t, s.Create("手稿/未命名笔记.md", "保留"))
+	other, err := Open(s.Dir())
+	must(t, err)
+	defer other.Close()
+	type result struct {
+		entry Entry
+		err   error
+	}
+	results := make(chan result, 2)
+	for _, client := range []*Store{s, other} {
+		go func() {
+			e, err := client.CreateUntitled("手稿")
+			results <- result{e, err}
+		}()
+	}
+	names := map[string]bool{}
+	for range 2 {
+		r := <-results
+		must(t, r.err)
+		names[r.entry.Path] = true
+		if r.entry.Modified.IsZero() || read(t, s, r.entry.Path) != "" {
+			t.Fatal(r.entry)
+		}
+	}
+	if !names["手稿/未命名笔记 2.md"] || !names["手稿/未命名笔记 3.md"] || read(t, s, "手稿/未命名笔记.md") != "保留" {
+		t.Fatal(names)
+	}
+	for _, dir := range []string{"", "../other", "手稿/../手稿", ".hidden", "/tmp"} {
+		if _, err := s.CreateUntitled(dir); !errors.Is(err, ErrPath) {
+			t.Fatalf("invalid directory %q: %v", dir, err)
+		}
+	}
+	const name = "手稿/未命名笔记 2.md"
+	const source = "\r\n\r\n**河岸**手记\r\n渡口的芦苇。\r\n"
+	_, err = s.Save(name, "", source)
+	must(t, err)
+	catalog, err := s.Scan(nil)
+	must(t, err)
+	e := catalog[name]
+	if e.Title() != "河岸手记" || e.Excerpt != "渡口的芦苇。" || len(catalog.Search("河岸手记", ByModified)) != 2 || read(t, s, name) != source {
+		t.Fatalf("title=%q excerpt=%q", e.Title(), e.Excerpt)
+	}
+	catalog.Update(name, "", e.Modified)
+	if entry := catalog[name]; entry.Title() != "未命名笔记 2" || entry.Excerpt != "" {
+		t.Fatal(entry)
+	}
+	must(t, s.Rename(name, "手稿/河边.md"))
+	catalog, err = s.Scan(catalog)
+	must(t, err)
+	if got := catalog["手稿/河边.md"].Title(); got != "河边" {
+		t.Fatal(got)
+	}
+}
+
 func TestFileLifecycle(t *testing.T) {
 	s := workspace(t)
 	must(t, s.Mkdir("手稿"))

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
@@ -23,6 +24,7 @@ type App struct {
 	order                   store.Order
 	query, folder           string
 	library                 []store.Entry
+	grid                    libraryGrid
 	folders                 []string
 	titleCounts             map[string]int
 	cardsScroll, rowsScroll ui.ListState
@@ -30,6 +32,7 @@ type App struct {
 	page                    *page
 	version                 uint64
 	draft                   *store.Draft
+	lastWrite               time.Time
 	home, list, dark        bool
 	picker                  bool
 	recent                  []store.Entry
@@ -107,6 +110,7 @@ func (a *App) notes(query, folder string, order store.Order) []store.Entry {
 
 func (a *App) rebuildLibrary() {
 	a.library = a.notes(a.query, a.folder, a.order)
+	a.grid.columns = 0
 }
 
 func (a *App) finishEditing() error {
@@ -123,6 +127,30 @@ func (a *App) showHome() {
 	}
 	a.home, a.picker, a.focusEditor = true, false, false
 	a.rebuildLibrary()
+	if a.order == store.ByModified && len(a.library) > 0 && a.library[0].Path == a.current {
+		a.libraryTop()
+	}
+}
+
+func (a *App) newNote() {
+	if err := a.finishEditing(); err != nil {
+		a.report(err)
+		return
+	}
+	entry, err := a.files.CreateUntitled(a.parentDir())
+	if err != nil {
+		a.report(err)
+		return
+	}
+	a.catalog[entry.Path] = entry
+	a.titleCounts[entry.Title()]++
+	a.bind(entry.Path, "")
+	a.home, a.picker, a.focusEditor = false, false, true
+	a.notice, a.query = "", ""
+	if a.folder != "" && !within(entry.Path, a.folder) {
+		a.folder = ""
+	}
+	a.refilterLibrary()
 }
 
 func (a *App) chooseFirst() {
@@ -163,6 +191,7 @@ func (a *App) open(name string) error {
 func (a *App) bind(name, body string) {
 	a.current, a.text = name, body
 	a.draft, a.page = nil, nil
+	a.lastWrite = time.Time{}
 	a.focusEditor = name != "" && !a.layout.touch
 	if name != "" {
 		a.draft = a.files.Draft(name, body, a.wake)
@@ -188,9 +217,24 @@ func (a *App) edited() {
 		a.report(a.reloadDraft())
 		return
 	}
-	a.catalog.Update(a.current, a.text, a.catalog[a.current].Modified)
+	a.indexCurrent()
 	if a.home {
 		a.rebuildLibrary()
+	}
+}
+
+func (a *App) indexCurrent() {
+	e, ok := a.catalog[a.current]
+	if !ok {
+		return
+	}
+	a.catalog.Update(a.current, a.text, e.Modified)
+	if title := a.catalog[a.current].Title(); title != e.Title() {
+		a.titleCounts[e.Title()]--
+		if a.titleCounts[e.Title()] == 0 {
+			delete(a.titleCounts, e.Title())
+		}
+		a.titleCounts[title]++
 	}
 }
 
@@ -199,8 +243,12 @@ func (a *App) state() store.SaveState {
 		return store.SaveState{}
 	}
 	state := a.draft.State()
+	if state.Modified.IsZero() || state.Modified.Equal(a.lastWrite) {
+		return state
+	}
+	a.lastWrite = state.Modified
 	e, ok := a.catalog[a.current]
-	if ok && !state.Modified.IsZero() && !state.Modified.Equal(e.Modified) {
+	if ok && !state.Modified.Equal(e.Modified) {
 		e.Modified = state.Modified
 		a.catalog[a.current] = e
 		if a.home {
@@ -240,7 +288,7 @@ func (a *App) reloadDraft() error {
 	if a.current == "" {
 		a.fallback()
 	} else {
-		a.catalog.Update(a.current, body, a.catalog[a.current].Modified)
+		a.indexCurrent()
 		a.rebuildLibrary()
 	}
 	return nil
@@ -252,12 +300,13 @@ func (a *App) Refresh() {
 		a.page.ready = false
 	}
 	a.edited()
+	a.state()
 	if err := a.scan(); err != nil {
 		a.report(err)
 		return
 	}
 	if a.draft != nil && a.draft.State().Dirty {
-		a.catalog.Update(a.current, a.text, a.catalog[a.current].Modified)
+		a.indexCurrent()
 		a.rebuildLibrary()
 		return
 	}

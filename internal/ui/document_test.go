@@ -37,7 +37,7 @@ func TestDocumentTypesetting(t *testing.T) {
 	raw := "# 一\n\n## 二\n\n### 三\n\n#### 四\n\n##### 五\n\n###### 六\n\n~~河岸~~ <u>旧码头</u> 和 `hello`\n\n> 引用\n> 第二行\n\n---\n\n```go\nfunc main() {}\n```\n"
 	app, tt := writingTest(t, raw)
 	p := app.page
-	tt.Key(ui.Ctrl, ui.KeyEnd)
+	tt.Key(commandKey(), ui.KeyEnd)
 	for i, want := range theme.HeadingSize {
 		found := false
 		for _, s := range p.state.LineStyles() {
@@ -73,7 +73,7 @@ func TestDocumentListEditing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, tt := writingTest(t, tc.src)
-			tt.Key(ui.Ctrl, ui.KeyEnd)
+			tt.Key(commandKey(), ui.KeyEnd)
 			tt.Key(0, ui.KeyEnter)
 			if a.text != tc.after {
 				t.Fatalf("Return produced %q, want %q", a.text, tc.after)

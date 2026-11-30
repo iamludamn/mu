@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"path"
 	"strings"
 	"time"
 
@@ -28,11 +27,6 @@ func (a *App) homepage(c *ui.Context) {
 					image, label = sunIcon, "切换到亮色主题"
 				}
 				a.tool(c, image, label).OnClick(a.toggleTheme)
-				ui.ButtonBase(c).Label("新建笔记").Height(a.layout.target(32)).Padding(0, 12).Gap(6).Radius(theme.Radius).
-					Background(t.Accent).KeyShortcuts(commandKey(), ui.KeyN).Children(func() {
-					icon(c, addIcon, 14, t.AccentText)
-					ui.Text(c, "新建笔记").FontSize(13).FontWeight(550).TextColor(t.AccentText)
-				}).OnClick(func() { a.form(newNote, a.parentDir()) })
 			})
 			ui.Box(c).Height(22).Shrink(0)
 			compact := width < 465
@@ -103,6 +97,10 @@ func (a *App) viewSwitch(c *ui.Context) {
 
 func (a *App) refilterLibrary() {
 	a.rebuildLibrary()
+	a.libraryTop()
+}
+
+func (a *App) libraryTop() {
 	a.cardsScroll.ScrollIntoView(0)
 	a.rowsScroll.ScrollIntoView(0)
 }
@@ -139,46 +137,67 @@ func (a *App) folderButton(c *ui.Context) {
 }
 
 func (a *App) libraryView(c *ui.Context, width float32) {
-	t := c.Theme()
-	if len(a.library) == 0 {
-		msg := "还没有笔记"
-		if a.query != "" {
-			msg = "没有匹配的笔记"
-		} else if a.folder != "" {
-			msg = "这个文件夹还没有笔记"
-		}
-		ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Center).Padding(60, 0).Children(func() {
-			ui.Text(c, msg).FontSize(14).TextColor(t.TextMuted)
-		})
-		return
+	if len(a.library) == 0 && strings.TrimSpace(a.query) != "" {
+		ui.Text(c, "没有匹配的笔记").FontSize(13).TextColor(c.Theme().TextMuted).Padding(0, 0, 12, 0)
 	}
 	now := time.Now()
-	cols := 1
-	const gap = float32(14)
-	if !a.list {
-		cols = max(1, min(4, int((width+gap)/(208+gap))))
+	dates := datesAt(now)
+	c.After(dates.today.AddDate(0, 0, 1).Sub(now))
+	const gap = float32(12)
+	cols := max(1, min(4, int((width+gap)/(208+gap))))
+	key, scroll, spacing := "cards", &a.cardsScroll, gap
+	height := float32(158)
+	if a.layout.touch {
+		height = 176
+	}
+	if a.list {
+		cols, key, scroll, spacing, height = 1, "rows", &a.rowsScroll, 0, 62
 	}
 	tile := (width - gap*float32(cols-1)) / float32(cols)
-	rows := a.library
-	key, scroll, spacing := "cards", &a.cardsScroll, gap
-	if a.list {
-		key, scroll, spacing = "rows", &a.rowsScroll, 2
-	}
-	ui.List(c.Key(key), scroll, (len(rows)+cols-1)/cols, func(i int) {
+	notes := a.library
+	rows := a.grid.arrange(notes, cols, a.order, dates)
+	ui.List(c.Key(key), scroll, len(rows), func(i int) {
+		row := rows[i]
+		if row.heading != "" {
+			top := float32(12)
+			if i == 0 {
+				top = 0
+			}
+			ui.Text(c, row.heading).Role(ui.RoleHeading).Level(2).FontSize(18).FontWeight(650).Padding(top, 0, 9, 0)
+		}
 		ui.Row(c).Padding(0, 0, spacing, 0).Gap(gap).Children(func() {
-			for _, e := range rows[i*cols : min(len(rows), (i+1)*cols)] {
-				if a.list {
-					a.noteRow(c, e, width, now)
+			for index := row.start; index < row.end; index++ {
+				if index == -1 {
+					a.blankNote(c, tile, height)
+				} else if a.list {
+					e := notes[index]
+					a.noteRow(c, e, height, dates.stamp(e.Modified))
 				} else {
-					a.noteCard(c, e, tile, now)
+					e := notes[index]
+					a.noteCard(c, e, tile, height, dates.stamp(e.Modified))
 				}
 			}
 		})
 	}).Grow(1).MinHeight(0).Label("笔记集合")
 }
 
+func (a *App) blankNote(c *ui.Context, width, height float32) {
+	t := c.Theme()
+	b := quietButton(c.Key("compose"), "新建笔记").Width(width).Height(height).
+		KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
+	if a.list {
+		b.Justify(ui.Start).Padding(0, 8).Radius(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+	} else {
+		b.Column().AlignItems(ui.Start).Justify(ui.Start).Padding(15, 16).
+			Border(1, t.Border).BorderStyle(ui.BorderDashed)
+	}
+	b.Children(func() {
+		ui.Text(c, "新建笔记…").Font(theme.ProseFont).FontSize(16).TextColor(t.TextMuted).SingleLine()
+	})
+}
+
 func (a *App) noteButton(c *ui.Context, e store.Entry) ui.Element {
-	b := quietButton(c.Key(e.Path), e.Path).Tooltip(e.Path)
+	b := quietButton(c.Key(e.Path), e.Path).Description(e.Title()).Tooltip(e.Path)
 	b.PopoverMenu(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, ui.PopoverMenuOptions{Panel: menuPanel})
 	return b.OnClick(func() { a.report(a.open(e.Path)) })
 }
@@ -200,43 +219,47 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 	button.PopoverMenuButton(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, endMenu())
 }
 
-func (a *App) noteCard(c *ui.Context, e store.Entry, width float32, now time.Time) {
+func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
 	t := c.Theme()
-	b := a.noteButton(c, e).Column().Width(width).Height(222).AlignItems(ui.Stretch).Justify(ui.Start).
-		Padding(10, 16, 15, 16).Border(1, t.Border).Clip()
+	b := a.noteButton(c, e).Column().Width(width).Height(height).AlignItems(ui.Stretch).Justify(ui.Start).
+		Padding(15, 16, 7, 16).Border(1, t.Border).Clip()
 	if !b.Hovered() && !b.Pressed() {
 		b.Background(t.Background)
 	}
 	b.Children(func() {
-		ui.Row(c).Height(a.layout.target(28)).Children(func() {
-			icon(c, fileIcon, 17, t.TextMuted)
+		ui.Text(c, e.Title()).Font(theme.ProseFont).FontSize(17).FontWeight(700).LineHeight(1.3).MaxLines(2).Shrink(0)
+		if e.Excerpt != "" {
+			ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).Font(theme.ProseFont).FontSize(14).
+				LineHeight(1.5).TextColor(t.TextMuted).MaxLines(2).Margin(7, 0, 0, 0).MinHeight(0)
+		}
+		ui.Spacer(c)
+		ui.Row(c).AlignItems(ui.Center).Height(a.layout.target(26)).Shrink(0).Gap(8).Children(func() {
+			mono(c, stamp).Shrink(0)
+			if detail := a.titleDetail(e); detail != "" {
+				mono(c, detail).MinWidth(0)
+			}
 			ui.Spacer(c)
 			a.more(c, e, b)
 		})
-		ui.Text(c, e.Title()).Font(theme.ProseFont).FontSize(17).FontWeight(700).MaxLines(2).Margin(5, 0, 3, 0)
-		ui.Row(c).Gap(8).Children(func() {
-			mono(c, relativeTime(e.Modified, now)).Shrink(0)
-			if dir := path.Dir(e.Path); a.titleCounts[e.Title()] > 1 && dir != "." {
-				mono(c, dir).MinWidth(0)
-			}
-		})
-		if e.Excerpt != "" {
-			ui.Text(c, e.Excerpt).Font(theme.ProseFont).FontSize(14).LineHeight(1.55).TextColor(t.TextMuted).MaxLines(4).Margin(12, 0, 0, 0).MinHeight(0)
-		}
 	})
 }
 
-func (a *App) noteRow(c *ui.Context, e store.Entry, width float32, now time.Time) {
+func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string) {
 	t := c.Theme()
-	b := a.noteButton(c, e).FillWidth().Height(a.layout.target(36)).Padding(0, 7).Gap(12).Justify(ui.Start)
+	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10).
+		Radius(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
 	b.Children(func() {
 		label := e.Title()
-		if dir := path.Dir(e.Path); a.titleCounts[label] > 1 && dir != "." {
-			label = dir + " / " + label
+		if detail := a.titleDetail(e); detail != "" {
+			label += " · " + detail
 		}
-		ui.Text(c, label).Width(min(206, width*0.28)).MinWidth(0).FontSize(14).FontWeight(600).SingleLine()
-		ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).Grow(1).MinWidth(0).FontSize(13).TextColor(t.TextMuted).SingleLine()
-		mono(c, relativeTime(e.Modified, now)).Shrink(0)
+		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Gap(3).Children(func() {
+			ui.Text(c, label).FontSize(15).FontWeight(600).SingleLine()
+			if e.Excerpt != "" {
+				ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).FontSize(13).TextColor(t.TextMuted).SingleLine()
+			}
+		})
+		mono(c, stamp).Shrink(0)
 		a.more(c, e, b)
 	})
 }

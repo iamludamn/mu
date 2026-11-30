@@ -319,8 +319,8 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 				w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Size: 11, Font: theme.Mono})
 				t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 5, Interactive: true, Label: "脚注 " + v.Text,
 					Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-						e.AlignItems(ui.Start).Children(func() {
-							ui.ButtonBase(c).KeepFocus().FillWidth().Role(ui.RoleLink).Label("脚注 " + v.Text).Children(func() { mono(c, v.Text).TextColor(c.Theme().Focus) }).
+						e.Children(func() {
+							ui.ButtonBase(c).KeepFocus().Fill().AlignItems(ui.Start).Role(ui.RoleLink).Label("脚注 " + v.Text).Children(func() { mono(c, v.Text).TextColor(c.Theme().Focus) }).
 								OnClick(func() {
 									p.inputMethod.UnmarkText()
 									p.state.Select(pos, pos)

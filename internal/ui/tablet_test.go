@@ -3,12 +3,12 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
-	"strings"
 )
 
 func TestTabletRotationAndTouchNavigation(t *testing.T) {
@@ -61,7 +61,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	if app.home || app.current != "B.md" {
 		t.Fatal("note did not open")
 	}
-	for _, name := range []string{"切换笔记", "返回首页"} {
+	for _, name := range []string{"切换笔记", "新建笔记", "返回首页"} {
 		r := bounds(name)
 		if r.W < 44 || r.H < 44 || r.X < 744/2 || r.Y < 24 {
 			t.Fatalf("note navigation %s: %+v", name, r)
@@ -101,10 +101,11 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Refresh()
+	tt.Frame()
 	tap("A.md")
 	tap("切换笔记")
 	bounds("今天")
-	bounds("更早")
+	bounds("过去 30 天")
 	tap("切换笔记")
 	if app.picker {
 		t.Fatal("switcher did not toggle closed")
@@ -113,14 +114,21 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tt.SetSize(430, 744)
 	tt.SetInsets(24, 0, 328, 0)
 	tap("新建笔记")
-	tt.Type("C")
-	tap("创建")
-	if app.current != "C.md" || app.dialog.open || app.home {
-		t.Fatal("new note did not open")
+	first := app.current
+	if first == "" || app.text != "" || app.dialog.open || app.home {
+		t.Fatal("blank row did not open an empty note")
+	}
+	tt.Type("# 初雪")
+	tap("新建笔记")
+	if first == app.current || app.home || app.dialog.open || app.text != "" {
+		t.Fatal("editor compose button did not open a second note")
+	}
+	if body, err := files.Read(first); err != nil || body != "# 初雪" {
+		t.Fatal("new note focus or previous note save failed", body, err)
 	}
 	tap("返回首页")
 	restored, err := New(files, nil, app.Session())
-	if err != nil || !restored.home || !restored.list || restored.current != "C.md" {
+	if err != nil || !restored.home || !restored.list || restored.current != app.current {
 		t.Fatal("home view did not survive restart", err)
 	}
 
@@ -234,8 +242,11 @@ func TestHomeSearchAndFileActions(t *testing.T) {
 	}
 	click("新建笔记")
 	tt.Type("新稿")
-	click("创建")
-	if a.current != "现场/新稿.md" || a.home {
+	if filepath.Dir(a.current) != "现场" || a.home || a.text != "新稿" || a.catalog[a.current].Title() != "新稿" {
 		t.Fatal(a.current)
+	}
+	click("返回首页")
+	if len(a.library) != 1 || a.library[0].Title() != "新稿" {
+		t.Fatal("new note missing from folder", a.library)
 	}
 }

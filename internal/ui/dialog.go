@@ -15,7 +15,6 @@ type dialogKind uint8
 
 const (
 	palette dialogKind = iota
-	newNote
 	newFolder
 	renameItem
 	deleteItem
@@ -40,7 +39,7 @@ type dialog struct {
 func (a *App) form(kind dialogKind, target string) {
 	d := dialog{kind: kind, target: target, open: true, focus: true}
 	switch kind {
-	case newNote, newFolder:
+	case newFolder:
 		if target != "." {
 			d.input = target + "/"
 		}
@@ -68,10 +67,8 @@ func (a *App) modal(c *ui.Context) {
 			a.paletteView(c)
 			return
 		}
-		title, submit := "新建笔记", "创建"
+		title, submit := "新建文件夹", "创建"
 		switch d.kind {
-		case newFolder:
-			title = "新建文件夹"
 		case renameItem:
 			title, submit = "重命名", "保存"
 		case deleteItem:
@@ -162,18 +159,12 @@ func (a *App) applyForm() error {
 		}
 	}
 	changesCurrent := within(a.current, d.target)
-	if d.kind == newNote || (d.kind == renameItem && changesCurrent) {
+	if d.kind == renameItem && changesCurrent {
 		if err := a.finishEditing(); err != nil {
 			return err
 		}
 	}
 	switch d.kind {
-	case newNote:
-		if err := a.files.Create(name, ""); err != nil {
-			return err
-		}
-		a.bind(name, "")
-		a.home, a.focusEditor = false, true
 	case saveCopy:
 		a.edited()
 		if err := a.draft.SaveAs(name); err != nil {

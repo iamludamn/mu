@@ -267,7 +267,7 @@ func TestWritingPreservesSurroundingMarkdownAndLineEndings(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt := ui.NewTester(app.View, 900, 600)
-	tt.Key(ui.Ctrl, ui.KeyEnd)
+	tt.Key(commandKey(), ui.KeyEnd)
 	tt.Type("新的一行")
 	if err := app.Flush(); err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestEditingAtRenderedBoundaries(t *testing.T) {
 	if !strings.Contains(a.text, "正文\n次标题") {
 		t.Fatal("backspace merged a heading into its previous paragraph", a.text)
 	}
-	tt.Key(ui.Ctrl, ui.KeyEnd)
+	tt.Key(commandKey(), ui.KeyEnd)
 	tt.Type("[桥](B.md)")
 	tt.Key(0, ui.KeyBackspace)
 	if !strings.HasSuffix(a.text, "[桥](B.md") {

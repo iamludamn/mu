@@ -152,6 +152,40 @@ func (s *Store) Create(name, text string) error {
 	if !isNote(name) || !utf8.ValidString(text) {
 		return ErrNote
 	}
+	return s.create(name, text)
+}
+
+const untitled = "未命名笔记"
+
+// CreateUntitled reserves an empty Markdown file without replacing an existing note.
+func (s *Store) CreateUntitled(dir string) (Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if dir != "." {
+		if err := s.check(dir); err != nil {
+			return Entry{}, err
+		}
+	}
+	for n := 1; ; n++ {
+		base := untitled
+		if n > 1 {
+			base = fmt.Sprintf("%s %d", untitled, n)
+		}
+		name := path.Join(dir, base+".md")
+		if err := s.create(name, ""); errors.Is(err, fs.ErrExist) {
+			continue
+		} else if err != nil {
+			return Entry{}, err
+		}
+		info, err := s.root.Stat(name)
+		if err != nil {
+			return Entry{}, err
+		}
+		return Entry{Path: name, Modified: info.ModTime()}, nil
+	}
+}
+
+func (s *Store) create(name, text string) error {
 	f, err := s.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err

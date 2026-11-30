@@ -81,14 +81,6 @@ func (a *App) paletteButton(c *ui.Context) {
 				a.setAppearance(palette, a.dark)
 			}
 		}
-		if a.palette == theme.Paper {
-			m.Separator()
-			for _, stock := range theme.PaperStocks {
-				if m.Item(stock.String()).Checked(stock == a.paperStock).Chosen() {
-					a.setPaperStock(stock)
-				}
-			}
-		}
 	}, endMenu(t))
 }
 

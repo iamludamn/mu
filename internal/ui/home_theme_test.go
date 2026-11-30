@@ -24,6 +24,9 @@ func TestLibraryPaletteSurfaces(t *testing.T) {
 		}
 		// Sample the inset margin, clear of the stroke, text and icons.
 		got := tt.Image().RGBAAt(int(r.X+4), int(r.Y+r.H/2))
+		if app.palette == theme.Paper && want == app.Scheme().UI.Background && sandpaperPixel(got, want) {
+			return
+		}
 		if got != (color.RGBA{R: want.R, G: want.G, B: want.B, A: want.A}) {
 			t.Fatalf("%s (dark=%t, list=%t): %s painted %v, want %v", app.palette.Name, app.dark, app.list, label, got, want)
 		}

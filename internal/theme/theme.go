@@ -70,6 +70,9 @@ func paperScheme(dark bool) Scheme {
 	t.SurfacePressed = t.SurfaceHover
 	s := finishScheme(t, t.Text, kind, call, value)
 	s.Editor.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: t.Text, Bold: true}
+	s.texture = sandpaper(t.Background)
+	// Preserve RGB so MyGo treats the transparent editor background as explicit.
+	s.Editor.Background.A = 0
 	return s
 }
 

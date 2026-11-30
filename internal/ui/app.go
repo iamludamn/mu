@@ -35,7 +35,6 @@ type App struct {
 	lastWrite               time.Time
 	home, list, dark        bool
 	palette                 *theme.Palette
-	paperStock              theme.PaperStock
 	zoomStep                int
 	picker                  bool
 	recent                  []store.Entry
@@ -51,7 +50,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	}
 	a := &App{
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
-		paperStock: theme.ParsePaperStock(saved.PaperStock), palette: theme.PaletteNamed(saved.Palette), dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
+		palette: theme.PaletteNamed(saved.Palette), dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: runtime.GOOS == "ios"},
 	}
 	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
@@ -74,9 +73,6 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 
 func (a *App) Session() store.Session {
 	s := store.Session{Current: a.current, Order: a.order, Dark: a.dark, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
-	if a.paperStock != theme.Plain {
-		s.PaperStock = a.paperStock.String()
-	}
 	if a.palette != theme.Paper {
 		s.Palette = a.palette.Name
 	}

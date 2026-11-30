@@ -300,7 +300,7 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 func TestPaletteSwitchAndRestore(t *testing.T) {
 	const body = "# Ferry\n\n[Timetable](times.md)\n"
 	a, tt := writingTest(t, body)
-	if a.page.state.Theme.Background != ui.Hex("#F3F1EC") {
+	if a.page.state.Theme != theme.Paper.Light.Editor || a.Scheme().UI.Background != ui.Hex("#F3F1EC") {
 		t.Fatal("the first note did not open on Paper")
 	}
 	var native theme.Scheme

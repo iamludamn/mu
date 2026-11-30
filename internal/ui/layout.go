@@ -104,9 +104,6 @@ func (a *App) messages(c *ui.Context, state store.SaveState) {
 }
 
 func (a *App) Scheme() theme.Scheme {
-	if a.palette == theme.Paper {
-		return a.paperStock.Scheme(a.dark)
-	}
 	if a.dark {
 		return a.palette.Dark
 	}
@@ -118,11 +115,6 @@ func (a *App) setAppearance(palette *theme.Palette, dark bool) {
 	if a.ThemeChanged != nil {
 		a.ThemeChanged(a.Scheme())
 	}
-}
-
-func (a *App) setPaperStock(stock theme.PaperStock) {
-	a.paperStock = stock
-	a.setAppearance(theme.Paper, a.dark)
 }
 
 func (a *App) toggleTheme() {

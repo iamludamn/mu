@@ -50,7 +50,7 @@ func TestDocumentTableGrid(t *testing.T) {
 			im := tt.Image()
 			x := int(header.X) + 3
 			for _, r := range []ui.Rect{header, body} {
-				if px := im.RGBAAt(x, int(r.Y+r.H/2)); px != canvas {
+				if px := im.RGBAAt(x, int(r.Y+r.H/2)); px != canvas && !(palette == theme.Paper && sandpaperPixel(px, want)) {
 					t.Fatalf("%s dark=%t: shaded cell %v, want page color %v", palette.Name, dark, px, canvas)
 				}
 			}

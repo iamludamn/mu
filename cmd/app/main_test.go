@@ -2,10 +2,33 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo"
 )
+
+func TestDefaultNotesDir(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if got, err := defaultNotesDir(true); err != nil || got != "./notes" {
+		t.Fatalf("custom working directory: got %q, %v", got, err)
+	}
+	if filepath.Separator != '/' {
+		return
+	}
+	t.Chdir("/")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := defaultNotesDir(true); err != nil || got != filepath.Join(home, "notes") {
+		t.Fatalf("Finder launch: got %q, %v", got, err)
+	}
+	if got, err := defaultNotesDir(false); err != nil || got != "./notes" {
+		t.Fatalf("command-line launch: got %q, %v", got, err)
+	}
+}
 
 func TestPaperWindowSize(t *testing.T) {
 	for _, area := range []mygo.Rectangle{

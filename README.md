@@ -13,7 +13,7 @@ go build -o bin/mdnote ./cmd/app
 ./bin/mdnote
 ```
 
-默认打开当前目录下的 `./notes`。用 `-dir` 指定其他位置，相对路径按启动时的工作目录解析。
+在 Mac 的「应用程序」里双击 Mu，笔记保存在个人主目录下的 `~/notes`。从命令行启动时默认打开当前目录下的 `./notes`。用 `-dir` 指定其他位置，相对路径按启动时的工作目录解析。
 
 ```sh
 ./bin/mdnote -dir "$HOME/Documents/笔记"

@@ -144,6 +144,20 @@ func paperWindowSize(area mygo.Rectangle) (int, int) {
 	return max(1, (height*70+49)/99), height
 }
 
+func defaultNotesDir(macBundle bool) (string, error) {
+	if macBundle {
+		// Finder launches application bundles with / as their working directory.
+		if cwd, _ := os.Getwd(); cwd == "/" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", err
+			}
+			return filepath.Join(home, "notes"), nil
+		}
+	}
+	return "./notes", nil
+}
+
 func main() {
 	if runtime.GOOS == "ios" {
 		documents, err := mygo.App.Path(mygo.PathDocuments)
@@ -155,7 +169,11 @@ func main() {
 		}
 		return
 	}
-	dir := flag.String("dir", "./notes", "本地 Markdown 笔记目录")
+	defaultDir, err := defaultNotesDir(runtime.GOOS == "darwin" && mygo.App.IsPackaged())
+	if err != nil {
+		log.Fatal(err)
+	}
+	dir := flag.String("dir", defaultDir, "本地 Markdown 笔记目录")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Mu · 本地 Markdown 笔记\n用法：mdnote [-dir 目录]")
 		flag.PrintDefaults()

@@ -7,22 +7,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-//go:embed fonts/NotoSerifSC-Regular.otf fonts/NotoSerifSC-Bold.otf fonts/LICENSE
+//go:embed fonts/Newsreader16pt-*.ttf fonts/SourceHanSerifCN-*.otf fonts/*-OFL.txt
 var fontFiles embed.FS
 
 var PrepareFonts = sync.OnceValue(func() error {
-	for _, family := range ui.FontFamilies() {
-		switch family.Name {
-		case "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "Noto Serif SC":
-			return nil
-		}
+	faces := []struct{ family, file string }{
+		{"Newsreader", "Newsreader16pt-Regular.ttf"},
+		{"Newsreader", "Newsreader16pt-Italic.ttf"},
+		{"Newsreader", "Newsreader16pt-Bold.ttf"},
+		{"Newsreader", "Newsreader16pt-BoldItalic.ttf"},
+		{"Source Han Serif CN", "SourceHanSerifCN-Regular.otf"},
+		{"Source Han Serif CN", "SourceHanSerifCN-Bold.otf"},
 	}
-	for _, name := range []string{"NotoSerifSC-Regular.otf", "NotoSerifSC-Bold.otf"} {
-		data, err := fontFiles.ReadFile("fonts/" + name)
+	for _, face := range faces {
+		data, err := fontFiles.ReadFile("fonts/" + face.file)
 		if err != nil {
 			return err
 		}
-		if err := ui.RegisterFont(data, "Noto Serif SC"); err != nil {
+		if err := ui.RegisterFont(data, face.family); err != nil {
 			return err
 		}
 	}

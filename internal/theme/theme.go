@@ -31,9 +31,19 @@ type Palette struct {
 }
 
 var (
-	Paper   = &Palette{Name: "Paper", Light: paperScheme(false), Dark: paperScheme(true)}
-	Classic = &Palette{Name: "Classic", Light: classicScheme(false), Dark: classicScheme(true)}
+	Paper    = &Palette{Name: "Paper", Light: paperScheme(false), Dark: paperScheme(true)}
+	Classic  = &Palette{Name: "Classic", Light: classicScheme(false), Dark: classicScheme(true)}
+	Palettes = [...]*Palette{Paper, Stone, Slate, Classic}
 )
+
+func PaletteNamed(name string) *Palette {
+	for _, p := range Palettes {
+		if p.Name == name {
+			return p
+		}
+	}
+	return Paper
+}
 
 func paperScheme(dark bool) Scheme {
 	p50, p100 := ui.Hex("#F3F1EC"), ui.Hex("#EDEBE6")

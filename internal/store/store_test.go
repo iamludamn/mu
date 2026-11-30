@@ -349,7 +349,7 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	must(t, err)
 	b, err := workspace(t).Prepare(config)
 	must(t, err)
-	settings := Session{Current: "Journal.md", Dark: true, Order: ByModified}
+	settings := Session{Current: "Journal.md", Palette: "Slate", Dark: true, Order: ByModified}
 	must(t, a.Save(settings))
 	got, err := a.Load()
 	must(t, err)
@@ -366,6 +366,18 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	must(t, err)
 	if legacy.Current != "Journal.md" || !legacy.Dark {
 		t.Fatal("old workspace session lost", legacy)
+	}
+	for _, tc := range []struct{ json, want string }{
+		{`{"classic":true}`, "Classic"},
+		{`{"classic":false}`, ""},
+		{`{"classic":true,"palette":"Stone"}`, "Stone"},
+	} {
+		must(t, os.WriteFile(a.path, []byte(tc.json), 0o600))
+		session, err := a.Load()
+		must(t, err)
+		if session.Palette != tc.want {
+			t.Fatalf("palette from %s = %q, want %q", tc.json, session.Palette, tc.want)
+		}
 	}
 	must(t, os.WriteFile(a.path, []byte("{broken"), 0o600))
 	if got, err := a.Load(); err == nil || got != (Session{}) {

@@ -297,7 +297,7 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 	}
 }
 
-func TestPaperPaletteSwitchAndRestore(t *testing.T) {
+func TestPaletteSwitchAndRestore(t *testing.T) {
 	const body = "# Ferry\n\n[Timetable](times.md)\n"
 	a, tt := writingTest(t, body)
 	if a.page.state.Theme.Background != ui.Hex("#F3F1EC") {
@@ -311,36 +311,56 @@ func TestPaperPaletteSwitchAndRestore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	click("Back to library")
-	click("Switch to dark mode")
-	click("Color palette")
-	if err := tt.ChooseMenuItem("Classic"); err != nil {
-		t.Fatal(err)
-	}
-	click("A.md")
-	if native.UI.Background != ui.Hex("#111113") || a.page.state.Theme != native.Editor {
-		t.Fatal("changing palettes lost dark mode or left the editor out of sync")
+	command := func(label string) {
+		tt.Key(commandKey(), ui.KeyK)
+		tt.Type(label)
+		tt.Key(0, ui.KeyEnter)
 	}
 	session, err := a.files.Prepare(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Save(a.Session()); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := session.Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := New(a.files, nil, saved)
-	if err != nil || reopened.Scheme() != theme.Classic.Dark {
-		t.Fatal("workspace did not restore Classic in dark mode", err)
-	}
-	tt.Key(commandKey(), ui.KeyK)
-	tt.Type("Use Paper palette")
-	tt.Key(0, ui.KeyEnter)
-	if a.Session().Classic || native.UI.Background != ui.Hex("#252420") || a.page.state.Theme != native.Editor {
-		t.Fatal("palette command did not apply Paper to the open note")
+	for _, tc := range []struct {
+		palette    *theme.Palette
+		day, night string
+	}{
+		{theme.Stone, "#DAD6CD", "#27241D"},
+		{theme.Slate, "#6B6F76", "#21242A"},
+		{theme.Classic, "#FFFFFF", "#111113"},
+		{theme.Paper, "#F3F1EC", "#252420"},
+	} {
+		click("Back to library")
+		click("Color palette")
+		if err := tt.ChooseMenuItem(tc.palette.Name); err != nil {
+			t.Fatal(err)
+		}
+		click("A.md")
+		if native.UI.Background != ui.Hex(tc.day) || a.page.state.Theme != native.Editor || a.Session().Dark {
+			t.Fatalf("library menu did not apply %s in light mode", tc.palette.Name)
+		}
+		command("Switch to dark mode")
+		// Switch away and back from inside the note, preserving its brightness.
+		if tc.palette != theme.Paper {
+			command("Use Paper palette")
+		} else {
+			command("Use Stone palette")
+		}
+		command("Use " + tc.palette.Name + " palette")
+		if native.UI.Background != ui.Hex(tc.night) || a.page.state.Theme != native.Editor || !a.Session().Dark {
+			t.Fatalf("command did not apply %s in dark mode", tc.palette.Name)
+		}
+		if err := session.Save(a.Session()); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := session.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := New(a.files, nil, saved)
+		if err != nil || reopened.Scheme() != tc.palette.Dark || reopened.current != "A.md" {
+			t.Fatal("workspace did not restore its palette and note", saved, err)
+		}
+		command("Switch to light mode")
 	}
 	if got, err := a.files.Read("A.md"); err != nil || got != body {
 		t.Fatal("appearance changed the Markdown", err)

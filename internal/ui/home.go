@@ -74,7 +74,7 @@ func (a *App) paletteButton(c *ui.Context) {
 		ui.Text(c, a.palette.Name).FontSize(12).TextColor(t.TextMuted)
 		icon(c, chevronIcon, 10, t.TextMuted)
 	}).PopoverMenuButton(func(m *ui.Menu) {
-		for _, palette := range []*theme.Palette{theme.Paper, theme.Classic} {
+		for _, palette := range theme.Palettes {
 			if m.Item(palette.Name).Checked(a.palette == palette).Chosen() {
 				a.setAppearance(palette, a.dark)
 			}

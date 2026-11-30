@@ -54,12 +54,12 @@ func (a *App) filterCommands() {
 		label, image = "Switch to light mode", sunIcon
 	}
 	add(label, "", label, image, a.toggleTheme)
-	palette := theme.Classic
-	if a.palette == theme.Classic {
-		palette = theme.Paper
+	for _, p := range theme.Palettes {
+		if p != a.palette {
+			label := "Use " + p.Name + " palette"
+			add(label, "", label, sunIcon, func() { a.setAppearance(p, a.dark) })
+		}
 	}
-	label = "Use " + palette.Name + " palette"
-	add(label, "", label, sunIcon, func() { a.setAppearance(palette, a.dark) })
 	if !a.home {
 		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
 	}

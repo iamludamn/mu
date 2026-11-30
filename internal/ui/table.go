@@ -53,7 +53,7 @@ func (t *typesetter) table(i int) {
 			spans := tableSpans(nil, in, 0, len(in), face)
 			w, _ := t.c.MeasureText(0, spans...)
 			col := len(row.cells)
-			widths[col] = max(widths[col], w+inset)
+			widths[col] = max(widths[col], float32(math.Ceil(float64(w)))+inset)
 			row.cells = append(row.cells, tableCell{inlineText(in), t.doc.Block(j).Start, spans, w})
 		}
 		rows = append(rows, row)
@@ -112,26 +112,30 @@ func (t *typesetter) table(i int) {
 	t.foldLine(rows[0].line + 1)
 }
 
-// Allocate spare width in proportion to content. When space is tight, keep a
-// readable minimum for short columns and wrap the longer ones first.
+// Expand columns proportionally when they all fit. Otherwise leave short
+// columns at their natural width and distribute the rest among the long ones.
 func fitTableColumns(widths []float32, room, inset float32) {
-	minWidth := min(room/float32(len(widths)), inset+2*tableSize)
-	var total float32
+	share := room / float32(len(widths))
+	minWidth := min(share, inset+2*tableSize)
+	var total, reserved float32
 	for i, w := range widths {
 		widths[i] = max(minWidth, min(w, room))
 		total += widths[i]
+		reserved += min(widths[i], share)
 	}
-	floor := float32(0)
-	if total > room {
-		floor = minWidth
+	if total <= room {
+		for i := range widths {
+			widths[i] *= room / total
+		}
+		return
 	}
-	reserved := float32(len(widths)) * floor
 	var scale float32
 	if room > reserved {
 		scale = (room - reserved) / (total - reserved)
 	}
 	for i, w := range widths {
-		widths[i] = floor + (w-floor)*scale
+		base := min(w, share)
+		widths[i] = base + (w-base)*scale
 	}
 }
 

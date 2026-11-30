@@ -35,6 +35,7 @@ func TestDocumentTableGrid(t *testing.T) {
 		return row
 	}
 	wide := geometry()
+	shortHeight := bounds("Fog").H
 	for _, palette := range theme.Palettes {
 		for _, dark := range []bool{false, true} {
 			app.setAppearance(palette, dark)
@@ -62,6 +63,9 @@ func TestDocumentTableGrid(t *testing.T) {
 	tt.SetSize(340, 740)
 	if narrow := geometry(); narrow.H <= wide.H || narrow.W >= wide.W {
 		t.Fatalf("expected a wrapped row: wide %+v, narrow %+v", wide, narrow)
+	}
+	if h := bounds("Fog").H; h != shortHeight {
+		t.Fatalf("short values, including the timestamp, should fit on one line: %v vs %v", h, shortHeight)
 	}
 	if err := app.Flush(); err != nil {
 		t.Fatal(err)

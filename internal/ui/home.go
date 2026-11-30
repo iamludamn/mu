@@ -192,8 +192,12 @@ func (a *App) noteMenu(m *ui.Menu, name string) {
 	}
 }
 
-func (a *App) more(c *ui.Context, e store.Entry) {
-	a.tool(c, moreIcon, e.Path+" 的操作").PopoverMenuButton(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, endMenu())
+func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
+	button := a.tool(c, moreIcon, e.Path+" 的操作")
+	if !a.layout.touch && !owner.Hovered() && !owner.FocusWithin() && !button.Hovered() {
+		button.Opacity(0)
+	}
+	button.PopoverMenuButton(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, endMenu())
 }
 
 func (a *App) noteCard(c *ui.Context, e store.Entry, width float32, now time.Time) {
@@ -207,9 +211,7 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width float32, now time.Tim
 		ui.Row(c).Height(a.layout.target(28)).Children(func() {
 			icon(c, fileIcon, 17, t.TextMuted)
 			ui.Spacer(c)
-			if a.layout.touch || b.Hovered() || b.FocusWithin() {
-				a.more(c, e)
-			}
+			a.more(c, e, b)
 		})
 		ui.Text(c, e.Title()).FontSize(16).FontWeight(600).MaxLines(2).Margin(5, 0, 3, 0)
 		ui.Row(c).Gap(8).Children(func() {
@@ -219,7 +221,7 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width float32, now time.Tim
 			}
 		})
 		if e.Excerpt != "" {
-			ui.Text(c, e.Excerpt).FontSize(13).LineHeight(1.55).TextColor(t.TextMuted).MaxLines(5).Margin(12, 0, 0, 0).MinHeight(0)
+			ui.Text(c, e.Excerpt).FontSize(13).LineHeight(1.55).TextColor(t.TextMuted).MaxLines(4).Margin(12, 0, 0, 0).MinHeight(0)
 		}
 	})
 }
@@ -235,8 +237,6 @@ func (a *App) noteRow(c *ui.Context, e store.Entry, width float32, now time.Time
 		ui.Text(c, label).Width(min(206, width*0.28)).MinWidth(0).FontSize(14).FontWeight(600).SingleLine()
 		ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).Grow(1).MinWidth(0).FontSize(13).TextColor(t.TextMuted).SingleLine()
 		mono(c, relativeTime(e.Modified, now)).Shrink(0)
-		if a.layout.touch || b.Hovered() || b.FocusWithin() {
-			a.more(c, e)
-		}
+		a.more(c, e, b)
 	})
 }

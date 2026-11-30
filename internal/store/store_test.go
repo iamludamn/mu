@@ -394,3 +394,24 @@ func TestLibraryExcerptsAndFullTextSearch(t *testing.T) {
 		t.Fatal(c[e.Path].Excerpt)
 	}
 }
+
+func TestImageAttachmentsStayInWorkspace(t *testing.T) {
+	f := workspace(t)
+	must(t, os.WriteFile(filepath.Join(f.Dir(), "图.png"), []byte("image data"), 0600))
+	must(t, os.Symlink(filepath.Join(f.Dir(), "图.png"), filepath.Join(f.Dir(), "别名.png")))
+	b, err := f.ReadImage("图.png")
+	must(t, err)
+	if string(b) != "image data" {
+		t.Fatal(string(b))
+	}
+	for _, name := range []string{"../图.png", "/图.png", ".private/a.png", "别名.png", "A.md"} {
+		if _, err = f.ReadImage(name); err == nil {
+			t.Fatalf("unexpected image access %s", name)
+		}
+	}
+	c, err := f.Scan(nil)
+	must(t, err)
+	if len(c) != 0 {
+		t.Fatal(c)
+	}
+}

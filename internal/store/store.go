@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -102,6 +103,36 @@ func (s *Store) Read(name string) (string, error) {
 		return "", ErrNote
 	}
 	return string(b), nil
+}
+
+// ReadImage opens a regular attachment inside this workspace.
+func (s *Store) ReadImage(name string) ([]byte, error) {
+	if err := s.check(name); err != nil {
+		return nil, err
+	}
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
+	default:
+		return nil, errors.New("不支持的图片格式")
+	}
+	info, err := s.root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	const limit = 32 << 20
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, errors.New("图片无法读取")
+	}
+	f, err := s.root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if len(data) > limit {
+		return nil, errors.New("图片超过 32 MiB")
+	}
+	return data, err
 }
 
 func writeAndClose(f *os.File, text string) error {

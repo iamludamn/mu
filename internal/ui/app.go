@@ -105,8 +105,15 @@ func (a *App) rebuildLibrary() {
 	a.library = a.notes(a.query, a.folder, a.order)
 }
 
+func (a *App) finishEditing() error {
+	if a.page != nil {
+		a.page.inputMethod.UnmarkText()
+	}
+	return a.Flush()
+}
+
 func (a *App) showHome() {
-	if err := a.Flush(); err != nil {
+	if err := a.finishEditing(); err != nil {
 		a.report(err)
 		return
 	}
@@ -131,7 +138,7 @@ func (a *App) chooseFirst() {
 
 func (a *App) open(name string) error {
 	if name != a.current || a.home {
-		if err := a.Flush(); err != nil {
+		if err := a.finishEditing(); err != nil {
 			return err
 		}
 		body, err := a.files.Read(name)
@@ -156,6 +163,7 @@ func (a *App) bind(name, body string) {
 	if name != "" {
 		a.draft = a.files.Draft(name, body, a.wake)
 		a.page = newPage(body)
+		a.page.imageFile = func(rel string) ([]byte, error) { return a.files.ReadImage(path.Join(path.Dir(name), rel)) }
 		a.version = a.page.state.Buffer.Version()
 	}
 }
@@ -235,6 +243,10 @@ func (a *App) reloadDraft() error {
 }
 
 func (a *App) Refresh() {
+	if a.page != nil && len(a.page.assets) > 0 {
+		a.page.assets = nil
+		a.page.ready = false
+	}
 	a.edited()
 	if err := a.scan(); err != nil {
 		a.report(err)

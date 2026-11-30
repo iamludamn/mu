@@ -163,7 +163,7 @@ func (a *App) applyForm() error {
 	}
 	changesCurrent := within(a.current, d.target)
 	if d.kind == newNote || (d.kind == renameItem && changesCurrent) {
-		if err := a.Flush(); err != nil {
+		if err := a.finishEditing(); err != nil {
 			return err
 		}
 	}

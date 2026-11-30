@@ -23,6 +23,9 @@ type page struct {
 	inputMethod *textInput
 	ready       bool
 	last        pageLayout
+	decoration  documentPaint
+	assets      map[string]ui.ImageSource
+	imageFile   func(string) ([]byte, error)
 }
 
 type pageLayout struct {
@@ -43,7 +46,7 @@ func newPage(body string) *page {
 		NoActiveLine: true, NoAutoClose: true, NoFolding: true, NoIndentGuides: true,
 		NoScrollPastEnd: true, NoDefinitionClick: true, NoPointerHover: true,
 	}}
-	p.inputMethod = &textInput{state: &p.state, stored: buffer}
+	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey}
 	p.markdown.Set(buffer.String())
 	if p.markdown.Len() > 1 {
 		if b := p.markdown.Block(1); b.Kind == parser.Heading && p.markdown.LineCount(1) > 0 {
@@ -63,7 +66,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	p := a.page
 	st := &p.state
 	p.touch = a.layout.touch
-	st.Font = ui.Font{Family: scheme.UI.Font, Size: theme.BodySize}
+	st.Font = ui.Font{Family: scheme.UI.Font, Size: theme.BodySize, Weight: 450}
 	st.Theme = scheme.Editor
 	st.OnInput = func(ev ui.InputEvent) bool {
 		if p.inputMethod.marked != nil {
@@ -75,7 +78,17 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 				p.inputMethod.UnmarkText()
 			}
 		}
-		if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyBackspace && p.backspaceMarker() {
+		if ev.Kind == ui.InputKeyDown && p.styleKey(ev.Key, ev.Mods) {
+			return true
+		}
+		if (ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyEnter || ev.Kind == ui.InputCommand && ev.Text == "newline") && p.writeKey("\n") {
+			return true
+		}
+		if ev.Kind == ui.InputText && ev.Text == " " && p.writeKey(" ") {
+			return true
+		}
+		backspace := ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyBackspace || ev.Kind == ui.InputCommand && ev.Text == "delete"
+		if backspace && p.backspaceMarker() {
 			return true
 		}
 		if ev.Kind == ui.InputKeyDown && ev.Mods == commandKey() && ev.Key == ui.KeyK {
@@ -98,7 +111,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		}
 		e := editor.View(c.Key("writing"), st).Width(contentWidth).Grow(1).MinHeight(0).Bind(&p.input)
 		p.inputMethod.width = contentWidth
-		e.HandleTextInput(p.inputMethod)
+		e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
 		if st.Focused() != k.focused {
 			c.Invalidate()
 		}
@@ -111,6 +124,9 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 }
 
 func (a *App) follow(dest string, services ui.Services) {
+	if a.page != nil {
+		a.page.inputMethod.UnmarkText()
+	}
 	if ui.SafeToOpen(dest) {
 		services.OpenURL(dest)
 		return

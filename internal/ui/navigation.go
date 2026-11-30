@@ -83,8 +83,8 @@ func (a *App) noteNav(c *ui.Context) {
 				quietButton(c, e.Path).Height(row).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).
 					AccessSelected(e.Path == a.current).Tooltip(e.Path).Children(func() {
 					ui.Text(c, e.Title()).Grow(1).MinWidth(0).FontSize(14).SingleLine()
-					if a.titleCounts[e.Title()] > 1 {
-						mono(c, path.Dir(e.Path)).MaxWidth(88)
+					if dir := path.Dir(e.Path); a.titleCounts[e.Title()] > 1 && dir != "." {
+						mono(c, dir).MaxWidth(88)
 					}
 					if e.Path == a.current {
 						icon(c, checkIcon, 13, t.TextMuted)

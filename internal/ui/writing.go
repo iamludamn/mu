@@ -1,0 +1,121 @@
+package ui
+
+import (
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+var itemPrefix = regexp.MustCompile(`^((?:[ \t]*>[ \t]?)*)([ \t]*)(?:(?:([-+*])|([0-9]{1,9})([.)]))([ \t]+)(\[[ xX]\](?:[ \t]+|$))?)?`)
+
+func (p *page) inCode(line int) bool {
+	b := p.state.Buffer
+	p.markdown.Set(b.String())
+	for i := 1; i < p.markdown.Len(); i++ {
+		block := p.markdown.Block(i)
+		if b.Pos(block.Start).Line > line {
+			break
+		}
+		if block.Kind == parser.CodeBlock && b.Pos(block.End).Line >= line {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *page) writeKey(key string) bool {
+	s, b := p.state.Selection(), p.state.Buffer
+	if !s.Empty() || p.inputMethod.marked != nil {
+		return false
+	}
+	pos := b.Pos(s.Head)
+	at := b.Offset(editor.Pos{Line: pos.Line})
+	raw := b.Line(pos.Line)
+	if key == " " {
+		if s.Head == at+len(raw) && strings.TrimLeft(raw, " \t") == "[]" && !p.inCode(pos.Line) {
+			p.state.Select(s.Head-2, s.Head)
+			p.state.Insert("- [ ] ")
+			return true
+		}
+		return false
+	}
+	if key != "\n" {
+		return false
+	}
+	m := itemPrefix.FindStringSubmatch(raw)
+	if m == nil || (m[1] == "" && m[3] == "" && m[4] == "") || s.Head < at+len(m[0]) || p.inCode(pos.Line) {
+		return false
+	}
+	if strings.TrimSpace(raw[len(m[0]):]) == "" {
+		kept := m[1]
+		if m[3] == "" && m[4] == "" {
+			kept = strings.TrimRight(kept, " \t")
+			kept = kept[:strings.LastIndexByte(kept, '>')]
+		}
+		b.Edit(editor.Edit{Start: at, End: at + len(m[0]), Text: kept})
+		p.state.Select(at+len(kept), at+len(kept))
+		return true
+	}
+	mark := m[3]
+	if m[4] != "" {
+		n, _ := strconv.Atoi(m[4])
+		mark = strconv.Itoa(n+1) + m[5]
+	}
+	task := ""
+	if m[7] != "" {
+		task = "[ ] "
+	}
+	p.state.Insert("\n" + m[1] + m[2] + mark + m[6] + task)
+	return true
+}
+
+func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
+	open, close := "", ""
+	switch {
+	case mods == commandKey() && key == ui.KeyB:
+		open, close = "**", "**"
+	case mods == commandKey() && key == ui.KeyI:
+		open, close = "*", "*"
+	case mods == commandKey() && key == ui.KeyU:
+		open, close = "<u>", "</u>"
+	case mods == commandKey() && key == ui.KeyE:
+		open, close = "`", "`"
+	case mods == commandKey()|ui.Shift && key == ui.KeyS:
+		open, close = "~~", "~~"
+	default:
+		return false
+	}
+	p.inputMethod.UnmarkText()
+	st := &p.state
+	b := st.Buffer
+	s := st.Selection()
+	a, z := s.Start(), s.End()
+	if a >= len(open) && z+len(close) <= b.Len() && b.Slice(a-len(open), a) == open && b.Slice(z, z+len(close)) == close {
+		text := b.Slice(a, z)
+		b.Edit(editor.Edit{Start: a - len(open), End: z + len(close), Text: text})
+		st.Select(a-len(open), z-len(open))
+		return true
+	}
+	if a == z && z+len(close) <= b.Len() && b.Slice(z, z+len(close)) == close {
+		st.Select(z+len(close), z+len(close))
+		return true
+	}
+	raw := b.Slice(a, z)
+	if open == "`" && strings.Contains(raw, "`") {
+		for strings.Contains(raw, open) {
+			open += "`"
+		}
+		close = open
+		if strings.HasPrefix(raw, "`") || strings.HasSuffix(raw, "`") {
+			open += " "
+			close = " " + close
+		}
+	}
+	st.Insert(open + raw + close)
+	st.Select(a+len(open), z+len(open))
+	return true
+}

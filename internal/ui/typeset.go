@@ -2,6 +2,8 @@ package ui
 
 import (
 	"cmp"
+	"fmt"
+	"html"
 	"slices"
 	"strings"
 
@@ -12,29 +14,31 @@ import (
 )
 
 type typesetter struct {
-	page   *page
-	doc    *parser.Document
-	text   editor.Snapshot
-	key    pageLayout
-	c      *ui.Context
-	scheme theme.Scheme
-	follow func(string, ui.Services)
-	marks  []editor.Replacement
-	lines  []editor.LineStyle
-	blocks []editor.LineBackground
-	tints  []editor.TextBackground
+	page    *page
+	doc     *parser.Document
+	text    editor.Snapshot
+	key     pageLayout
+	c       *ui.Context
+	scheme  theme.Scheme
+	follow  func(string, ui.Services)
+	marks   []editor.Replacement
+	lines   []editor.LineStyle
+	inlays  []editor.Inlay
+	gutters map[int]string
+	paint   documentPaint
+	tints   []editor.TextBackground
 }
 
 func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
-	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, c: c, scheme: scheme, follow: follow}
+	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, c: c, scheme: scheme, follow: follow, gutters: map[int]string{}}
 	for i := 1; i < t.doc.Len(); i++ {
 		b := t.doc.Block(i)
 		first, last := t.text.LineOf(b.Start), t.text.LineOf(b.End)
 		switch b.Kind {
 		case parser.Heading:
-			font := ui.Font{Size: [...]float32{32, 23, 19, 17, 16, 15}[b.Level-1], Weight: 700}
+			font := ui.Font{Size: theme.HeadingSize[b.Level-1], Weight: 600}
 			for line := first; line <= last; line++ {
-				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: 1.4})
+				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
 			if t.doc.LineCount(i) > 0 {
 				content, pos := t.doc.Line(i, 0)
@@ -55,25 +59,15 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 		case parser.Item:
 			t.item(b)
 		case parser.Quote:
-			for line := first; line <= last; line++ {
-				s := t.text.Line(line)
-				at := strings.Index(s, ">")
-				if at >= 0 && strings.TrimSpace(s[:at]) == "" {
-					start := t.text.LineStart(line) + at
-					t.marks = append(t.marks, editor.Replacement{Start: start, End: start + 1, Text: "▏", Color: scheme.UI.TextMuted})
-				}
+			t.quote(b, first, last)
+		case parser.ThematicBreak:
+			if !t.editingLine(first) {
+				t.marks = append(t.marks, editor.Replacement{Start: b.Start, End: b.End, Width: max(1, key.width-24), Label: "分隔线", Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+					e.Center().Children(func() { ui.Box(c).FillWidth().Height(1).Background(c.Theme().Border) })
+				}})
 			}
 		case parser.CodeBlock:
-			t.blocks = append(t.blocks, editor.LineBackground{First: first, Last: last, Color: scheme.UI.Surface})
-			for line := first; line <= last; line++ {
-				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: ui.Font{Family: theme.Mono, Size: 13.5}, LineHeight: 1.5})
-			}
-			if b.Fenced {
-				t.foldLine(first)
-				if last > first && !b.Open && closingFence(t.text.Slice(b.Start, t.text.LineEnd(first)), strings.TrimLeft(t.text.Line(last), " >\t")) {
-					t.foldLine(last)
-				}
-			}
+			t.codeBlock(b, first, last)
 		case parser.Table:
 			t.table(i)
 			i = b.Next - 1
@@ -86,8 +80,84 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 		return cmp.Compare(b.End, a.End)
 	})
 	p.state.SetReplacements(t.marks)
+	t.paragraphSpacing()
 	p.state.SetLineStyles(t.lines)
-	p.state.LineBackgrounds, p.state.TextBackgrounds = t.blocks, t.tints
+	p.state.SetInlays(t.inlays)
+	p.inputMethod.gutters = t.gutters
+	p.state.TextBackgrounds = t.tints
+	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
+	p.decoration = t.paint
+}
+
+func (t *typesetter) paragraphSpacing() {
+	for i := 1; i < t.doc.Len(); i++ {
+		b := t.doc.Block(i)
+		if b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Parent != 0 {
+			continue
+		}
+		line := t.text.LineOf(b.Start)
+		if line == 0 || t.text.Line(line-1) != "" {
+			continue
+		}
+		gap := float32(16)
+		if b.Kind == parser.Heading {
+			gap = [...]float32{32, 32, 24, 22, 22, 22}[b.Level-1]
+		}
+		t.lines = append(t.lines, editor.LineStyle{Line: line - 1, Font: ui.Font{Size: gap}, LineHeight: 1})
+	}
+}
+
+func (t *typesetter) quote(b *parser.Block, first, last int) {
+	depth := 0
+	for parent := b.Parent; parent > 0; parent = t.doc.Block(parent).Parent {
+		if t.doc.Block(parent).Kind == parser.Quote {
+			depth++
+		}
+	}
+	t.paint.rails = append(t.paint.rails, blockRule{first, last, depth})
+	for line := first; line <= last; line++ {
+		raw := t.text.Line(line)
+		j := 0
+		for n := 0; n <= depth; n++ {
+			for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
+				j++
+			}
+			if j >= len(raw) || raw[j] != '>' {
+				break
+			}
+			if n == depth {
+				at := t.text.LineStart(line) + j
+				end := at + 1
+				if j+1 < len(raw) && raw[j+1] == ' ' {
+					end++
+				}
+				s := t.key.caret
+				if !t.key.focused || s.Start() >= end || s.End() < at {
+					t.marks = append(t.marks, editor.Replacement{Start: at, End: end, Width: 16, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
+				}
+			}
+			j++
+		}
+	}
+}
+
+func (t *typesetter) codeBlock(b *parser.Block, first, last int) {
+	t.paint.boxes = append(t.paint.boxes, blockRule{first: first, last: last})
+	content := 0
+	for line := first; line <= last; line++ {
+		fence := b.Fenced && (line == first || line == last && !b.Open && closingFence(t.text.Slice(b.Start, t.text.LineEnd(first)), strings.TrimLeft(t.text.Line(last), " >\t")))
+		style := editor.LineStyle{Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.CodeSize, Weight: 400}, LineHeight: theme.CodeLeading}
+		if fence && !t.editingLine(line) {
+			t.hide(t.text.LineStart(line), t.text.LineEnd(line))
+			style.Font.Size, style.LineHeight = 8, 1
+		} else if !fence {
+			content++
+			label := fmt.Sprintf("  %d   ", content)
+			t.gutters[line] = label
+			t.inlays = append(t.inlays, editor.Inlay{Offset: t.text.LineStart(line), Text: label})
+		}
+		t.lines = append(t.lines, style)
+	}
 }
 
 func onlyMarker(line, options string) bool {
@@ -143,9 +213,34 @@ func (t *typesetter) item(b *parser.Block) {
 		return
 	}
 	if b.Task == parser.NoTask {
-		if strings.ContainsAny(s[:1], "*+-") {
-			t.marks = append(t.marks, editor.Replacement{Start: start, End: start + 1, Text: "•"})
+		cut := strings.IndexAny(s, " \t")
+		if cut < 1 {
+			return
 		}
+		stop := start + cut
+		for stop < end && (s[stop-start] == ' ' || s[stop-start] == '\t') {
+			stop++
+		}
+		if t.key.focused && t.key.caret.Start() < stop && t.key.caret.End() >= start {
+			return
+		}
+		mark := s[:cut]
+		depth := 0
+		for parent := b.Parent; parent > 0; parent = t.doc.Block(parent).Parent {
+			if t.doc.Block(parent).Kind == parser.Item {
+				depth++
+			}
+		}
+		if len(mark) == 1 && strings.ContainsAny(mark, "*+-") {
+			mark = "•"
+			if depth%2 == 1 {
+				mark = "◦"
+			}
+		}
+		width := float32(24 + depth*12)
+		t.marks = append(t.marks, editor.Replacement{Start: start, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+			e.Row().Justify(ui.End).Padding(0, 7, 0, 0).Children(func() { ui.Text(c, mark).SingleLine().FontSize(theme.BodySize).TextColor(c.Theme().TextMuted) })
+		}})
 		return
 	}
 	at := strings.IndexByte(s, '[')
@@ -189,9 +284,53 @@ func (t *typesetter) item(b *parser.Block) {
 }
 
 func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
+	var under []parser.Inline
 	for k := 0; k < len(in); k++ {
 		v := in[k]
 		switch v.Kind {
+		case parser.Text:
+			if raw := t.text.Slice(v.Start, v.End); raw != v.Text {
+				t.literalEscapes(raw, v.Start)
+			}
+		case parser.FootnoteRef:
+			if def, ok := t.doc.Footnote(v.Text); ok && !(t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End) {
+				pos := t.doc.Block(def).Start
+				p := t.page
+				w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Size: 11, Font: theme.Mono})
+				t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 5, Interactive: true, Label: "脚注 " + v.Text,
+					Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+						e.AlignItems(ui.Start).Children(func() {
+							ui.ButtonBase(c).KeepFocus().FillWidth().Role(ui.RoleLink).Label("脚注 " + v.Text).Children(func() { mono(c, v.Text).TextColor(theme.Blue) }).
+								OnClick(func() {
+									p.inputMethod.UnmarkText()
+									p.state.Select(pos, pos)
+									p.state.ScrollTo(p.state.Buffer.Pos(pos).Line)
+									p.input.Focus(c)
+								})
+						})
+					}})
+			}
+		case parser.HTML:
+			switch strings.ToLower(v.Text) {
+			case "<u>":
+				under = append(under, v)
+			case "</u>":
+				if len(under) > 0 {
+					open := under[len(under)-1]
+					under = under[:len(under)-1]
+					t.hide(open.Start, open.End)
+					t.hide(v.Start, v.End)
+					t.paint.marks = append(t.paint.marks, textRule{start: open.End, end: v.Start, under: true})
+				}
+			}
+		case parser.Strikethrough:
+			raw := t.text.Slice(v.Start, v.End)
+			n := len(raw) - len(strings.TrimLeft(raw, "~"))
+			if n > 0 && 2*n < len(raw) {
+				t.hide(v.Start, v.Start+n)
+				t.hide(v.End-n, v.End)
+				t.paint.marks = append(t.paint.marks, textRule{start: v.Start + n, end: v.End - n})
+			}
 		case parser.Strong, parser.Emphasis, parser.Code:
 			if t.text.LineOf(v.Start) != t.text.LineOf(v.End) {
 				continue
@@ -203,11 +342,18 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			if v.Kind == parser.Code {
 				raw := t.text.Slice(v.Start, v.End)
 				run = len(raw) - len(strings.TrimLeft(raw, "`"))
+				if t.codeSpan(v, font) {
+					continue
+				}
 				t.tints = append(t.tints, editor.TextBackground{Start: v.Start + run, End: v.End - run, Color: t.scheme.UI.SurfaceHover})
 			}
 			if v.End-v.Start >= 2*run {
 				t.hide(v.Start, v.Start+run)
 				t.hide(v.End-run, v.End)
+			}
+		case parser.Image:
+			if t.picture(v, in[k+1:v.Next]) {
+				k = v.Next - 1
 			}
 		case parser.Link:
 			if v.Next <= k+1 {
@@ -241,6 +387,48 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			k = v.Next - 1
 		}
 	}
+}
+
+func (t *typesetter) literalEscapes(raw string, at int) {
+	for i := 0; i+1 < len(raw); i++ {
+		c := raw[i+1]
+		if raw[i] == '\\' && (c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~') {
+			t.hide(at+i, at+i+1)
+			i++
+			continue
+		}
+		if raw[i] != '&' {
+			continue
+		}
+		n := strings.IndexByte(raw[i:min(len(raw), i+34)], ';')
+		if n < 2 {
+			continue
+		}
+		entity := raw[i : i+n+1]
+		if value := html.UnescapeString(entity); value != entity {
+			if !t.key.focused || t.key.caret.Start() > at+i+n+1 || t.key.caret.End() < at+i {
+				t.marks = append(t.marks, editor.Replacement{Start: at + i, End: at + i + n + 1, Text: value})
+			}
+			i += n
+		}
+	}
+}
+
+func (t *typesetter) codeSpan(v parser.Inline, font ui.Font) bool {
+	if t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End {
+		return false
+	}
+	size := font.Size * 0.9375
+	w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Font: theme.Mono, Size: size})
+	if w+8 > t.key.width-26 {
+		return false
+	}
+	t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 8, Label: v.Text, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+		e.Center().Children(func() {
+			ui.Text(c, v.Text).SingleLine().Font(theme.Mono).FontSize(size).Padding(0, 4).Radius(3).Background(c.Theme().SurfaceHover)
+		})
+	}})
+	return true
 }
 
 func inlineText(ins []parser.Inline) string {

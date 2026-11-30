@@ -18,6 +18,8 @@ type textInput struct {
 	marked   *ui.TextInputRange
 	original editor.Selection
 	width    float32
+	gutters  map[int]string
+	writeKey func(string) bool
 
 	cached  *editor.Buffer
 	version uint64
@@ -114,6 +116,9 @@ func (in *textInput) cancel() {
 
 func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
 	a, z := in.target(r)
+	if r == nil && in.marked == nil && in.writeKey != nil && (s == " " || s == "\n") && in.writeKey(s) {
+		return
+	}
 	if in.marked != nil {
 		in.state.Buffer.Edit(editor.Edit{Start: a, End: z, Text: s})
 		at := a + len(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n"))
@@ -187,6 +192,12 @@ func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 	}
 	mapping := []int{start}
 	var spans []ui.Span
+	if prefix := in.gutters[line]; prefix != "" {
+		spans = append(spans, ui.Span{Text: prefix})
+		for range len(prefix) {
+			mapping = append(mapping, start)
+		}
+	}
 	literal := func(a, z int) {
 		s := b.Slice(a, z)
 		if s == "" {

@@ -408,7 +408,7 @@ func TestNestedMarkdownDecorations(t *testing.T) {
 	st := &a.page.state
 	var headingLines int
 	for _, l := range st.LineStyles() {
-		if l.Font.Size > 25 {
+		if l.Font.Size == 22 {
 			headingLines++
 		}
 	}
@@ -421,7 +421,7 @@ func TestNestedMarkdownDecorations(t *testing.T) {
 			hidden[st.Buffer.Slice(r.Start, r.End)] = true
 		}
 	}
-	if !hidden["======\n"] || !hidden["> ~~~go\n"] || !hidden["> ~~~\n"] {
+	if !hidden["======\n"] || !hidden["> ~~~go"] || !hidden["> ~~~"] {
 		t.Fatal(hidden)
 	}
 }

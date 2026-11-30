@@ -60,13 +60,57 @@ func TestLibraryPaletteSurfaces(t *testing.T) {
 				}
 				r, _ := tt.Find("A.md")
 				x, y := r.X+8, r.Y+r.H/2
+				edge := func() color.RGBA { return tt.Image().RGBAAt(int(r.X+r.W/2), int(r.Y+1)) }
 				tt.Move(x, y)
-				face("A.md", s.UI.SurfaceHover)
+				hover := edge()
+				face("A.md", s.UI.Surface)
 				tt.Press(x, y)
-				face("A.md", s.UI.SurfacePressed)
+				face("A.md", s.UI.Surface)
+				if edge() == hover {
+					t.Fatalf("%s %s: pressed edge matches hover", palette.Name, view)
+				}
+				if pressed, _ := tt.Find("A.md"); pressed != r {
+					t.Fatal("interaction moved the note")
+				}
 				tt.Move(1, 1)
 				tt.Release(1, 1)
 			}
+		}
+	}
+}
+
+func TestLibraryNoteKeyboardAndTouch(t *testing.T) {
+	for _, view := range []string{"Cards", "List"} {
+		app, tt := writingTest(t, "# A note")
+		app.layout.touch = true
+		tt.SetSize(744, 1133)
+		if err := tt.Click("Back to library"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click(view); err != nil {
+			t.Fatal(err)
+		}
+		for steps := 0; steps < 30 && !tt.Focused("A.md"); steps++ {
+			tt.Key(0, ui.KeyTab)
+		}
+		if !tt.Focused("A.md") {
+			t.Fatalf("%s: Tab did not reach note", view)
+		}
+		tt.Key(0, ui.KeyEnter)
+		if app.home {
+			t.Fatalf("%s: Enter did not open note", view)
+		}
+		if err := tt.Click("Back to library"); err != nil {
+			t.Fatal(err)
+		}
+		r, _ := tt.Find("A.md")
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		tt.TouchDown(1, x, y)
+		tt.Press(x, y)
+		tt.TouchUp(1, x, y)
+		tt.Release(x, y)
+		if app.home {
+			t.Fatalf("%s: tap did not open note", view)
 		}
 	}
 }

@@ -171,7 +171,7 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 		height = 176
 	}
 	if a.list {
-		cols, key, scroll, spacing, height = 1, "rows", &a.rowsScroll, 0, 62
+		cols, key, scroll, spacing, height = 1, "rows", &a.rowsScroll, 4, 62
 	}
 	tile := (width - gap*float32(cols-1)) / float32(cols)
 	notes := a.library
@@ -186,18 +186,6 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 			ui.Text(c, row.heading).Role(ui.RoleHeading).Level(2).FontSize(18).FontWeight(650).Padding(top, 0, 9, 0)
 		}
 		items := ui.Row(c).Padding(0, 0, spacing, 0).Gap(gap)
-		if a.list {
-			var top, bottom, topBorder float32
-			if i == 0 || row.heading != "" {
-				top, topBorder = theme.Radius, 1
-			}
-			if i+1 == len(rows) || rows[i+1].heading != "" {
-				bottom = theme.Radius
-			}
-			t := c.Theme()
-			items.Radius(top, top, bottom, bottom).Clip().Background(t.Surface).
-				BorderWidth(topBorder, 1, 1, 1).BorderColor(t.Border)
-		}
 		items.Children(func() {
 			for index := row.start; index < row.end; index++ {
 				if index == -1 {
@@ -214,23 +202,53 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 	}).Grow(1).MinHeight(0).Label("Notes")
 }
 
+// Keep geometry fixed as the pointer moves between notes.
+func (a *App) libraryButton(c *ui.Context, label string, fill ui.Color) ui.Element {
+	t := c.Theme()
+	radius := float32(theme.Radius)
+	if a.list {
+		radius = 3
+	}
+	b := ui.ButtonBase(c).Label(label).Cursor(ui.CursorPointer).Radius(radius).
+		Background(fill).Border(1, t.Border).FocusRing(true).FocusRingColor(t.Focus).FocusRingOffset(-2)
+	ink := ui.RGB(30, 27, 24).Alpha(0.14)
+	highlight := ui.RGB(255, 255, 255).Alpha(0.45)
+	if a.dark {
+		ink = ui.RGB(0, 0, 0).Alpha(0.36)
+		highlight = ui.RGB(255, 255, 255).Alpha(0.10)
+	}
+	switch {
+	case b.Pressed():
+		b.BorderColor(t.Border.Mix(t.TextMuted, 0.48)).InsetShadow(0, 1, 3, 0, ink)
+	case b.Hovered():
+		b.BorderColor(t.Border.Mix(t.TextMuted, 0.48)).Shadow(0, 2, 4, 0, ink).InsetShadow(0, 1, 0, 0, highlight)
+	default:
+		b.Shadow(0, 1, 2, 0, ink).InsetShadow(0, 1, 0, 0, highlight)
+	}
+	return b
+}
+
 func (a *App) blankNote(c *ui.Context, width, height float32) {
 	t := c.Theme()
-	b := quietButton(c.Key("compose"), "New note").Height(height).Center().Tooltip("New note "+shortcut("N")).
+	fill := ui.Transparent
+	if a.list {
+		fill = t.Surface
+	}
+	b := a.libraryButton(c.Key("compose"), "New note", fill).Height(height).Center().Tooltip("New note "+shortcut("N")).
 		KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
 	size := float32(27)
 	if a.list {
 		size = 22
-		b.FillWidth().Radius(0)
+		b.FillWidth()
 	} else {
-		b.Width(width).Border(1, t.Border).BorderStyle(ui.BorderDashed)
+		b.Width(width).BorderStyle(ui.BorderDashed)
 	}
 	b.Children(func() { icon(c, plusIcon, size, t.TextMuted) })
 }
 
 func (a *App) noteButton(c *ui.Context, e store.Entry) ui.Element {
 	t := c.Theme()
-	b := buttonWithFill(c.Key(e.Path), e.Path, t.Surface).Description(e.Title()).Tooltip(e.Path)
+	b := a.libraryButton(c.Key(e.Path), e.Path, t.Surface).Description(e.Title()).Tooltip(e.Path)
 	b.PopoverMenu(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, ui.PopoverMenuOptions{Panel: menuPanel(t)})
 	return b.OnClick(func() { a.report(a.open(e.Path)) })
 }
@@ -255,7 +273,7 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
 	t := c.Theme()
 	b := a.noteButton(c, e).Column().Width(width).Height(height).AlignItems(ui.Stretch).Justify(ui.Start).
-		Padding(15, 16, 7, 16).Border(1, t.Border).Clip()
+		Padding(15, 16, 7, 16).Clip()
 	b.Children(func() {
 		ui.Text(c, e.Title()).Font(theme.ProseFont).FontSize(17).FontWeight(700).LineHeight(1.3).MaxLines(2).Shrink(0)
 		if e.Excerpt != "" {
@@ -276,7 +294,7 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stam
 
 func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string) {
 	t := c.Theme()
-	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10).Radius(0)
+	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10)
 	b.Children(func() {
 		label := e.Title()
 		if detail := a.titleDetail(e); detail != "" {

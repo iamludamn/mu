@@ -60,6 +60,12 @@ func (a *App) filterCommands() {
 			add(label, "", label, sunIcon, func() { a.setAppearance(p, a.dark) })
 		}
 	}
+	for _, stock := range theme.PaperStocks {
+		if a.palette != theme.Paper || stock != a.paperStock {
+			label := "Use Paper · " + stock.String()
+			add(label, "", label, sunIcon, func() { a.setPaperStock(stock) })
+		}
+	}
 	if !a.home {
 		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
 	}

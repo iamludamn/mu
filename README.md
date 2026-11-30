@@ -21,6 +21,8 @@ The window opens in A4 portrait proportions and can be resized. The command-line
 
 An empty workspace opens with two linked field notes, [Rain on Three Roofs](internal/store/examples/Rain%20on%20Three%20Roofs.md) and [Sound Archive](internal/store/examples/Methods/Sound%20Archive.md). Mu adds them on the first visit. If you delete them, the folder stays empty.
 
+Paper includes three backgrounds. In the library, open **Color palette**, choose **Paper**, then **Plain**, **Sandpaper**, or **Parchment**. In a note, open the command palette and search for the background by name. Each workspace remembers its choice in light and dark mode.
+
 ## Write and browse
 
 - Click the **+** tile or the blank first row to start writing. The first line becomes the display title. On disk, Mu uses `Untitled.md`, `Untitled 2.md`, and so on until you rename the file.

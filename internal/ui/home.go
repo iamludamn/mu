@@ -17,7 +17,7 @@ func (a *App) homepage(c *ui.Context) {
 	}
 	margin := max(pad, (a.layout.width-1080)/2)
 	width := a.layout.width - 2*margin
-	ui.Column(c.Key("home")).Fill().Background(t.Background).Label("Note library").Children(func() {
+	ui.Column(c.Key("home")).Fill().Label("Note library").Children(func() {
 		ui.Row(c).Height(max(28, bar.Height)).Shrink(0).DragWindow()
 		ui.Column(c).Grow(1).MinHeight(0).Padding(0, margin).Children(func() {
 			ui.Row(c).Height(a.layout.target(42)).Gap(10).Children(func() {
@@ -79,6 +79,14 @@ func (a *App) paletteButton(c *ui.Context) {
 		for _, palette := range theme.Palettes {
 			if m.Item(palette.Name).Checked(a.palette == palette).Chosen() {
 				a.setAppearance(palette, a.dark)
+			}
+		}
+		if a.palette == theme.Paper {
+			m.Separator()
+			for _, stock := range theme.PaperStocks {
+				if m.Item(stock.String()).Checked(stock == a.paperStock).Chosen() {
+					a.setPaperStock(stock)
+				}
 			}
 		}
 	}, endMenu(t))

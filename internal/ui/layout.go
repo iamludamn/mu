@@ -35,7 +35,19 @@ func (a *App) View(c *ui.Context) {
 	if !a.dialog.open {
 		a.shortcuts(c)
 	}
-	ui.Column(c).Fill().Background(scheme.UI.Background).Role(ui.RoleMain).Children(func() {
+	root := ui.Column(c).Fill().Background(scheme.UI.Background).Role(ui.RoleMain)
+	if tile := scheme.PaperTile(); tile != nil {
+		root.Draw(func(p *ui.Painter, r ui.Rect) {
+			const size = theme.PaperTileSize
+			for y := float32(0); y < r.H; y += size {
+				for x := float32(0); x < r.W; x += size {
+					part := ui.Rect{W: min(size, r.W-x), H: min(size, r.H-y)}
+					p.ImageRegion(tile, part, ui.Rect{X: r.X + x, Y: r.Y + y, W: part.W, H: part.H}, ui.ImageOptions{})
+				}
+			}
+		})
+	}
+	root.Children(func() {
 		if a.home {
 			a.messages(c, state)
 			a.homepage(c)
@@ -92,6 +104,9 @@ func (a *App) messages(c *ui.Context, state store.SaveState) {
 }
 
 func (a *App) Scheme() theme.Scheme {
+	if a.palette == theme.Paper {
+		return a.paperStock.Scheme(a.dark)
+	}
 	if a.dark {
 		return a.palette.Dark
 	}
@@ -103,6 +118,11 @@ func (a *App) setAppearance(palette *theme.Palette, dark bool) {
 	if a.ThemeChanged != nil {
 		a.ThemeChanged(a.Scheme())
 	}
+}
+
+func (a *App) setPaperStock(stock theme.PaperStock) {
+	a.paperStock = stock
+	a.setAppearance(theme.Paper, a.dark)
 }
 
 func (a *App) toggleTheme() {

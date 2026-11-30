@@ -22,8 +22,9 @@ var HeadingSize = [...]float32{26, 22, 19, 17, 16, 15}
 var HeadingHeight = [...]float32{36, 31, 27, 24, 23, 22}
 
 type Scheme struct {
-	UI     *ui.Theme
-	Editor *editor.Theme
+	UI      *ui.Theme
+	Editor  *editor.Theme
+	texture *paperTexture
 }
 
 type Palette struct {

@@ -2,31 +2,44 @@ package theme
 
 import (
 	"embed"
+	"errors"
+	"log"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
 )
 
-//go:embed fonts/Newsreader16pt-*.ttf fonts/SourceHanSerifCN-*.otf fonts/*-OFL.txt
+//go:embed fonts/SourceHanSerifCN-*.otf fonts/SourceHanSerif-OFL.txt
 var fontFiles embed.FS
 
 var PrepareFonts = sync.OnceValue(func() error {
-	faces := []struct{ family, file string }{
-		{"Newsreader", "Newsreader16pt-Regular.ttf"},
-		{"Newsreader", "Newsreader16pt-Italic.ttf"},
-		{"Newsreader", "Newsreader16pt-Bold.ttf"},
-		{"Newsreader", "Newsreader16pt-BoldItalic.ttf"},
-		{"Source Han Serif CN", "SourceHanSerifCN-Regular.otf"},
-		{"Source Han Serif CN", "SourceHanSerifCN-Bold.otf"},
-	}
-	for _, face := range faces {
-		data, err := fontFiles.ReadFile("fonts/" + face.file)
+	for _, file := range []string{"SourceHanSerifCN-Regular.otf", "SourceHanSerifCN-Bold.otf"} {
+		data, err := fontFiles.ReadFile("fonts/" + file)
 		if err != nil {
 			return err
 		}
-		if err := ui.RegisterFont(data, face.family); err != nil {
+		if err := ui.RegisterFont(data, "Source Han Serif CN"); err != nil {
 			return err
 		}
 	}
 	return nil
 })
+
+// LoadSatoshi registers a user's original Fontshare files for this process.
+func LoadSatoshi(configDir string) {
+	for _, style := range []string{"Regular", "Italic", "Bold", "BoldItalic"} {
+		name := "Satoshi-" + style + ".otf"
+		data, err := os.ReadFile(filepath.Join(configDir, "fonts", name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			err = ui.RegisterFont(data, "Satoshi")
+		}
+		if err != nil {
+			log.Printf("Could not load %s: %v", name, err)
+		}
+	}
+}

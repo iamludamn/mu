@@ -27,9 +27,11 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 - The library groups notes by their last edit, starting with today and yesterday. Switch between cards and a compact list, search filenames and text, filter by folder, or sort by filename.
 - The note title in the top-right corner opens recent notes. The pencil starts a new note in the same folder, and the home button returns to the library.
 - Headings, emphasis, quotes, links, tables, and line-numbered code blocks take shape on the page as you type. Type `[]` and a space to start a task, then click the checkbox to mark it complete. Enter continues a list or quote. Press Enter on an empty item to start a paragraph. Click a table cell to edit its row.
-- The writing surface is at most 700 px wide, with 16 px type on a 28 px line. Newsreader and Source Han Serif are bundled for offline Latin and Chinese typesetting. Code uses a monospace face. Choose light or dark mode from the library. [Newsreader font license](internal/theme/fonts/Newsreader-OFL.txt) · [Source Han Serif font license](internal/theme/fonts/SourceHanSerif-OFL.txt)
+- The writing surface is at most 700 px wide, with 16 px type on a 28 px line. Text uses Satoshi where available and PingFang SC for Chinese on Apple devices. Other systems use their installed sans-serif faces, with Source Han Serif as a bundled fallback for Chinese. Code uses a monospace face. Choose light or dark mode from the library. [Source Han Serif font license](internal/theme/fonts/SourceHanSerif-OFL.txt)
 - Link to another note by relative path or to a heading by its anchor. Images can reference a workspace file or an HTTP(S) URL.
 - Create folders from the folder filter. Right-click a note or open its **…** menu to rename, move, or delete it. Moving a note accepts a workspace-relative path. Deleting a folder that also contains attachments or hidden files asks you to move those items first.
+
+For app-only Satoshi on macOS, download [Satoshi from Fontshare](https://www.fontshare.com/fonts/satoshi) and place the original Regular, Italic, Bold, and BoldItalic OTF files in `~/Library/Application Support/Mu/fonts`. Restart Mu after adding the files. An existing system installation of Satoshi also works.
 
 Mu saves 500 ms after the last edit, and immediately when you switch notes, leave the editor, or close the window. If another program changes the file, you can save a separate copy, retry, or discard your draft and reload. Each workspace remembers the last note, library layout, sort order, theme, and zoom.
 

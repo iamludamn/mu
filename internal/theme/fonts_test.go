@@ -8,41 +8,25 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestProseUsesSerifGlyphs(t *testing.T) {
+func TestProseRendersWithSystemAndBundledFallbacks(t *testing.T) {
 	if err := PrepareFonts(); err != nil {
 		t.Fatal(err)
 	}
-	registered := make(map[string]bool)
-	for _, f := range ui.FontFamilies() {
-		registered[f.Name] = f.Registered
-	}
 	for _, sample := range []struct{ text, family string }{
-		{"Ag", "Newsreader"},
+		{"Ag", ProseFont},
+		{"水位", ProseFont},
 		{"\u6c38\u95e8\u9aa8\u76f4", "Source Han Serif CN"},
 	} {
-		family := sample.family
-		if !registered[family] {
-			t.Fatalf("%s was not registered", family)
+		regular := glyphMask(sample.text, sample.family, 400, false)
+		bold := glyphMask(sample.text, sample.family, 700, false)
+		if len(regular) == 0 || len(bold) == 0 || bytes.Equal(regular, bold) {
+			t.Fatalf("%q lacks distinct regular and bold glyphs in %s", sample.text, sample.family)
 		}
-		var regular []byte
-		for _, weight := range []int{400, 700} {
-			got := glyphMask(sample.text, ProseFont, weight, false)
-			if len(got) == 0 || !bytes.Equal(got, glyphMask(sample.text, family, weight, false)) || bytes.Equal(got, glyphMask(sample.text, UIFont, weight, false)) {
-				t.Fatalf("%q at %d does not use %s", sample.text, weight, family)
-			}
-			if weight == 400 {
-				regular = got
-			} else if bytes.Equal(got, regular) {
-				t.Fatalf("%s has no distinct bold face", family)
-			}
-			if family == "Newsreader" {
-				italic := glyphMask(sample.text, ProseFont, weight, true)
-				if bytes.Equal(italic, got) || !bytes.Equal(italic, glyphMask(sample.text, family, weight, true)) {
-					t.Fatalf("missing Newsreader italic at weight %d", weight)
-				}
-			}
-		}
-		t.Logf("%s uses %s", sample.text, family)
+	}
+	regular := glyphMask("Ag", ProseFont, 400, false)
+	italic := glyphMask("Ag", ProseFont, 400, true)
+	if len(italic) == 0 || bytes.Equal(italic, regular) {
+		t.Fatal("Latin prose lacks distinct italic glyphs")
 	}
 }
 

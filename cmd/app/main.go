@@ -25,7 +25,8 @@ func run(dir string) error {
 	if err != nil {
 		return err
 	}
-	settings, err := files.Prepare(filepath.Join(config, "Mu"))
+	configDir := filepath.Join(config, "Mu")
+	settings, err := files.Prepare(configDir)
 	if err != nil {
 		return err
 	}
@@ -33,6 +34,7 @@ func run(dir string) error {
 	if err != nil {
 		log.Printf("Could not read workspace settings: %v", err)
 	}
+	theme.LoadSatoshi(configDir)
 	var window *mygo.Window
 	app, err := mu.New(files, func() { window.Invalidate() }, lastSaved)
 	if err != nil {

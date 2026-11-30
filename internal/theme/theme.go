@@ -15,7 +15,7 @@ const (
 	CodeLeading     = 21.0 / CodeSize
 	Radius          = 6
 	UIFont          = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-	ProseFont       = "Newsreader, Source Han Serif CN, serif"
+	ProseFont       = "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
 	Mono            = "monospace, Noto Sans Mono CJK SC, PingFang SC"
 )
 

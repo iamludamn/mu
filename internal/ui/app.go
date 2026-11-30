@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -21,6 +22,7 @@ const (
 )
 
 var modes = [...]string{"编辑", "分屏", "预览"}
+var modeKeys = [...]string{"edit", "split", "preview"}
 
 type App struct {
 	ThemeChanged func(dark bool)
@@ -52,18 +54,30 @@ type App struct {
 	notice            string
 }
 
-func New(files *store.Store, wake func()) (*App, error) {
+func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	a := &App{
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
 		expanded: make(map[string]*bool), filtered: make(map[string]*bool),
-		sidebar: true, mode: preview, layout: viewport{touch: runtime.GOOS == "ios"},
+		sidebar: true, mode: preview, dark: saved.Dark, layout: viewport{touch: runtime.GOOS == "ios"},
+	}
+	if mode := slices.Index(modeKeys[:], saved.Mode); mode >= 0 {
+		a.mode = mode
+	}
+	if saved.Order == store.ByModified {
+		a.order = saved.Order
 	}
 	a.md.OnTask = a.checkTask
 	if err := a.scan(); err != nil {
 		return nil, err
 	}
-	a.chooseFirst()
+	if e, ok := a.catalog[saved.Current]; !ok || e.Dir || a.open(saved.Current) != nil {
+		a.chooseFirst()
+	}
 	return a, nil
+}
+
+func (a *App) Session() store.Session {
+	return store.Session{Current: a.current, Mode: modeKeys[a.mode], Order: a.order, Dark: a.dark}
 }
 
 func (a *App) scan() error {
@@ -112,7 +126,10 @@ func (a *App) open(name string) error {
 	}
 	a.selected = name
 	for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
-		*a.branch(parent) = true
+		a.expanded[parent] = new(true)
+		if a.query != "" {
+			a.filtered[parent] = new(true)
+		}
 	}
 	a.drawer = false
 	return nil

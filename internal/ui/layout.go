@@ -40,7 +40,6 @@ func (a *App) View(c *ui.Context) {
 		scheme = theme.Dark
 	}
 	c.SetTheme(scheme.UI)
-	a.md.Theme = scheme.Markdown
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()
 	a.layout.width, a.layout.height = w-left-right, h-top-bottom
@@ -59,15 +58,15 @@ func (a *App) View(c *ui.Context) {
 			}
 			ui.Column(c.Key("workspace")).Grow(1).MinWidth(0).Role(ui.RoleMain).Children(func() {
 				a.messages(c, state)
-				a.workspace(c)
+				a.workspace(c, scheme)
 			})
 		})
 	})
 	if a.drawer && !a.dialog.open {
 		ui.DialogBase(c.Key("files-drawer"), &a.drawer, func(back, panel ui.Element) {
 			t := c.Theme()
-			back.Justify(ui.Start).AlignItems(ui.Start).Padding(top, right, bottom, left).Background(ui.RGBA(9, 9, 11, 0.22))
-			panel.Width(theme.SidebarWidth).FillHeight().Background(t.Surface).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Label("浏览笔记")
+			back.Justify(ui.Start).AlignItems(ui.Start).Background(ui.RGBA(9, 9, 11, 0.22))
+			panel.Width(theme.SidebarWidth+left).FillHeight().Padding(top, 0, bottom, left).Background(t.Surface).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Label("浏览笔记")
 			ui.Row(c).Height(a.barHeight()).Padding(0, 6, 0, 16).Gap(9).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 				brand(c)
 				ui.Spacer(c)
@@ -96,7 +95,7 @@ func (a *App) shortcuts(c *ui.Context) {
 
 func (a *App) barHeight() float32 {
 	if a.layout.touch {
-		return 52
+		return 56
 	}
 	return theme.BarHeight
 }
@@ -167,7 +166,11 @@ func (a *App) wordCount(c *ui.Context) {
 func (a *App) modeSwitch(c *ui.Context) {
 	t := c.Theme()
 	parts := ui.SegmentedBase(c, &a.mode, len(modes))
-	parts.Track.Label("显示模式").Height(a.layout.target(21)+6).Padding(2).Radius(theme.Radius).
+	height, pad := float32(27), float32(2)
+	if a.layout.touch {
+		height, pad = 46, 0
+	}
+	parts.Track.Label("显示模式").Height(height).Padding(pad).Radius(theme.Radius).
 		Background(t.Surface).Border(1, t.Border).AlignItems(ui.Stretch).Children(func() {
 		for i, title := range modes {
 			b := parts.Segment(i).Padding(0, 9).Radius(theme.Radius).Label(title)

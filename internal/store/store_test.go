@@ -140,8 +140,13 @@ func TestRejectUnsafePaths(t *testing.T) {
 
 func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
 	state := t.TempDir()
+	prepare := func(s *Store) {
+		t.Helper()
+		_, err := s.Prepare(state)
+		must(t, err)
+	}
 	s := workspace(t)
-	must(t, s.SeedOnce(state))
+	prepare(s)
 	first, err := s.Scan(nil)
 	must(t, err)
 	count := 0
@@ -153,7 +158,7 @@ func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
 	if count != 2 {
 		t.Fatal(first)
 	}
-	must(t, s.SeedOnce(state))
+	prepare(s)
 	next, err := s.Scan(nil)
 	must(t, err)
 	if !reflect.DeepEqual(first, next) {
@@ -164,7 +169,7 @@ func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
 			must(t, s.Delete(e.Path))
 		}
 	}
-	must(t, s.SeedOnce(state))
+	prepare(s)
 	empty, err := os.ReadDir(s.Dir())
 	must(t, err)
 	if len(empty) != 0 {
@@ -172,7 +177,7 @@ func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
 	}
 	used := workspace(t)
 	must(t, os.WriteFile(filepath.Join(used.Dir(), "unrelated.txt"), nil, 0o644))
-	must(t, used.SeedOnce(state))
+	prepare(used)
 	entries, err := os.ReadDir(used.Dir())
 	must(t, err)
 	if len(entries) != 1 {
@@ -254,6 +259,66 @@ func TestWorkspaceMetadataStaysOutsideTheTree(t *testing.T) {
 	}
 	if s.Delete("journal") == nil || read(t, s, "journal/keep.md") != "visible" {
 		t.Fatal("a protected folder was partially removed")
+	}
+}
+
+func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
+	config := t.TempDir()
+	a, err := workspace(t).Prepare(config)
+	must(t, err)
+	b, err := workspace(t).Prepare(config)
+	must(t, err)
+	settings := Session{Current: "日记.md", Dark: true, Mode: "split", Order: ByModified}
+	must(t, a.Save(settings))
+	got, err := a.Load()
+	must(t, err)
+	if got != settings {
+		t.Fatal(got)
+	}
+	got, err = b.Load()
+	must(t, err)
+	if got != (Session{}) {
+		t.Fatal("preferences leaked to another workspace", got)
+	}
+	must(t, os.WriteFile(a.path, []byte("{broken"), 0o600))
+	if got, err := a.Load(); err == nil || got != (Session{}) {
+		t.Fatal(got, err)
+	}
+	must(t, a.Save(settings))
+	got, err = a.Load()
+	must(t, err)
+	if got != settings {
+		t.Fatal(got)
+	}
+}
+
+func TestPortableSessionSurvivesContainerRelocation(t *testing.T) {
+	root := t.TempDir()
+	original, moved := filepath.Join(root, "container-A"), filepath.Join(root, "container-B")
+	s, err := Open(filepath.Join(original, "Documents", "notes"))
+	must(t, err)
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(original, alias); err != nil {
+		t.Skip(err)
+	}
+	state, err := s.prepare(filepath.Join(alias, "Library", "Mu"), true)
+	must(t, err)
+	must(t, state.Save(Session{Dark: true}))
+	must(t, s.Delete("方法"))
+	must(t, s.Delete("雨落在三种屋面.md"))
+	must(t, s.Close())
+	must(t, os.Rename(original, moved))
+	s, err = Open(filepath.Join(moved, "Documents", "notes"))
+	must(t, err)
+	defer s.Close()
+	state, err = s.prepare(filepath.Join(moved, "Library", "Mu"), true)
+	must(t, err)
+	got, err := state.Load()
+	must(t, err)
+	c, err := s.Scan(nil)
+	must(t, err)
+	if !got.Dark || len(c) != 0 {
+		t.Fatal(got, c)
 	}
 }
 

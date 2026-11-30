@@ -12,7 +12,7 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
-func (a *App) workspace(c *ui.Context) {
+func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	if a.current == "" {
 		ui.Column(c).Fill().Center().Gap(14).Children(func() {
 			ui.Text(c, "没有打开的笔记").TextColor(c.Theme().TextMuted)
@@ -30,6 +30,18 @@ func (a *App) workspace(c *ui.Context) {
 		gutter = 22
 		top = 22
 	}
+	editorBottom, previewBottom := float32(32), float32(58)
+	if stacked && a.layout.height < 540 {
+		top, editorBottom, previewBottom = 10, 12, 16
+	}
+	paneWidth := width
+	if a.mode == split && !stacked {
+		paneWidth = (width - 1) / 2
+	}
+	a.md.Theme = scheme.Markdown
+	if paneWidth-2*gutter < 480 {
+		a.md.Theme = scheme.NarrowMarkdown
+	}
 	panes := ui.Row(c.Key(a.current)).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
 	if stacked {
 		panes.Column()
@@ -39,7 +51,7 @@ func (a *App) workspace(c *ui.Context) {
 		ui.Column(c.Key("source")).Hidden(a.mode == preview).Grow(1).Basis(0).MinWidth(0).MinHeight(0).
 			AlignItems(ui.Center).Padding(0, gutter).Children(func() {
 			in := ui.TextAreaBufferBase(c, a.buffer).FillWidth().MaxWidth(theme.Measure).Grow(1).MinHeight(0).
-				Padding(top, 0, 32, 0).FontSize(theme.BodySize).LineHeight(theme.Leading).CaretColor(theme.Blue).
+				Padding(top, 0, editorBottom, 0).FontSize(theme.BodySize).LineHeight(theme.Leading).CaretColor(theme.Blue).
 				FocusRing(false).Label("Markdown 原文").Placeholder("写下第一行…").OnChange(a.edited)
 			if a.startEditor {
 				in.SetTextSelection(0, 0)
@@ -57,7 +69,7 @@ func (a *App) workspace(c *ui.Context) {
 		}
 		if a.mode != edit {
 			ui.Scroll(c.Key("preview")).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Label("Markdown 预览").
-				Padding(top, gutter, 58, gutter).AlignItems(ui.Center).Children(func() {
+				Padding(top, gutter, previewBottom, gutter).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).FillWidth().MaxWidth(theme.Measure).Shrink(0).Children(func() {
 					if stamp := a.catalog[a.current].Modified; !stamp.IsZero() {
 						ui.Row(c).Gap(6).Margin(0, 0, 12, 0).Children(func() {

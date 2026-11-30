@@ -23,7 +23,7 @@ func TestConflictRecovery(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			app, err := New(files, nil)
+			app, err := New(files, nil, store.Session{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,6 +71,44 @@ func TestConflictRecovery(t *testing.T) {
 	}
 }
 
+func TestRestoreSessionAndRevealFilteredNote(t *testing.T) {
+	files, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	for _, dir := range []string{"field", "field/rain"} {
+		if err := files.Mkdir(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const nested = "field/rain/audio.md"
+	for _, p := range []string{nested, "A.md"} {
+		if err := files.Create(p, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := store.Session{Current: nested, Mode: "split", Dark: true, Order: store.ByModified}
+	app, err := New(files, nil, s)
+	if err != nil || app.Session() != s {
+		t.Fatal(app, err)
+	}
+	*app.branch("field/rain") = false
+	app.query = "audio"
+	if err := app.open(nested); err != nil {
+		t.Fatal(err)
+	}
+	app.query = ""
+	if !*app.branch("field/rain") {
+		t.Fatal("selected note hidden after clearing search")
+	}
+	s.Current, s.Mode, s.Order = "../bad.md", "unknown", 42
+	app, err = New(files, nil, s)
+	if err != nil || app.current != "A.md" || app.mode != preview || app.order != store.ByName || !app.dark {
+		t.Fatal(app, err)
+	}
+}
+
 // Exercise the editor, command overlay and file handoff through real MyGo input.
 func TestCompositionAndNoteSwitch(t *testing.T) {
 	files, err := store.Open(t.TempDir())
@@ -83,7 +121,7 @@ func TestCompositionAndNoteSwitch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app, err := New(files, nil)
+	app, err := New(files, nil, store.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +172,7 @@ func TestFlushIncludesNativeCommitBeforeNextFrame(t *testing.T) {
 	if err := files.Create("temp.md", ""); err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(files, nil)
+	app, err := New(files, nil, store.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}

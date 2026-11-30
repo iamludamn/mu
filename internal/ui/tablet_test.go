@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func TestTabletRotationAndTouchNavigation(t *testing.T) {
@@ -18,7 +19,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	app, err := New(files, nil)
+	app, err := New(files, nil, store.Session{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,15 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 			t.Fatalf("touch target %q: %+v", target, r)
 		}
 	}
+	track := bounds("显示模式")
+	if track.Y-24 < 4 || 24+app.barHeight()-(track.Y+track.H) < 4 {
+		t.Fatalf("mode control touches header edge: %+v", track)
+	}
 	tap("折叠或展开侧栏")
+	drawer := bounds("浏览笔记")
+	if drawer.Y != 0 || drawer.H != 1133 {
+		t.Fatalf("drawer did not cover safe-area edges: %+v", drawer)
+	}
 	tap("B.md")
 	if app.current != "B.md" || app.drawer {
 		t.Fatal("selecting a note did not dismiss the drawer")
@@ -104,5 +113,34 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tt.FingerUp(x, y)
 	if app.current != "C.md" || app.dialog.open || app.drawer {
 		t.Fatal("one tap with the keyboard up did not create and open the note")
+	}
+}
+
+func TestCompactPreviewTableAndDarkTasks(t *testing.T) {
+	files, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	if _, err := files.Prepare(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(files, nil, store.Session{Mode: "split", Dark: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.layout.touch = true
+	tt := ui.NewTester(app.View, 1133, 744)
+	right, ok := tt.Find("Markdown 预览")
+	cell, found := tt.Find("回听记录")
+	if !ok || !found || cell.X+cell.W > right.X+right.W-22 {
+		t.Fatalf("table outside the preview: last header %+v, pane %+v", cell, right)
+	}
+	if app.md.Theme != theme.Dark.NarrowMarkdown || app.md.Theme.Checkbox != theme.Blue {
+		t.Fatal("narrow preview or dark checkbox style lost")
+	}
+	tt.SetSize(1500, 900)
+	if app.md.Theme != theme.Dark.Markdown {
+		t.Fatal("wide pane did not recover full table spacing")
 	}
 }

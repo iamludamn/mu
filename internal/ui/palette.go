@@ -42,9 +42,12 @@ func (a *App) filterCommands() {
 			dir = ""
 		}
 		add(path.Base(e.Path), dir, e.Path, fileIcon, func() {
+			if err := a.open(e.Path); err != nil {
+				a.report(err)
+				return
+			}
 			a.query = ""
 			a.buildTree()
-			a.report(a.open(e.Path))
 		})
 	}
 	add("新建笔记", shortcut("N"), "新建笔记", addIcon, func() { a.form(newNote, a.parentDir()) })
@@ -137,11 +140,13 @@ func (a *App) paletteView(c *ui.Context) {
 		ui.List(c, &d.list, len(d.results), func(i int) {
 			item := d.results[i]
 			b := quietButton(c, item.title).KeepFocus().Height(rowHeight).Justify(ui.Start).Gap(9).Padding(0, 10)
+			color := t.TextMuted
 			if i == d.selection {
-				b.Background(t.SurfaceHover)
+				b.Background(t.SurfaceHover).AccessSelected(true)
+				color = theme.Blue
 			}
 			b.Children(func() {
-				icon(c, item.image, 15, t.TextMuted)
+				icon(c, item.image, 15, color)
 				ui.Text(c, item.title).Grow(1).MinWidth(0).SingleLine()
 				if item.hint != "" {
 					mono(c, item.hint).MaxWidth(140)

@@ -12,6 +12,7 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 	mu "github.com/iamludamn/mu/internal/ui"
 )
 
@@ -25,35 +26,66 @@ func run(dir string) error {
 	if err != nil {
 		return err
 	}
-	if err := files.SeedOnce(filepath.Join(config, "Mu")); err != nil {
+	settings, err := files.Prepare(filepath.Join(config, "Mu"))
+	if err != nil {
 		return err
 	}
+	lastSaved, err := settings.Load()
+	if err != nil {
+		log.Printf("读取工作区设置：%v", err)
+	}
 	var window *mygo.Window
-	app, err := mu.New(files, func() { window.Invalidate() })
+	app, err := mu.New(files, func() { window.Invalidate() }, lastSaved)
 	if err != nil {
 		return err
 	}
 	mygo.App.SetName("Mu")
 	mygo.App.SetLanguages("zh-Hans")
-	mygo.Theme.SetSource(mygo.ThemeLight)
+	background := theme.LightBackground
 	app.ThemeChanged = func(dark bool) {
 		source := mygo.ThemeLight
+		background = theme.LightBackground
 		if dark {
 			source = mygo.ThemeDark
+			background = theme.DarkBackground
 		}
 		mygo.Theme.SetSource(source)
+		if window != nil {
+			if err := window.SetBackgroundColor(background); err != nil {
+				log.Print(err)
+			}
+		}
+	}
+	app.ThemeChanged(app.Session().Dark)
+	persist := func() {
+		session := app.Session()
+		if session != lastSaved {
+			if err := settings.Save(session); err != nil {
+				log.Printf("保存工作区设置：%v", err)
+				return
+			}
+			lastSaved = session
+		}
 	}
 	mygo.App.WhenReady(func() {
+		lastView := lastSaved
 		window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Mu", Width: 1200, Height: 800, MinWidth: 440, MinHeight: 360,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 40, AutoHideMenuBar: true,
-			BackgroundColor: "#FFFFFF", Content: ui.View(app.View),
+			BackgroundColor: background, Content: ui.View(func(c *ui.Context) {
+				app.View(c)
+				if session := app.Session(); session != lastView {
+					lastView = session
+					persist()
+				}
+			}),
 		})
 		window.OnFocus(func() {
 			app.Refresh()
 			window.Invalidate()
 		})
 		flush := func() {
+			persist()
 			if err := app.Flush(); err != nil {
 				log.Print(err)
 				window.Invalidate()
@@ -69,6 +101,7 @@ func run(dir string) error {
 			})
 		}
 		window.OnClose(func(e *mygo.CloseEvent) {
+			persist()
 			if err := app.Flush(); err != nil {
 				e.PreventDefault()
 				window.Invalidate()
@@ -78,6 +111,7 @@ func run(dir string) error {
 	if err := mygo.App.Run(); err != nil {
 		return err
 	}
+	persist()
 	return app.Flush()
 }
 

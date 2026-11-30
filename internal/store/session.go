@@ -1,0 +1,90 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+type Session struct {
+	Current string `json:"current"`
+	Mode    string `json:"mode"`
+	Order   Order  `json:"order"`
+	Dark    bool   `json:"dark"`
+}
+
+type SessionFile struct{ path string }
+
+// Prepare seeds a new workspace once and locates its private settings.
+func (s *Store) Prepare(stateDir string) (SessionFile, error) {
+	return s.prepare(stateDir, runtime.GOOS == "ios")
+}
+
+func (s *Store) prepare(stateDir string, portable bool) (SessionFile, error) {
+	markers := filepath.Join(stateDir, "workspaces")
+	if err := os.MkdirAll(markers, 0o700); err != nil {
+		return SessionFile{}, err
+	}
+	key := s.Dir()
+	markerFor := func(key string) string {
+		return filepath.Join(markers, fmt.Sprintf("%x", sha256.Sum256([]byte(key))))
+	}
+	if portable {
+		// iPadOS relocates the data container and can alias /private/var as /var.
+		canonical, err := filepath.EvalSymlinks(stateDir)
+		if err != nil {
+			return SessionFile{}, err
+		}
+		key, err = filepath.Rel(canonical, s.Dir())
+		if err != nil {
+			return SessionFile{}, err
+		}
+		legacy, err := filepath.Rel(stateDir, s.Dir())
+		if err == nil && key != legacy {
+			if err := os.Rename(markerFor(legacy), markerFor(key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return SessionFile{}, err
+			}
+		}
+	}
+	marker := markerFor(key)
+	if err := s.seedOnce(marker); err != nil {
+		return SessionFile{}, err
+	}
+	return SessionFile{path: marker + ".json"}, nil
+}
+
+func (f SessionFile) Load() (Session, error) {
+	data, err := os.ReadFile(f.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Session{}, nil
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	var session Session
+	if err := json.Unmarshal(data, &session); err != nil {
+		return Session{}, err
+	}
+	return session, nil
+}
+
+func (f SessionFile) Save(session Session) error {
+	data, err := json.Marshal(session)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(f.path), ".session-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := writeAndClose(tmp, string(data)+"\n"); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), f.path)
+}

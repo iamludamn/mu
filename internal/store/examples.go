@@ -1,37 +1,17 @@
 package store
 
 import (
-	"crypto/sha256"
 	"embed"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 )
 
 //go:embed examples
 var examples embed.FS
 
-// SeedOnce keeps its first-use marker outside the workspace. An intentionally
-// emptied notebook stays empty the next time it opens.
-func (s *Store) SeedOnce(stateDir string) error {
-	markers := filepath.Join(stateDir, "workspaces")
-	if err := os.MkdirAll(markers, 0o700); err != nil {
-		return err
-	}
-	key := s.Dir()
-	if runtime.GOOS == "ios" {
-		// iPadOS can relocate the data container when updating the app.
-		var err error
-		key, err = filepath.Rel(stateDir, key)
-		if err != nil {
-			return err
-		}
-	}
-	marker := filepath.Join(markers, fmt.Sprintf("%x", sha256.Sum256([]byte(key))))
+func (s *Store) seedOnce(marker string) error {
 	first, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return nil

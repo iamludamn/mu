@@ -7,13 +7,15 @@ import (
 )
 
 const (
-	SidebarWidth = 240
-	BarHeight    = 40
-	Measure      = 700
-	BodySize     = 15
-	Leading      = 1.7
-	Radius       = 6
-	Mono         = "monospace"
+	LightBackground = "#FFFFFF"
+	DarkBackground  = "#111113"
+	SidebarWidth    = 240
+	BarHeight       = 40
+	Measure         = 700
+	BodySize        = 15
+	Leading         = 1.7
+	Radius          = 6
+	Mono            = "monospace"
 )
 
 var (
@@ -23,18 +25,18 @@ var (
 )
 
 type Scheme struct {
-	UI       *ui.Theme
-	Markdown *markdown.Theme
+	UI                       *ui.Theme
+	Markdown, NarrowMarkdown *markdown.Theme
 }
 
 func appearance(dark bool) Scheme {
 	t := ui.LightTheme()
-	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#FFFFFF"), ui.Hex("#FAFAFA"), ui.Hex("#F4F4F5")
+	t.Background, t.Surface, t.SurfaceHover = ui.Hex(LightBackground), ui.Hex("#FAFAFA"), ui.Hex("#F4F4F5")
 	t.Text, t.TextMuted, t.Border = ui.Hex("#09090B"), ui.Hex("#71717A"), ui.Hex("#E4E4E7")
 	t.Accent, t.AccentText = ui.Hex("#18181B"), ui.Hex("#FFFFFF")
 	if dark {
 		t = ui.DarkTheme()
-		t.Background, t.Surface, t.SurfaceHover = ui.Hex("#111113"), ui.Hex("#18181B"), ui.Hex("#27272A")
+		t.Background, t.Surface, t.SurfaceHover = ui.Hex(DarkBackground), ui.Hex("#18181B"), ui.Hex("#27272A")
 		t.Text, t.TextMuted, t.Border = ui.Hex("#E4E4E7"), ui.Hex("#A1A1AA"), ui.Hex("#27272A")
 		t.Accent, t.AccentText = ui.Hex("#FAFAFA"), ui.Hex("#09090B")
 	}
@@ -48,6 +50,9 @@ func appearance(dark bool) Scheme {
 	m.FontSize, m.LineHeight = BodySize, Leading
 	m.CodeFont, m.CodeSize, m.CodeLineHeight = Mono, 13.5/BodySize, 1.5
 	m.Link, m.Checkbox, m.QuoteBarWidth = Blue, t.Accent, 1
+	if dark {
+		m.Checkbox = Blue // MyGo draws a white tick over this fill.
+	}
 	m.CodeBackground, m.CodeBlockBackground, m.CodeBlockRadius = t.SurfaceHover, t.Surface, Radius
 	m.CodeBlockPadding, m.BlockSpacing, m.ItemSpacing = 1, 0.85, 0.3
 	m.TableHeader = t.Surface
@@ -57,5 +62,7 @@ func appearance(dark bool) Scheme {
 	m.CodeColors = &editor.Theme{Text: t.Text}
 	m.CodeColors.Tokens[editor.TokenComment] = editor.TokenStyle{Color: t.TextMuted, Italic: true}
 	m.CodeColors.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: t.Text, Bold: true}
-	return Scheme{UI: t, Markdown: m}
+	narrow := *m
+	narrow.TableCellPadding[0], narrow.TableMaxColumn = 0.55, 13
+	return Scheme{UI: t, Markdown: m, NarrowMarkdown: &narrow}
 }

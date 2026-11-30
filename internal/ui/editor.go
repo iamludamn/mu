@@ -6,17 +6,56 @@ import (
 	"io/fs"
 	"net/url"
 	"path"
-	"strings"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
 )
 
+type page struct {
+	state       editor.State
+	input       ui.Handle
+	markdown    *parser.Document
+	touch       bool
+	inputMethod *textInput
+	ready       bool
+	last        pageLayout
+}
+
+type pageLayout struct {
+	version uint64
+	buffer  *editor.Buffer
+	caret   editor.Selection
+	width   float32
+	focused bool
+	theme   *editor.Theme
+}
+
+func newPage(body string) *page {
+	buffer := editor.NewBuffer(body)
+	buffer.SetLanguage(editor.LanguageNamed("Markdown"))
+	p := &page{markdown: parser.New(parser.GFM | parser.ExtFootnotes), state: editor.State{
+		Buffer: buffer, Label: "笔记正文", Placeholder: "写下第一行…", SoftWrap: true,
+		LineNumbers: editor.LineNumbersOff, Whitespace: editor.WhitespaceNone, LineHeight: theme.Leading,
+		NoActiveLine: true, NoAutoClose: true, NoFolding: true, NoIndentGuides: true,
+		NoScrollPastEnd: true, NoDefinitionClick: true, NoPointerHover: true,
+	}}
+	p.inputMethod = &textInput{state: &p.state, stored: buffer}
+	p.markdown.Set(buffer.String())
+	if p.markdown.Len() > 1 {
+		if b := p.markdown.Block(1); b.Kind == parser.Heading && p.markdown.LineCount(1) > 0 {
+			_, start := p.markdown.Line(1, 0)
+			p.state.Select(start, start)
+		}
+	}
+	return p
+}
+
 func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
-	if a.current == "" {
+	if a.page == nil {
 		ui.Column(c).Fill().Center().Gap(14).Children(func() {
 			ui.Text(c, "没有打开的笔记").TextColor(c.Theme().TextMuted)
 			ui.PrimaryButton(c, "新建笔记").OnClick(func() { a.form(newNote, a.parentDir()) })
@@ -27,66 +66,58 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	if a.pinnedSidebar() {
 		width -= theme.SidebarWidth
 	}
-	stacked := a.mode == split && width < 780
-	gutter, top := float32(36), float32(38)
-	if width < 550 || a.mode == split {
-		gutter = 22
-		top = 22
+	gutter, top := float32(30), float32(34)
+	if width < 600 {
+		gutter, top = 12, 16
 	}
-	editorBottom, previewBottom := float32(32), float32(58)
-	if stacked && a.layout.height < 540 {
-		top, editorBottom, previewBottom = 10, 12, 16
-	}
-	paneWidth := width
-	if a.mode == split && !stacked {
-		paneWidth = (width - 1) / 2
-	}
-	a.md.Theme = scheme.Markdown
-	if paneWidth-2*gutter < 480 {
-		a.md.Theme = scheme.NarrowMarkdown
-	}
-	panes := ui.Row(c.Key(a.current)).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
-	if stacked {
-		panes.Column()
-	}
-	panes.Children(func() {
-		// Keep the native editor mounted so mode changes preserve its undo history.
-		ui.Column(c.Key("source")).Hidden(a.mode == preview).Grow(1).Basis(0).MinWidth(0).MinHeight(0).
-			AlignItems(ui.Center).Padding(0, gutter).Children(func() {
-			in := ui.TextAreaBufferBase(c, a.buffer).FillWidth().MaxWidth(theme.Measure).Grow(1).MinHeight(0).
-				Padding(top, 0, editorBottom, 0).FontSize(theme.BodySize).LineHeight(theme.Leading).CaretColor(theme.Blue).
-				FocusRing(false).Label("Markdown 原文").Placeholder("写下第一行…").OnChange(a.edited)
-			if a.startEditor {
-				in.SetTextSelection(0, 0)
-				a.startEditor = false
+	p := a.page
+	st := &p.state
+	p.touch = a.layout.touch
+	st.Font = ui.Font{Family: scheme.UI.Font, Size: theme.BodySize}
+	st.Theme = scheme.Editor
+	st.OnInput = func(ev ui.InputEvent) bool {
+		if p.inputMethod.marked != nil {
+			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
+				p.inputMethod.cancel()
+				return true
 			}
-			if a.focusEditor && a.mode != preview && !a.dialog.open {
-				in.Focus()
-				a.focusEditor = false
+			if ev.Kind == ui.InputCommand {
+				p.inputMethod.UnmarkText()
 			}
-		})
-		if stacked {
-			ui.Box(c).Height(1).Shrink(0).Background(c.Theme().Border)
-		} else if a.mode == split {
-			ui.Box(c).Width(1).Shrink(0).Background(c.Theme().Border)
 		}
-		if a.mode != edit {
-			ui.Scroll(c.Key("preview")).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Label("Markdown 预览").
-				Padding(top, gutter, previewBottom, gutter).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(theme.Measure).Shrink(0).Children(func() {
-					if stamp := a.catalog[a.current].Modified; !stamp.IsZero() {
-						ui.Row(c).Gap(6).Margin(0, 0, 12, 0).Children(func() {
-							icon(c, timeIcon, 12, c.Theme().TextMuted)
-							mono(c, "修改于 "+stamp.Local().Format("2006-01-02 15:04"))
-						})
-					}
-					services := c.Services()
-					a.md.OnLink = func(dest string) { a.follow(dest, services) }
-					markdown.View(c, a.text, &a.md)
-				})
-			})
+		if ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyBackspace && p.backspaceMarker() {
+			return true
+		}
+		if ev.Kind == ui.InputKeyDown && ev.Mods == commandKey() && ev.Key == ui.KeyK {
+			if !ev.Repeat {
+				a.openPalette()
+			}
+			return true
+		}
+		return false
+	}
+	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, 12, gutter).Children(func() {
+		contentWidth := max(1, min(theme.Measure, width-2*gutter))
+		k := pageLayout{st.Buffer.Version(), st.Buffer, st.Selection(), contentWidth, st.Focused(), scheme.Editor}
+		if !p.ready || k != p.last {
+			if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {
+				p.markdown.Set(st.Buffer.String())
+			}
+			p.typeset(c, k, scheme, a.follow)
+			p.ready, p.last = true, k
+		}
+		e := editor.View(c.Key("writing"), st).Width(contentWidth).Grow(1).MinHeight(0).Bind(&p.input)
+		p.inputMethod.width = contentWidth
+		e.HandleTextInput(p.inputMethod)
+		if st.Focused() != k.focused {
+			c.Invalidate()
+		}
+		if a.focusEditor && !a.dialog.open {
+			e.Focus()
+			a.focusEditor = false
 		}
 	})
+	a.edited()
 }
 
 func (a *App) follow(dest string, services ui.Services) {
@@ -109,28 +140,37 @@ func (a *App) follow(dest string, services ui.Services) {
 			return
 		}
 	}
-	a.md.Anchor = u.Fragment
-	a.md.AnchorVersion++
+	if u.Fragment != "" {
+		p := a.page
+		p.markdown.Set(p.state.Buffer.String())
+		for i := 1; i < p.markdown.Len(); i++ {
+			b := p.markdown.Block(i)
+			if b.Kind == parser.Heading && markdown.Slug(inlineText(p.markdown.Inlines(i))) == u.Fragment {
+				at := b.Start
+				if p.markdown.LineCount(i) > 0 {
+					_, at = p.markdown.Line(i, 0)
+				}
+				p.state.Select(at, at)
+				p.state.ScrollTo(p.state.Buffer.Pos(b.Start).Line)
+				return
+			}
+		}
+	}
 }
 
-func (a *App) checkTask(line int, checked bool) {
-	snapshot := a.buffer.Snapshot()
-	if line < 1 || line > snapshot.LineCount() {
-		return
+func (p *page) backspaceMarker() bool {
+	st := &p.state
+	s := st.Selection()
+	if !s.Empty() {
+		return false
 	}
-	start, end := snapshot.LineRange(line - 1)
-	text := snapshot.Slice(start, end)
-	for i := 0; i+2 < len(text); i++ {
-		if text[i] != '[' || text[i+2] != ']' || !strings.ContainsRune(" xX", rune(text[i+1])) {
-			continue
+	for _, r := range st.Replacements() {
+		if r.End == s.Head && r.Text == "" && r.Content == nil && st.Buffer.Pos(r.Start).Line == st.Buffer.Pos(r.End).Line {
+			st.Select(r.Start, r.End)
+			st.Buffer.Edit(editor.Edit{Start: r.Start, End: r.End})
+			st.Select(r.Start, r.Start)
+			return true
 		}
-		mark := " "
-		if checked {
-			mark = "x"
-		}
-		at := start + utf8.RuneCountInString(text[:i+1])
-		a.buffer.Replace(at, at+1, mark)
-		a.edited()
-		return
 	}
+	return false
 }

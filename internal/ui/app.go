@@ -6,23 +6,11 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"unicode"
 
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 	"github.com/iamludamn/mu/internal/store"
 )
-
-const (
-	edit = iota
-	split
-	preview
-)
-
-var modes = [...]string{"编辑", "分屏", "预览"}
-var modeKeys = [...]string{"edit", "split", "preview"}
 
 type App struct {
 	ThemeChanged func(dark bool)
@@ -39,17 +27,14 @@ type App struct {
 
 	selected, current string
 	text              string
-	buffer            *ui.TextBuffer
-	snapshot          ui.TextSnapshot
+	page              *page
+	version           uint64
 	draft             *store.Draft
 	words             int
-	mode              int
 	sidebar, dark     bool
 	drawer            bool
 	layout            viewport
 	focusEditor       bool
-	startEditor       bool
-	md                markdown.Options
 	dialog            dialog
 	notice            string
 }
@@ -58,15 +43,11 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	a := &App{
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
 		expanded: make(map[string]*bool), filtered: make(map[string]*bool),
-		sidebar: true, mode: preview, dark: saved.Dark, layout: viewport{touch: runtime.GOOS == "ios"},
-	}
-	if mode := slices.Index(modeKeys[:], saved.Mode); mode >= 0 {
-		a.mode = mode
+		sidebar: true, dark: saved.Dark, layout: viewport{touch: runtime.GOOS == "ios"},
 	}
 	if saved.Order == store.ByModified {
 		a.order = saved.Order
 	}
-	a.md.OnTask = a.checkTask
 	if err := a.scan(); err != nil {
 		return nil, err
 	}
@@ -77,7 +58,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 }
 
 func (a *App) Session() store.Session {
-	return store.Session{Current: a.current, Mode: modeKeys[a.mode], Order: a.order, Dark: a.dark}
+	return store.Session{Current: a.current, Order: a.order, Dark: a.dark}
 }
 
 func (a *App) scan() error {
@@ -137,26 +118,28 @@ func (a *App) open(name string) error {
 
 func (a *App) bind(name, body string) {
 	a.current, a.selected, a.text = name, name, body
-	a.words, a.startEditor = wordCount(body), true
-	a.md.Anchor = ""
-	a.draft, a.buffer = nil, nil
-	a.snapshot = ui.TextSnapshot{}
+	a.words = wordCount(body)
+	a.draft, a.page = nil, nil
+	a.focusEditor = name != "" && !a.layout.touch
 	if name != "" {
 		a.draft = a.files.Draft(name, body, a.wake)
-		a.buffer = ui.NewTextBuffer(body)
-		a.snapshot = a.buffer.Snapshot()
+		a.page = newPage(body)
+		a.version = a.page.state.Buffer.Version()
 	}
 }
 
 func (a *App) edited() {
-	if a.buffer == nil {
+	if a.page == nil {
 		return
 	}
-	snapshot := a.buffer.Snapshot()
-	if snapshot == a.snapshot {
+	buffer := a.page.inputMethod.stored
+	if buffer.Version() == a.version {
 		return
 	}
-	a.text, a.snapshot = snapshot.String(), snapshot
+	var body strings.Builder
+	snapshot := buffer.Snapshot()
+	_, _ = snapshot.WriteTo(&body)
+	a.text, a.version = body.String(), snapshot.Version()
 	a.words = wordCount(a.text)
 	if a.draft.Edit(a.text) {
 		a.report(a.reloadDraft())
@@ -249,11 +232,6 @@ func (a *App) report(err error) {
 		return // The editor already shows the save error and recovery actions.
 	}
 	a.notice = err.Error()
-}
-
-func (a *App) setMode(mode int) {
-	a.mode = mode
-	a.focusEditor = mode != preview && !a.layout.touch
 }
 
 func (a *App) parentDir() string {

@@ -172,7 +172,6 @@ func (a *App) applyForm() error {
 			return err
 		}
 		a.bind(name, "")
-		a.setMode(edit)
 		a.drawer, a.focusEditor = false, true
 	case saveCopy:
 		a.edited()
@@ -180,7 +179,6 @@ func (a *App) applyForm() error {
 			return err
 		}
 		a.current = name
-		a.setMode(edit)
 		a.drawer, a.focusEditor = false, true
 	case newFolder:
 		if err := a.files.Mkdir(name); err != nil {

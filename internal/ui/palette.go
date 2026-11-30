@@ -51,10 +51,6 @@ func (a *App) filterCommands() {
 		})
 	}
 	add("新建笔记", shortcut("N"), "新建笔记", addIcon, func() { a.form(newNote, a.parentDir()) })
-	for i, mode := range modes {
-		label := "切换到" + mode
-		add(label, "", label, panelIcon, func() { a.setMode(i) })
-	}
 	label, image := "切换到暗色主题", moonIcon
 	if a.dark {
 		label, image = "切换到亮色主题", sunIcon

@@ -13,7 +13,6 @@ import (
 
 type Session struct {
 	Current string `json:"current"`
-	Mode    string `json:"mode"`
 	Order   Order  `json:"order"`
 	Dark    bool   `json:"dark"`
 }

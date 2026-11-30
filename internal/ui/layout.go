@@ -90,7 +90,6 @@ func (a *App) shortcuts(c *ui.Context) {
 	bind(ui.KeyN, func() { a.form(newNote, a.parentDir()) })
 	bind(ui.KeyS, func() { a.report(a.Flush()) })
 	bind(ui.KeyBackslash, a.toggleSidebar)
-	bind(ui.KeyE, func() { a.setMode((a.mode + 1) % len(modes)) })
 }
 
 func (a *App) barHeight() float32 {
@@ -101,10 +100,6 @@ func (a *App) barHeight() float32 {
 }
 
 func brand(c *ui.Context) {
-	t := c.Theme()
-	ui.Box(c).Size(23, 23).Radius(5).Center().Background(t.Accent).Children(func() {
-		ui.Text(c, "無").FontSize(15).FontWeight(650).TextColor(t.AccentText)
-	})
 	ui.Text(c, "Mu").FontSize(17).FontWeight(650)
 }
 
@@ -129,18 +124,10 @@ func (a *App) header(c *ui.Context, state store.SaveState) {
 				label = path.Base(a.current)
 			}
 			mono(c, label).Grow(1).MinWidth(0).DragWindow().Tooltip(crumb)
-			if a.current != "" {
-				status := "SAVED"
-				if state.Dirty {
-					status = "UNSAVED"
-				}
-				mono(c, status).Role(ui.RoleStatus).FontSize(10).Shrink(0)
+			if state.Dirty && state.Err == nil {
+				mono(c, "UNSAVED").Role(ui.RoleStatus).FontSize(10).Shrink(0)
 			}
-			if !narrow {
-				a.modeSwitch(c)
-				a.wordCount(c)
-				ui.Box(c).Size(1, 15).Background(t.Border)
-			}
+			a.wordCount(c)
 			image, label := moonIcon, "切换到暗色主题"
 			if a.dark {
 				image, label = sunIcon, "切换到亮色主题"
@@ -148,43 +135,12 @@ func (a *App) header(c *ui.Context, state store.SaveState) {
 			a.tool(c, image, label).OnClick(a.toggleTheme)
 		})
 	})
-	if narrow {
-		ui.Row(c).Height(a.barHeight()).Shrink(0).Padding(0, 12).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			a.modeSwitch(c)
-			ui.Spacer(c)
-			a.wordCount(c)
-		})
-	}
 }
 
 func (a *App) wordCount(c *ui.Context) {
 	if a.current != "" {
 		mono(c, fmt.Sprintf("%d 字", a.words)).Shrink(0)
 	}
-}
-
-func (a *App) modeSwitch(c *ui.Context) {
-	t := c.Theme()
-	parts := ui.SegmentedBase(c, &a.mode, len(modes))
-	height, pad := float32(27), float32(2)
-	if a.layout.touch {
-		height, pad = 46, 0
-	}
-	parts.Track.Label("显示模式").Height(height).Padding(pad).Radius(theme.Radius).
-		Background(t.Surface).Border(1, t.Border).AlignItems(ui.Stretch).Children(func() {
-		for i, title := range modes {
-			b := parts.Segment(i).Padding(0, 9).Radius(theme.Radius).Label(title)
-			if a.layout.touch {
-				b.MinWidth(48)
-			}
-			color := t.TextMuted
-			if i == a.mode || b.Hovered() {
-				b.Background(t.SurfaceHover)
-				color = t.Text
-			}
-			b.Children(func() { ui.Text(c, title).FontSize(12).FontWeight(500).TextColor(color).SingleLine() })
-		}
-	}).OnChange(func() { a.setMode(a.mode) })
 }
 
 func (a *App) messages(c *ui.Context, state store.SaveState) {

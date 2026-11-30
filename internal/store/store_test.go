@@ -268,7 +268,7 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	must(t, err)
 	b, err := workspace(t).Prepare(config)
 	must(t, err)
-	settings := Session{Current: "日记.md", Dark: true, Mode: "split", Order: ByModified}
+	settings := Session{Current: "日记.md", Dark: true, Order: ByModified}
 	must(t, a.Save(settings))
 	got, err := a.Load()
 	must(t, err)
@@ -279,6 +279,12 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	must(t, err)
 	if got != (Session{}) {
 		t.Fatal("preferences leaked to another workspace", got)
+	}
+	must(t, os.WriteFile(a.path, []byte(`{"current":"日记.md","mode":"split","dark":true}`), 0o600))
+	legacy, err := a.Load()
+	must(t, err)
+	if legacy.Current != "日记.md" || !legacy.Dark {
+		t.Fatal("old workspace session lost", legacy)
 	}
 	must(t, os.WriteFile(a.path, []byte("{broken"), 0o600))
 	if got, err := a.Load(); err == nil || got != (Session{}) {

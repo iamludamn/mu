@@ -12,6 +12,7 @@ func glyph(shape string) *ui.SVG {
 }
 
 var (
+	checkIcon     = glyph(`<path d="m4 12 5 5L20 6"/>`)
 	panelIcon     = glyph(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>`)
 	fileIcon      = glyph(`<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h5"/>`)
 	folderIcon    = glyph(`<path d="M3 7V5h6l2 2h10v12H3z"/>`)
@@ -24,7 +25,6 @@ var (
 	sunIcon       = glyph(`<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>`)
 	commandIcon   = glyph(`<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/>`)
 	searchIcon    = glyph(`<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>`)
-	timeIcon      = glyph(`<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>`)
 	closeIcon     = glyph(`<path d="m6 6 12 12M6 18 18 6"/>`)
 )
 

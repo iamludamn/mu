@@ -4,9 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/iamludamn/mu/internal/store"
 )
 
@@ -36,13 +39,13 @@ func TestConflictRecovery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			app.buffer.Replace(0, 0, "my ")
+			app.page.state.Buffer.Edit(editor.Edit{Text: "my "})
 			if err := app.Flush(); !errors.Is(err, store.ErrConflict) && !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("expected a disk conflict, got %v", err)
 			}
 			switch action {
 			case "undo":
-				app.buffer.Replace(0, 3, "")
+				app.page.state.Buffer.Edit(editor.Edit{End: 3})
 				app.edited()
 			case "delete":
 				app.form(deleteItem, app.current)
@@ -88,7 +91,7 @@ func TestRestoreSessionAndRevealFilteredNote(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := store.Session{Current: nested, Mode: "split", Dark: true, Order: store.ByModified}
+	s := store.Session{Current: nested, Dark: true, Order: store.ByModified}
 	app, err := New(files, nil, s)
 	if err != nil || app.Session() != s {
 		t.Fatal(app, err)
@@ -102,9 +105,9 @@ func TestRestoreSessionAndRevealFilteredNote(t *testing.T) {
 	if !*app.branch("field/rain") {
 		t.Fatal("selected note hidden after clearing search")
 	}
-	s.Current, s.Mode, s.Order = "../bad.md", "unknown", 42
+	s.Current, s.Order = "../bad.md", 42
 	app, err = New(files, nil, s)
-	if err != nil || app.current != "A.md" || app.mode != preview || app.order != store.ByName || !app.dark {
+	if err != nil || app.current != "A.md" || app.order != store.ByName || !app.dark {
 		t.Fatal(app, err)
 	}
 	app.follow("missing.md", ui.Services{})
@@ -131,28 +134,24 @@ func TestCompositionAndNoteSwitch(t *testing.T) {
 	}
 	defer app.Flush()
 	tt := ui.NewTester(app.View, 1000, 640)
-	tt.Key(ui.Cmd, ui.KeyE)
 	if _, active := tt.TextCaret(); !active {
-		t.Fatal("edit shortcut did not focus the editor")
+		t.Fatal("body did not accept typing on open")
 	}
 	tt.Compose("zhongwen", 8)
-	if app.text != "" || app.draft.State().Dirty {
-		t.Fatal("preedit was committed to the note")
+	if err := app.Flush(); err != nil || app.text != "" || app.draft.State().Dirty {
+		t.Fatal("preedit reached the draft", app.text, err)
 	}
 	tt.Type("中文")
-	tt.Key(ui.Cmd, ui.KeyE)
-	if !tt.HasText("中文") || !tt.HasText("UNSAVED") {
-		t.Fatal("split view did not render the committed text")
+	if app.text != "中文" {
+		t.Fatal("commit did not reach the draft", app.text)
 	}
-	tt.Key(ui.Cmd, ui.KeyE)
-	tt.Key(ui.Cmd, ui.KeyE)
 	tt.Command("undo")
 	if app.text != "" {
-		t.Fatalf("undo after changing modes: %q", app.text)
+		t.Fatalf("undo: %q", app.text)
 	}
 	tt.Command("redo")
 	if app.text != "中文" {
-		t.Fatalf("redo after changing modes: %q", app.text)
+		t.Fatalf("redo: %q", app.text)
 	}
 	old := app.current
 	tt.Key(ui.Cmd, ui.KeyK)
@@ -180,11 +179,245 @@ func TestFlushIncludesNativeCommitBeforeNextFrame(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.buffer.Replace(0, 0, "最后一次输入")
+	app.page.state.Buffer.Edit(editor.Edit{Text: "最后一次输入"})
 	if err := app.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	if text, err := files.Read("temp.md"); err != nil || text != "最后一次输入" {
 		t.Fatal(text, err)
+	}
+}
+
+func TestMarkdownTakesEffectAtTheCaret(t *testing.T) {
+	files, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	if err := files.Create("A.md", ""); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(files, nil, store.Session{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Flush()
+	tt := ui.NewTester(app.View, 1000, 640)
+	st := &app.page.state
+	hasMark := func(raw string) bool {
+		for _, r := range st.Replacements() {
+			if st.Buffer.Slice(r.Start, r.End) == raw {
+				return true
+			}
+		}
+		return false
+	}
+	tt.Type("# ")
+	tt.Type("桥下")
+	if len(st.LineStyles()) != 1 || st.LineStyles()[0].Font.Size <= 20 || !hasMark("# ") {
+		t.Fatal("heading did not render during typing", st.LineStyles(), st.Replacements())
+	}
+	tt.Type("\n\n**回")
+	if hasMark("**") {
+		t.Fatal("unclosed emphasis disappeared")
+	}
+	tt.Type("声**")
+	if !hasMark("**") || st.Cursor() != len(app.text) {
+		t.Fatal("completed emphasis required a focus change", st.Replacements(), st.Cursor())
+	}
+	tt.Type("。")
+	if app.text != "# 桥下\n\n**回声**。" {
+		t.Fatal(app.text)
+	}
+	tt.Type("\n\n```sh\n# literal\n```\n\n[另一页](B.md)")
+	for _, r := range st.Replacements() {
+		if st.Buffer.Pos(r.Start).Line == 5 && st.Buffer.Slice(r.Start, r.End) == "# " {
+			t.Fatal("code was rendered as a heading")
+		}
+	}
+	tt.Type("\n")
+	if err := files.Create("B.md", "另一页"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("另一页"); err != nil {
+		t.Fatal(err)
+	}
+	if app.current != "B.md" {
+		t.Fatal("note link did not open", app.current)
+	}
+}
+
+func TestWritingPreservesSurroundingMarkdownAndLineEndings(t *testing.T) {
+	files, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	const before = "---\r\nkey: value\r\n---\n\r\n```go\r\n// 保留\r\n```\n\n[ref]: https://example.org/\r\n\n| a | b |\r\n|:-|--:|\r\n| 1 | 2 |\r\n\n"
+	if err := files.Create("A.md", before); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(files, nil, store.Session{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(app.View, 900, 600)
+	tt.Key(ui.Ctrl, ui.KeyEnd)
+	tt.Type("新的一行")
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := files.Read("A.md")
+	if err != nil || got != before+"新的一行" {
+		t.Fatalf("raw file changed outside the edit: %q %v", got, err)
+	}
+}
+
+func TestEditingAtRenderedBoundaries(t *testing.T) {
+	files, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	const raw = "# 标题\n\n正文\n## 次标题\n"
+	if err := files.Create("A.md", raw); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(files, nil, store.Session{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Flush()
+	tt := ui.NewTester(a.View, 1040, 640)
+	tt.Type("新")
+	if a.text != "# 新标题\n\n正文\n## 次标题\n" {
+		t.Fatal("typing at title start", a.text)
+	}
+	st := &a.page.state
+	at := st.Buffer.Offset(editor.Pos{Line: 3, Col: 3})
+	st.Select(at, at)
+	tt.Frame()
+	tt.Key(0, ui.KeyBackspace)
+	if !strings.Contains(a.text, "正文\n次标题") {
+		t.Fatal("backspace merged a heading into its previous paragraph", a.text)
+	}
+	tt.Key(ui.Ctrl, ui.KeyEnd)
+	tt.Type("[桥](B.md)")
+	tt.Key(0, ui.KeyBackspace)
+	if !strings.HasSuffix(a.text, "[桥](B.md") {
+		t.Fatal("link deleted in one keypress", a.text)
+	}
+	tt.Type(")\nhttps://example.org/x")
+	tt.Key(0, ui.KeyBackspace)
+	if !strings.HasSuffix(a.text, "https://example.org/") {
+		t.Fatal("URL boundary", a.text)
+	}
+	tt.Type("\n~好~ ~~取消~~")
+	for _, r := range st.Replacements() {
+		if !utf8.ValidString(st.Buffer.Slice(r.Start, r.End)) {
+			t.Fatal("invalid UTF-8 replacement", r)
+		}
+	}
+}
+
+func TestNativeMarkedTextStaysOutOfCommittedBuffer(t *testing.T) {
+	files, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	const raw = "🌱河岸\r\n一段原文"
+	if err := files.Create("A.md", raw); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(files, nil, store.Session{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.View, 1000, 640)
+	p := a.page
+	in := p.inputMethod
+	in.SetTextSelection(ui.TextInputRange{Start: 2, End: 4})
+	in.SetMarkedText(nil, "he", ui.TextInputRange{Start: 2, End: 2})
+	in.SetMarkedText(nil, "he'an", ui.TextInputRange{Start: 5, End: 5})
+	tt.Frame()
+	if r, ok := in.MarkedRange(); !ok || r.Start != 2 || r.End != 7 {
+		t.Fatal(r, ok)
+	}
+	if virtual, _ := in.TextForRange(ui.TextInputRange{End: 7}); virtual != "🌱he'an" {
+		t.Fatal(virtual)
+	}
+	if err := a.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := files.Read("A.md"); got != raw || a.state().Dirty {
+		t.Fatal("preedit saved", got)
+	}
+	in.SetMarkedText(nil, "", ui.TextInputRange{})
+	if p.state.Buffer != in.stored || in.Selection().Range != (ui.TextInputRange{Start: 2, End: 4}) {
+		t.Fatal("cancel lost original selection")
+	}
+	in.SetMarkedText(nil, "he", ui.TextInputRange{Start: 2, End: 2})
+	in.ReplaceText(nil, "河畔")
+	if err := a.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := files.Read("A.md"); got != "🌱河畔\r\n一段原文" {
+		t.Fatal(got)
+	}
+	tt.Command("undo")
+	if a.text != raw {
+		t.Fatal("one undo must restore replaced selection", a.text)
+	}
+	in.SetTextSelection(ui.TextInputRange{Start: 4, End: 4})
+	in.SetMarkedText(nil, "岸", ui.TextInputRange{Start: 1, End: 1})
+	in.UnmarkText()
+	tt.Command("undo")
+	tt.Key(0, ui.KeyEnd)
+	tt.Type("。")
+	if err := a.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := files.Read("A.md"); !strings.Contains(got, "。") {
+		t.Fatal("saving stayed blocked after unmark")
+	}
+}
+
+func TestNestedMarkdownDecorations(t *testing.T) {
+	files, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	const raw = "第一行\n第二行\n======\n\n> | 图 | 值 |\n> | --- | --- |\n> | a | b |\n\n> ~~~go\n> # code\n> ~~~\n"
+	if err := files.Create("A.md", raw); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(files, nil, store.Session{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(a.View, 1040, 640)
+	if _, ok := tt.Find("值"); !ok {
+		t.Fatal("nested table lost its cells")
+	}
+	st := &a.page.state
+	var headingLines int
+	for _, l := range st.LineStyles() {
+		if l.Font.Size > 25 {
+			headingLines++
+		}
+	}
+	if headingLines != 2 {
+		t.Fatal("setext lines", headingLines)
+	}
+	hidden := map[string]bool{}
+	for _, r := range st.Replacements() {
+		if r.Text == "" && r.Content == nil {
+			hidden[st.Buffer.Slice(r.Start, r.End)] = true
+		}
+	}
+	if !hidden["======\n"] || !hidden["> ~~~go\n"] || !hidden["> ~~~\n"] {
+		t.Fatal(hidden)
 	}
 }

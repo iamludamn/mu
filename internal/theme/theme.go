@@ -3,7 +3,6 @@ package theme
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/egoist/mygo/ui/markdown"
 )
 
 const (
@@ -25,8 +24,8 @@ var (
 )
 
 type Scheme struct {
-	UI                       *ui.Theme
-	Markdown, NarrowMarkdown *markdown.Theme
+	UI     *ui.Theme
+	Editor *editor.Theme
 }
 
 func appearance(dark bool) Scheme {
@@ -46,23 +45,18 @@ func appearance(dark bool) Scheme {
 	t.InactiveAccent, t.Focus, t.FocusRingWidth = t.Accent, Blue, 1
 	t.Selection = Blue.Alpha(0.22)
 
-	m := markdown.DefaultTheme(t)
-	m.FontSize, m.LineHeight = BodySize, Leading
-	m.CodeFont, m.CodeSize, m.CodeLineHeight = Mono, 13.5/BodySize, 1.5
-	m.Link, m.Checkbox, m.QuoteBarWidth = Blue, t.Accent, 1
-	if dark {
-		m.Checkbox = Blue // MyGo draws a white tick over this fill.
+	e := editor.DefaultTheme(t)
+	for k := range e.Tokens {
+		e.Tokens[k] = editor.TokenStyle{Color: t.Text}
 	}
-	m.CodeBackground, m.CodeBlockBackground, m.CodeBlockRadius = t.SurfaceHover, t.Surface, Radius
-	m.CodeBlockPadding, m.BlockSpacing, m.ItemSpacing = 1, 0.85, 0.3
-	m.TableHeader = t.Surface
-	m.TableCellPadding = [2]float32{0.85, 0.48}
-	m.Headings[0] = markdown.HeadingStyle{Size: 2.15, Weight: 700, Top: 1.4, Bottom: 0.8, Color: t.Text}
-	m.Headings[1] = markdown.HeadingStyle{Size: 1.35, Weight: 650, Top: 1.65, Bottom: 0.6, Color: t.Text}
-	m.CodeColors = &editor.Theme{Text: t.Text}
-	m.CodeColors.Tokens[editor.TokenComment] = editor.TokenStyle{Color: t.TextMuted, Italic: true}
-	m.CodeColors.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: t.Text, Bold: true}
-	narrow := *m
-	narrow.TableCellPadding[0], narrow.TableMaxColumn = 0.55, 13
-	return Scheme{UI: t, Markdown: m, NarrowMarkdown: &narrow}
+	e.Tokens[editor.TokenPunctuation] = editor.TokenStyle{Color: t.TextMuted}
+	e.Tokens[editor.TokenStrong] = editor.TokenStyle{Color: t.Text, Bold: true}
+	e.Tokens[editor.TokenEmphasis] = editor.TokenStyle{Color: t.Text, Italic: true}
+	e.Tokens[editor.TokenLink] = editor.TokenStyle{Color: Blue}
+	e.Tokens[editor.TokenComment] = editor.TokenStyle{Color: t.TextMuted, Italic: true}
+	e.Tokens[editor.TokenDeleted] = editor.TokenStyle{Color: t.TextMuted}
+	e.Cursor = Blue
+	e.Match, e.CurrentMatch = Blue.Alpha(0.12), Blue.Alpha(0.22)
+	e.Occurrence, e.MatchingBracket = ui.Color{}, ui.Color{}
+	return Scheme{UI: t, Editor: e}
 }

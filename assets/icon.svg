@@ -1,4 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="13" fill="#18181b"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="system-ui, 'Noto Sans CJK SC', sans-serif" font-size="42" font-weight="650" fill="#fff">無</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Mu">
+  <rect width="64" height="64" rx="13" fill="#18181B"/>
+  <g fill="none" stroke="#FAFAFA" stroke-width="4.5" stroke-linejoin="round">
+    <path d="M11 44V20l10 15 10-15v24"/>
+    <path d="M39 27v10c0 9 13 9 13 0V27m0 9v8"/>
+  </g>
 </svg>

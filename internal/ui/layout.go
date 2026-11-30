@@ -26,10 +26,7 @@ func (a *App) View(c *ui.Context) {
 	zoom := zoomFactors[actualSizeIndex+a.zoomStep]
 	c.SetZoom(zoom)
 	a.layout.minTouch = max(44, 44/zoom)
-	scheme := theme.Light
-	if a.dark {
-		scheme = theme.Dark
-	}
+	scheme := a.Scheme()
 	c.SetTheme(scheme.UI)
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()
@@ -38,7 +35,7 @@ func (a *App) View(c *ui.Context) {
 	if !a.dialog.open {
 		a.shortcuts(c)
 	}
-	ui.Column(c).Fill().Role(ui.RoleMain).Children(func() {
+	ui.Column(c).Fill().Background(scheme.UI.Background).Role(ui.RoleMain).Children(func() {
 		if a.home {
 			a.messages(c, state)
 			a.homepage(c)
@@ -94,9 +91,20 @@ func (a *App) messages(c *ui.Context, state store.SaveState) {
 	})
 }
 
-func (a *App) toggleTheme() {
-	a.dark = !a.dark
-	if a.ThemeChanged != nil {
-		a.ThemeChanged(a.dark)
+func (a *App) Scheme() theme.Scheme {
+	if a.dark {
+		return a.palette.Dark
 	}
+	return a.palette.Light
+}
+
+func (a *App) setAppearance(palette *theme.Palette, dark bool) {
+	a.palette, a.dark = palette, dark
+	if a.ThemeChanged != nil {
+		a.ThemeChanged(a.Scheme())
+	}
+}
+
+func (a *App) toggleTheme() {
+	a.setAppearance(a.palette, !a.dark)
 }

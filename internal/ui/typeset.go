@@ -284,11 +284,8 @@ func (t *typesetter) item(b *parser.Block) {
 				b.Children(func() {
 					box := ui.Box(c).Size(15, 15).Radius(3).Center().Border(1, c.Theme().TextMuted)
 					if done {
-						color := c.Theme().Accent
-						if c.Theme().Dark {
-							color = theme.Blue
-						}
-						box.Border(1, color).Background(color).Children(func() { icon(c, checkIcon, 12, ui.Hex("#FFFFFF")) })
+						t := c.Theme()
+						box.Border(1, t.Accent).Background(t.Accent).Children(func() { icon(c, checkIcon, 12, t.AccentText) })
 					}
 				}).OnClick(func() {
 					value := "x"
@@ -398,7 +395,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 					e.Children(func() {
 						ui.ButtonBase(c).Fill().Justify(ui.Start).KeepFocus().Role(ui.RoleLink).Label(label).Cursor(ui.CursorPointer).
 							Children(func() {
-								ui.Text(c, label).Font(font.Family).FontSize(font.Size).FontWeight(font.Weight).SingleLine().TextColor(c.Theme().Focus)
+								ui.Text(c, label).Font(font.Family).FontSize(font.Size).FontWeight(font.Weight).SingleLine().TextColor(c.Theme().Focus).Underline()
 							}).
 							OnClick(func() { follow(v.Dest, services) })
 					})

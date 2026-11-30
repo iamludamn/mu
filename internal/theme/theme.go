@@ -6,60 +6,85 @@ import (
 )
 
 const (
-	LightBackground = "#FFFFFF"
-	DarkBackground  = "#111113"
-	Measure         = 700
-	BodySize        = 16
-	Leading         = 1.75
-	CodeSize        = 13
-	CodeLeading     = 21.0 / CodeSize
-	Radius          = 6
-	UIFont          = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-	ProseFont       = "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
-	Mono            = "monospace, Noto Sans Mono CJK SC, PingFang SC"
+	Measure     = 700
+	BodySize    = 16
+	Leading     = 1.75
+	CodeSize    = 13
+	CodeLeading = 21.0 / CodeSize
+	Radius      = 6
+	UIFont      = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
+	ProseFont   = "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
+	Mono        = "monospace, Noto Sans Mono CJK SC, PingFang SC"
 )
 
 var HeadingSize = [...]float32{26, 22, 19, 17, 16, 15}
 var HeadingHeight = [...]float32{36, 31, 27, 24, 23, 22}
-
-var (
-	Blue  = ui.Hex("#1D4ED8")
-	Light = appearance(false)
-	Dark  = appearance(true)
-)
 
 type Scheme struct {
 	UI     *ui.Theme
 	Editor *editor.Theme
 }
 
-func appearance(dark bool) Scheme {
+type Palette struct {
+	Name        string
+	Light, Dark Scheme
+}
+
+var (
+	Paper   = &Palette{Name: "Paper", Light: paperScheme(false), Dark: paperScheme(true)}
+	Classic = &Palette{Name: "Classic", Light: classicScheme(false), Dark: classicScheme(true)}
+)
+
+func paperScheme(dark bool) Scheme {
+	p50, p100 := ui.Hex("#F3F1EC"), ui.Hex("#EDEBE6")
+	p200, p300 := ui.Hex("#D9D7D2"), ui.Hex("#BFBDB9")
+	p400, p500 := ui.Hex("#A3A19D"), ui.Hex("#888681")
+	p600, p700 := ui.Hex("#6D6C67"), ui.Hex("#54524E")
+	p800, p900 := ui.Hex("#3C3A36"), ui.Hex("#252420")
+
 	t := ui.LightTheme()
-	t.Background, t.Surface, t.SurfaceHover = ui.Hex(LightBackground), ui.Hex("#FAFAFA"), ui.Hex("#F4F4F5")
-	t.Text, t.TextMuted, t.Border = ui.Hex("#09090B"), ui.Hex("#52525B"), ui.Hex("#D4D4D8")
-	t.Accent, t.AccentText = ui.Hex("#18181B"), ui.Hex("#FFFFFF")
+	t.Background, t.Surface, t.SurfaceHover, t.Border = p50, p100, p200, p200
+	t.Text, t.TextMuted, t.Focus, t.Scrollbar = p900, p700, p800, p500
+	t.AccentHover, t.AccentPressed = p800, p700
+	kind, call, value := p800, p700, p600
 	if dark {
 		t = ui.DarkTheme()
-		t.Background, t.Surface, t.SurfaceHover = ui.Hex(DarkBackground), ui.Hex("#18181B"), ui.Hex("#27272A")
-		t.Text, t.TextMuted, t.Border = ui.Hex("#E4E4E7"), ui.Hex("#A1A1AA"), ui.Hex("#27272A")
-		t.Accent, t.AccentText = ui.Hex("#FAFAFA"), ui.Hex("#09090B")
+		t.Background, t.Surface, t.SurfaceHover, t.Border = p900, p800, p700, p700
+		t.Text, t.TextMuted, t.Focus, t.Scrollbar = p50, p200, p100, p400
+		t.AccentHover, t.AccentPressed = p100, p200
+		kind, call, value = p100, p300, p200
 	}
-	t.Font = UIFont
-	t.FontSize, t.Radius = 13, Radius
-	t.SurfacePressed, t.AccentHover, t.AccentPressed = t.SurfaceHover, t.Accent, t.Accent
-	t.InactiveAccent, t.Focus, t.FocusRingWidth = t.Accent, Blue, 1
-	if dark {
-		t.Focus = ui.Hex("#8AB4FF")
-	}
-	t.Selection = t.Focus.Alpha(0.20)
+	t.Accent, t.AccentText = t.Text, t.Background
+	t.SurfacePressed = t.SurfaceHover
+	s := finishScheme(t, t.Text, kind, call, value)
+	s.Editor.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: t.Text, Bold: true}
+	return s
+}
 
+func classicScheme(dark bool) Scheme {
+	t := ui.LightTheme()
+	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#FFFFFF"), ui.Hex("#FAFAFA"), ui.Hex("#F4F4F5")
+	t.Text, t.TextMuted, t.Border = ui.Hex("#09090B"), ui.Hex("#52525B"), ui.Hex("#D4D4D8")
+	t.Accent, t.AccentText, t.Focus = ui.Hex("#18181B"), ui.Hex("#FFFFFF"), ui.Hex("#1D4ED8")
+	keyword, kind, call, value := ui.Hex("#6D28D9"), ui.Hex("#0369A1"), ui.Hex("#0F766E"), ui.Hex("#9A3412")
+	if dark {
+		t = ui.DarkTheme()
+		t.Background, t.Surface, t.SurfaceHover = ui.Hex("#111113"), ui.Hex("#18181B"), ui.Hex("#27272A")
+		t.Text, t.TextMuted, t.Border = ui.Hex("#E4E4E7"), ui.Hex("#A1A1AA"), ui.Hex("#27272A")
+		t.Accent, t.AccentText, t.Focus = ui.Hex("#FAFAFA"), ui.Hex("#09090B"), ui.Hex("#8AB4FF")
+		keyword, kind, call, value = ui.Hex("#CDA6FC"), ui.Hex("#7BCCF0"), ui.Hex("#72CFC7"), ui.Hex("#EDB775")
+	}
+	t.SurfacePressed, t.AccentHover, t.AccentPressed = t.SurfaceHover, t.Accent, t.Accent
+	return finishScheme(t, keyword, kind, call, value)
+}
+
+func finishScheme(t *ui.Theme, keyword, kind, call, value ui.Color) Scheme {
+	t.Font, t.FontSize, t.Radius = UIFont, 13, Radius
+	t.InactiveAccent, t.FocusRingWidth = t.Accent, 1
+	t.Selection = t.Focus.Alpha(0.20)
 	e := editor.DefaultTheme(t)
 	for k := range e.Tokens {
 		e.Tokens[k] = editor.TokenStyle{Color: t.Text}
-	}
-	keyword, kind, call, value := ui.Hex("#6D28D9"), ui.Hex("#0369A1"), ui.Hex("#0F766E"), ui.Hex("#9A3412")
-	if dark {
-		keyword, kind, call, value = ui.Hex("#CDA6FC"), ui.Hex("#7BCCF0"), ui.Hex("#72CFC7"), ui.Hex("#EDB775")
 	}
 	for token, color := range map[editor.TokenKind]ui.Color{
 		editor.TokenKeyword: keyword, editor.TokenType: kind, editor.TokenFunction: call,
@@ -74,7 +99,7 @@ func appearance(dark bool) Scheme {
 	e.Tokens[editor.TokenComment] = editor.TokenStyle{Color: t.TextMuted, Italic: true}
 	e.Tokens[editor.TokenDeleted] = editor.TokenStyle{Color: t.Text}
 	e.Cursor = t.Focus
-	e.Match, e.CurrentMatch = Blue.Alpha(0.12), Blue.Alpha(0.22)
+	e.Match, e.CurrentMatch = t.Focus.Alpha(0.12), t.Focus.Alpha(0.22)
 	e.Occurrence, e.MatchingBracket = ui.Color{}, ui.Color{}
 	return Scheme{UI: t, Editor: e}
 }

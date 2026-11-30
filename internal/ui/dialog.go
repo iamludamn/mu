@@ -61,7 +61,7 @@ func (a *App) modal(c *ui.Context) {
 		a.zoomShortcuts(c)
 		t := c.Theme()
 		top, right, bottom, left := c.SafeArea()
-		back.Padding(top, right, bottom, left).Background(ui.RGBA(9, 9, 11, 0.22))
+		back.Padding(top, right, bottom, left).Background(a.palette.Light.UI.Text.Alpha(0.22))
 		panel.Width(410).MaxWidthPercent(94).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 		if d.kind == palette {
 			panel.Width(480).Label("Command palette")
@@ -98,7 +98,7 @@ func (a *App) modal(c *ui.Context) {
 					hint = "Folder name"
 				}
 				in := ui.TextInput(c, &d.input).Placeholder(hint).Label("Relative path").Height(a.layout.target(36)).
-					Font(theme.Mono).CaretColor(theme.Blue).Background(t.Background).
+					Font(theme.Mono).CaretColor(t.Focus).Background(t.Background).
 					Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnDone)
 				if d.focus {
 					in.Focus()

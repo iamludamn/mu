@@ -15,7 +15,7 @@ import (
 )
 
 type App struct {
-	ThemeChanged func(dark bool)
+	ThemeChanged func(theme.Scheme)
 
 	files                   *store.Store
 	rootName                string
@@ -34,6 +34,7 @@ type App struct {
 	draft                   *store.Draft
 	lastWrite               time.Time
 	home, list, dark        bool
+	palette                 *theme.Palette
 	zoomStep                int
 	picker                  bool
 	recent                  []store.Entry
@@ -49,8 +50,11 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	}
 	a := &App{
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
-		dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
+		palette: theme.Paper, dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: runtime.GOOS == "ios"},
+	}
+	if saved.Classic {
+		a.palette = theme.Classic
 	}
 	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
 		a.order = store.ByModified
@@ -71,7 +75,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 }
 
 func (a *App) Session() store.Session {
-	return store.Session{Current: a.current, Order: a.order, Dark: a.dark, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
+	return store.Session{Current: a.current, Order: a.order, Dark: a.dark, Classic: a.palette == theme.Classic, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
 }
 
 func (a *App) scan() error {

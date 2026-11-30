@@ -15,6 +15,7 @@ type Session struct {
 	Current  string `json:"current"`
 	Order    Order  `json:"order"`
 	Dark     bool   `json:"dark"`
+	Classic  bool   `json:"classic,omitempty"`
 	Home     bool   `json:"home,omitempty"`
 	List     bool   `json:"list,omitempty"`
 	ZoomStep int    `json:"zoomStep,omitempty"`

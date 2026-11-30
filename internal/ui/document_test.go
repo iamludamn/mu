@@ -296,3 +296,53 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 		t.Fatal(a.text)
 	}
 }
+
+func TestPaperPaletteSwitchAndRestore(t *testing.T) {
+	const body = "# Ferry\n\n[Timetable](times.md)\n"
+	a, tt := writingTest(t, body)
+	if a.page.state.Theme.Background != ui.Hex("#F3F1EC") {
+		t.Fatal("the first note did not open on Paper")
+	}
+	var native theme.Scheme
+	a.ThemeChanged = func(s theme.Scheme) { native = s }
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("Back to library")
+	click("Switch to dark mode")
+	click("Color palette")
+	if err := tt.ChooseMenuItem("Classic"); err != nil {
+		t.Fatal(err)
+	}
+	click("A.md")
+	if native.UI.Background != ui.Hex("#111113") || a.page.state.Theme != native.Editor {
+		t.Fatal("changing palettes lost dark mode or left the editor out of sync")
+	}
+	session, err := a.files.Prepare(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Save(a.Session()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := session.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(a.files, nil, saved)
+	if err != nil || reopened.Scheme() != theme.Classic.Dark {
+		t.Fatal("workspace did not restore Classic in dark mode", err)
+	}
+	tt.Key(commandKey(), ui.KeyK)
+	tt.Type("Use Paper palette")
+	tt.Key(0, ui.KeyEnter)
+	if a.Session().Classic || native.UI.Background != ui.Hex("#252420") || a.page.state.Theme != native.Editor {
+		t.Fatal("palette command did not apply Paper to the open note")
+	}
+	if got, err := a.files.Read("A.md"); err != nil || got != body {
+		t.Fatal("appearance changed the Markdown", err)
+	}
+}

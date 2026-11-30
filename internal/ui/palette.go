@@ -54,6 +54,12 @@ func (a *App) filterCommands() {
 		label, image = "Switch to light mode", sunIcon
 	}
 	add(label, "", label, image, a.toggleTheme)
+	palette := theme.Classic
+	if a.palette == theme.Classic {
+		palette = theme.Paper
+	}
+	label = "Use " + palette.Name + " palette"
+	add(label, "", label, sunIcon, func() { a.setAppearance(palette, a.dark) })
 	if !a.home {
 		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
 	}
@@ -101,7 +107,7 @@ func (a *App) paletteView(c *ui.Context) {
 	ui.Row(c).Height(52).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		icon(c, searchIcon, 18, t.TextMuted)
 		in := ui.TextInputBase(c.Key("command-query"), &d.input).Grow(1).Height(a.layout.target(36)).
-			FocusRing(false).CaretColor(theme.Blue).FontSize(15).Label("Find a command or note").Placeholder("Find a command or note…").
+			FocusRing(false).CaretColor(t.Focus).FontSize(15).Label("Find a command or note").Placeholder("Find a command or note…").
 			Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 		if d.focus {
 			in.Focus()
@@ -139,7 +145,7 @@ func (a *App) paletteView(c *ui.Context) {
 			color := t.TextMuted
 			if i == d.selection {
 				b.Background(t.SurfaceHover).AccessSelected(true)
-				color = theme.Blue
+				color = t.Focus
 			}
 			b.Children(func() {
 				icon(c, item.image, 15, color)

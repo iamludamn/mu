@@ -42,13 +42,13 @@ func run(dir string) error {
 	}
 	mygo.App.SetName("Mu")
 	mygo.App.SetLanguages("en")
-	background := theme.LightBackground
-	app.ThemeChanged = func(dark bool) {
+	var background string
+	app.ThemeChanged = func(scheme theme.Scheme) {
 		source := mygo.ThemeLight
-		background = theme.LightBackground
-		if dark {
+		color := scheme.UI.Background
+		background = fmt.Sprintf("#%02X%02X%02X", color.R, color.G, color.B)
+		if scheme.UI.Dark {
 			source = mygo.ThemeDark
-			background = theme.DarkBackground
 		}
 		mygo.Theme.SetSource(source)
 		if window != nil {
@@ -57,7 +57,7 @@ func run(dir string) error {
 			}
 		}
 	}
-	app.ThemeChanged(app.Session().Dark)
+	app.ThemeChanged(app.Scheme())
 	persist := func() {
 		session := app.Session()
 		if session != lastSaved {

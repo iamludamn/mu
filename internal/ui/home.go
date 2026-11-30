@@ -24,6 +24,7 @@ func (a *App) homepage(c *ui.Context) {
 				ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).DragWindow().Children(func() {
 					ui.Icon(c, wordmark).Size(64, 32).Shrink(0).Label("Mu").TextColor(t.Text)
 				})
+				a.paletteButton(c)
 				image, label := moonIcon, "Switch to dark mode"
 				if a.dark {
 					image, label = sunIcon, "Switch to light mode"
@@ -64,6 +65,21 @@ func (a *App) homepage(c *ui.Context) {
 			a.libraryView(c, width)
 		})
 	})
+}
+
+func (a *App) paletteButton(c *ui.Context) {
+	t := c.Theme()
+	b := quietButton(c, "Color palette").Tooltip("Color palette").Height(a.layout.target(26)).Padding(0, 8).Gap(5)
+	b.Children(func() {
+		ui.Text(c, a.palette.Name).FontSize(12).TextColor(t.TextMuted)
+		icon(c, chevronIcon, 10, t.TextMuted)
+	}).PopoverMenuButton(func(m *ui.Menu) {
+		for _, palette := range []*theme.Palette{theme.Paper, theme.Classic} {
+			if m.Item(palette.Name).Checked(a.palette == palette).Chosen() {
+				a.setAppearance(palette, a.dark)
+			}
+		}
+	}, endMenu())
 }
 
 func (a *App) searchBox(c *ui.Context, width float32) {

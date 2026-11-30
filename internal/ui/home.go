@@ -85,7 +85,7 @@ func (a *App) viewSwitch(c *ui.Context) {
 			list  bool
 		}{{"列表", listIcon, true}, {"卡片", gridIcon, false}} {
 			selected := a.list == v.list
-			b := quietButton(c, v.label).Height(a.layout.target(27)).Padding(0, 9).Gap(4).AccessSelected(selected)
+			b := quietButton(c, v.label).Height(a.layout.target(27)).MinWidth(a.layout.target(0)).Padding(0, 9).Gap(4).AccessSelected(selected)
 			color := t.TextMuted
 			if selected {
 				b.Background(t.Background).Border(1, t.Border)

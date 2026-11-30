@@ -273,10 +273,9 @@ func (t *typesetter) item(b *parser.Block) {
 		label = "标记为待办"
 	}
 	p := t.page
-	target := float32(20)
-	if t.page.touch {
-		target = 44
-		t.lines = append(t.lines, editor.LineStyle{Line: t.text.LineOf(start), LineHeight: 44.0 / theme.BodySize})
+	target := t.key.taskTarget
+	if target > 20 {
+		t.lines = append(t.lines, editor.LineStyle{Line: t.text.LineOf(start), LineHeight: target / theme.BodySize})
 	}
 	t.marks = append(t.marks, editor.Replacement{Start: start, End: start + at + 3, Width: target, Interactive: true, Label: label,
 		Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {

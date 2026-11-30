@@ -12,11 +12,12 @@ import (
 )
 
 type Session struct {
-	Current string `json:"current"`
-	Order   Order  `json:"order"`
-	Dark    bool   `json:"dark"`
-	Home    bool   `json:"home,omitempty"`
-	List    bool   `json:"list,omitempty"`
+	Current  string `json:"current"`
+	Order    Order  `json:"order"`
+	Dark     bool   `json:"dark"`
+	Home     bool   `json:"home,omitempty"`
+	List     bool   `json:"list,omitempty"`
+	ZoomStep int    `json:"zoomStep,omitempty"`
 }
 
 type SessionFile struct{ path string }

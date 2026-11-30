@@ -93,6 +93,9 @@ func run(dir string) error {
 				}
 			}),
 		})
+		if runtime.GOOS == "darwin" {
+			bindZoomMenu(mygo.App.Menu(), app.AdjustZoom)
+		}
 		window.OnFocus(func() {
 			if initialSizeHint {
 				initialSizeHint = false
@@ -130,6 +133,21 @@ func run(dir string) error {
 	}
 	persist()
 	return app.Flush()
+}
+
+// AppKit routes these shortcuts through the View menu before the native editor.
+func bindZoomMenu(menu *mygo.Menu, adjust func(int)) {
+	steps := map[mygo.MenuRole]int{mygo.RoleZoomOut: -1, mygo.RoleResetZoom: 0, mygo.RoleZoomIn: 1}
+	for _, group := range menu.Items() {
+		if group.Role != mygo.RoleViewMenu {
+			continue
+		}
+		for _, item := range group.Submenu {
+			if step, ok := steps[item.Role]; ok {
+				item.Click = func(*mygo.MenuItem, *mygo.Window) { adjust(step) }
+			}
+		}
+	}
 }
 
 func paperWindowSize(area mygo.Rectangle) (int, int) {

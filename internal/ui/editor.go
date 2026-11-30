@@ -19,7 +19,6 @@ type page struct {
 	state       editor.State
 	input       ui.Handle
 	markdown    *parser.Document
-	touch       bool
 	inputMethod *textInput
 	ready       bool
 	last        pageLayout
@@ -29,12 +28,13 @@ type page struct {
 }
 
 type pageLayout struct {
-	version uint64
-	buffer  *editor.Buffer
-	caret   editor.Selection
-	width   float32
-	focused bool
-	theme   *editor.Theme
+	version    uint64
+	buffer     *editor.Buffer
+	caret      editor.Selection
+	width      float32
+	taskTarget float32
+	focused    bool
+	theme      *editor.Theme
 }
 
 func newPage(body string) *page {
@@ -65,7 +65,6 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	}
 	p := a.page
 	st := &p.state
-	p.touch = a.layout.touch
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
 	st.OnInput = func(ev ui.InputEvent) bool {
@@ -105,7 +104,10 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	}
 	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
 		contentWidth := max(1, min(theme.Measure, width-2*gutter))
-		k := pageLayout{st.Buffer.Version(), st.Buffer, st.Selection(), contentWidth, st.Focused(), scheme.Editor}
+		k := pageLayout{
+			version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: contentWidth,
+			taskTarget: a.layout.target(20), focused: st.Focused(), theme: scheme.Editor,
+		}
 		if !p.ready || k != p.last {
 			if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {
 				p.markdown.Set(st.Buffer.String())

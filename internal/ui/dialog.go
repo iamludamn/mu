@@ -58,6 +58,7 @@ func (a *App) modal(c *ui.Context) {
 		return
 	}
 	ui.DialogBase(c.Key(int(d.kind)), &d.open, func(back, panel ui.Element) {
+		a.zoomShortcuts(c)
 		t := c.Theme()
 		top, right, bottom, left := c.SafeArea()
 		back.Padding(top, right, bottom, left).Background(ui.RGBA(9, 9, 11, 0.22))

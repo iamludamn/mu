@@ -12,16 +12,20 @@ import (
 type viewport struct {
 	width, height float32
 	touch         bool
+	minTouch      float32
 }
 
 func (v viewport) target(desktop float32) float32 {
 	if v.touch {
-		return max(44, desktop)
+		return max(v.minTouch, desktop)
 	}
 	return desktop
 }
 
 func (a *App) View(c *ui.Context) {
+	zoom := zoomFactors[actualSizeIndex+a.zoomStep]
+	c.SetZoom(zoom)
+	a.layout.minTouch = max(44, 44/zoom)
 	scheme := theme.Light
 	if a.dark {
 		scheme = theme.Dark
@@ -48,6 +52,7 @@ func (a *App) View(c *ui.Context) {
 }
 
 func (a *App) shortcuts(c *ui.Context) {
+	a.zoomShortcuts(c)
 	bind := func(key ui.Key, action func()) {
 		c.OnWindowShortcut(commandKey(), key, func() {
 			if !c.ShortcutRepeated() {

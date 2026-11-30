@@ -14,7 +14,7 @@ func TestProseRendersWithSystemAndBundledFallbacks(t *testing.T) {
 	}
 	for _, sample := range []struct{ text, family string }{
 		{"Ag", ProseFont},
-		{"水位", ProseFont},
+		{"\u6c34\u4f4d", ProseFont}, // "water level" in Simplified Chinese
 		{"\u6c38\u95e8\u9aa8\u76f4", "Source Han Serif CN"},
 	} {
 		regular := glyphMask(sample.text, sample.family, 400, false)

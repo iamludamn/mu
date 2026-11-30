@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"net/url"
 	"path"
 	"strings"
@@ -98,7 +101,11 @@ func (a *App) follow(dest string, services ui.Services) {
 	}
 	if u.Path != "" {
 		if err := a.open(path.Join(path.Dir(a.current), u.Path)); err != nil {
-			a.report(err)
+			if errors.Is(err, fs.ErrNotExist) && (a.draft == nil || !a.draft.State().Dirty) {
+				a.report(fmt.Errorf("找不到链接的笔记「%s」", u.Path))
+			} else {
+				a.report(err)
+			}
 			return
 		}
 	}

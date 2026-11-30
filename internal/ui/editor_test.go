@@ -107,6 +107,10 @@ func TestRestoreSessionAndRevealFilteredNote(t *testing.T) {
 	if err != nil || app.current != "A.md" || app.mode != preview || app.order != store.ByName || !app.dark {
 		t.Fatal(app, err)
 	}
+	app.follow("missing.md", ui.Services{})
+	if app.notice != "找不到链接的笔记「missing.md」" || app.current != "A.md" {
+		t.Fatal(app.notice, app.current)
+	}
 }
 
 // Exercise the editor, command overlay and file handoff through real MyGo input.

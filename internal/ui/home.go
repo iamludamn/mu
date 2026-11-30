@@ -213,7 +213,7 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width float32, now time.Tim
 			ui.Spacer(c)
 			a.more(c, e, b)
 		})
-		ui.Text(c, e.Title()).FontSize(16).FontWeight(600).MaxLines(2).Margin(5, 0, 3, 0)
+		ui.Text(c, e.Title()).Font(theme.ProseFont).FontSize(17).FontWeight(700).MaxLines(2).Margin(5, 0, 3, 0)
 		ui.Row(c).Gap(8).Children(func() {
 			mono(c, relativeTime(e.Modified, now)).Shrink(0)
 			if dir := path.Dir(e.Path); a.titleCounts[e.Title()] > 1 && dir != "." {
@@ -221,7 +221,7 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width float32, now time.Tim
 			}
 		})
 		if e.Excerpt != "" {
-			ui.Text(c, e.Excerpt).FontSize(13).LineHeight(1.55).TextColor(t.TextMuted).MaxLines(4).Margin(12, 0, 0, 0).MinHeight(0)
+			ui.Text(c, e.Excerpt).Font(theme.ProseFont).FontSize(14).LineHeight(1.55).TextColor(t.TextMuted).MaxLines(4).Margin(12, 0, 0, 0).MinHeight(0)
 		}
 	})
 }

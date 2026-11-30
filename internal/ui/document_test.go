@@ -1,14 +1,18 @@
 package ui
 
 import (
-	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
-	"github.com/iamludamn/mu/internal/store"
-	"github.com/iamludamn/mu/internal/theme"
+	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func writingTest(t *testing.T, body string) (*App, *ui.Tester) {
@@ -37,7 +41,7 @@ func TestDocumentTypesetting(t *testing.T) {
 	for i, want := range theme.HeadingSize {
 		found := false
 		for _, s := range p.state.LineStyles() {
-			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == 600 {
+			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == 700 && s.Font.Family == theme.ProseFont {
 				found = true
 			}
 		}
@@ -90,8 +94,79 @@ func TestDocumentListEditing(t *testing.T) {
 	}
 	a.page.inputMethod.ReplaceText(nil, "\n")
 	tt.Frame()
-	if a.text != "- [ ] 回听\n" {
+	if a.text != "- [ ] 回听\n\n" {
 		t.Fatal("native exit", a.text)
+	}
+}
+
+func TestParagraphAfterListOrQuote(t *testing.T) {
+	for _, tc := range []struct {
+		begin, prefix string
+		parent        parser.Kind
+	}{
+		{"- [x] 回听", "", parser.Root},
+		{"1. 回听", "", parser.Root},
+		{"> 回听", "", parser.Root},
+		{"> - 回听", "> ", parser.Quote},
+		{"> > 回听", "> ", parser.Quote},
+	} {
+		t.Run(tc.begin, func(t *testing.T) {
+			a, tt := writingTest(t, tc.begin)
+			a.page.state.Select(len(tc.begin), len(tc.begin))
+			tt.Key(0, ui.KeyEnter)
+			tt.Key(0, ui.KeyEnter)
+			tt.Type("回到河岸。")
+			want := tc.begin + "\n" + strings.TrimSpace(tc.prefix) + "\n" + tc.prefix + "回到河岸。"
+			if a.text != want {
+				t.Fatalf("got %q, want %q", a.text, want)
+			}
+			d := a.page.markdown
+			paragraph := d.Block(d.Len() - 1)
+			if paragraph.Kind != parser.Paragraph || d.Block(paragraph.Parent).Kind != tc.parent {
+				t.Fatalf("new paragraph is inside %s", d.Block(paragraph.Parent).Kind)
+			}
+		})
+	}
+}
+
+func TestEmptyTaskAndCodeGutter(t *testing.T) {
+	body := "```go\n" + strings.Repeat("x\n", 10) + "```\n\n"
+	a, tt := writingTest(t, body)
+	p := a.page
+	if one, ten := p.inputMethod.gutters[1], p.inputMethod.gutters[10]; len(one) != len(ten) || strings.TrimSpace(one) != "1" || strings.TrimSpace(ten) != "10" {
+		t.Fatalf("line numbers %q and %q", one, ten)
+	}
+	p.state.Select(len(body), len(body))
+	tt.Type("[]")
+	tt.Type(" ")
+	if _, ok := tt.Find("标记为完成"); !ok {
+		t.Fatal("empty task has no checkbox")
+	}
+	tt.Type("到河岸")
+	tt.Key(0, ui.KeyEnter)
+	count := 0
+	for _, r := range p.state.Replacements() {
+		if r.Label == "标记为完成" {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatalf("got %d checkboxes after continuing a task", count)
+	}
+}
+
+func TestMarksFollowInlineFaces(t *testing.T) {
+	const raw = "Here is **MMMMM WWWWW** and ~~tide~~.\n"
+	a, tt := writingTest(t, raw)
+	p := a.page
+	p.state.Select(len(raw), len(raw))
+	tt.Frame()
+	layout, mapping := p.inputMethod.lineGeometry(0)
+	x := layout.Caret(sort.SearchInts(mapping, strings.Index(raw, "tide"))).X
+	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Weight: 700}, {Text: " and tide."}}
+	expected := ui.ShapeRichText(spans, p.state.Font, 678).Caret(len("Here is MMMMM WWWWW and ")).X
+	if math.Abs(float64(x-expected)) > 1 {
+		t.Fatalf("strike starts at %g, formatted text starts at %g", x, expected)
 	}
 }
 

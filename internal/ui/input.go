@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -24,12 +25,14 @@ type textInput struct {
 	cached  *editor.Buffer
 	version uint64
 	source  string
+	syntax  editor.Highlighter
 }
 
 func (in *textInput) text() string {
 	b := in.state.Buffer
 	if in.cached != b || in.version != b.Version() {
 		in.cached, in.version, in.source = b, b.Version(), b.String()
+		in.syntax = nil
 	}
 	return in.source
 }
@@ -177,7 +180,17 @@ func (in *textInput) UnmarkText() {
 func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 	b := in.state.Buffer
 	start := b.Offset(editor.Pos{Line: line})
-	end := start + len(b.Line(line))
+	raw := b.Line(line)
+	end := start + len(raw)
+	in.text()
+	if in.syntax == nil && b.Language() != nil && b.Language().Tokenizer != nil {
+		in.syntax = editor.NewTokenHighlighter(b.Language().Tokenizer, b.Snapshot())
+	}
+	var tokens []editor.Token
+	if in.syntax != nil {
+		in.syntax.Highlight(line, 5*time.Millisecond)
+		tokens, _ = in.syntax.Tokens(line, raw, nil)
+	}
 	font := in.state.Font
 	font.LineHeight = in.state.LineHeight
 	for _, style := range in.state.LineStyles() {
@@ -199,17 +212,33 @@ func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 		}
 	}
 	literal := func(a, z int) {
-		s := b.Slice(a, z)
-		if s == "" {
-			return
-		}
-		spans = append(spans, ui.Span{Text: s})
-		for _, r := range s {
-			if r > 0xffff {
+		i := sort.Search(len(tokens), func(i int) bool { return start+tokens[i].End > a })
+		for a < z {
+			next := z
+			span := ui.Span{}
+			if i < len(tokens) {
+				next = min(z, start+tokens[i].End)
+				if theme := in.state.Theme; theme != nil {
+					face := theme.Tokens[tokens[i].Kind]
+					span.Italic = face.Italic
+					if face.Bold {
+						span.Weight = 700
+						if font.Weight >= 700 {
+							span.Weight = 900
+						}
+					}
+				}
+				i++
+			}
+			span.Text = raw[a-start : next-start]
+			spans = append(spans, span)
+			for _, r := range span.Text {
+				if r > 0xffff {
+					mapping = append(mapping, a)
+				}
+				a += utf8.RuneLen(r)
 				mapping = append(mapping, a)
 			}
-			a += utf8.RuneLen(r)
-			mapping = append(mapping, a)
 		}
 	}
 	pos := start

@@ -66,7 +66,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	p := a.page
 	st := &p.state
 	p.touch = a.layout.touch
-	st.Font = ui.Font{Family: scheme.UI.Font, Size: theme.BodySize, Weight: 450}
+	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
 	st.OnInput = func(ev ui.InputEvent) bool {
 		if p.inputMethod.marked != nil {
@@ -99,7 +99,11 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		}
 		return false
 	}
-	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(12, gutter, 12, gutter).Children(func() {
+	top, bottom := float32(24), float32(48)
+	if width < 600 || a.layout.height < 540 {
+		top, bottom = 16, 24
+	}
+	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
 		contentWidth := max(1, min(theme.Measure, width-2*gutter))
 		k := pageLayout{st.Buffer.Version(), st.Buffer, st.Selection(), contentWidth, st.Focused(), scheme.Editor}
 		if !p.ready || k != p.last {

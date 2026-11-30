@@ -43,13 +43,13 @@ func (t *typesetter) table(i int) {
 			continue
 		}
 		header := row == 0
-		weight := 450
+		weight := 400
 		if header {
-			weight = 550
+			weight = 700
 		}
 		h := float32(34)
 		for _, v := range cells {
-			_, th := t.c.MeasureText(max(1, colWidth-18), ui.Span{Text: v.text, Size: theme.BodySize, Weight: weight, Font: t.scheme.UI.Font})
+			_, th := t.c.MeasureText(max(1, colWidth-18), ui.Span{Text: v.text, Size: theme.BodySize, Weight: weight, Font: theme.ProseFont})
 			h = max(h, th+13)
 		}
 		t.lines = append(t.lines, editor.LineStyle{Line: line, LineHeight: float32(math.Ceil(float64(h))) / theme.BodySize})
@@ -73,7 +73,7 @@ func (t *typesetter) table(i int) {
 							cell.Role(ui.RoleColumnHeader)
 						}
 						cell.Children(func() {
-							s := ui.Text(c, v.text).FontSize(theme.BodySize).FontWeight(weight).FillWidth()
+							s := ui.Text(c, v.text).Font(theme.ProseFont).FontSize(theme.BodySize).FontWeight(weight).FillWidth()
 							switch b.Align[j] {
 							case parser.AlignCenter:
 								s.TextAlign(ui.Center)

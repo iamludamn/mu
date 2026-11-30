@@ -56,7 +56,12 @@ func (p *page) writeKey(key string) bool {
 			kept = strings.TrimRight(kept, " \t")
 			kept = kept[:strings.LastIndexByte(kept, '>')]
 		}
-		b.Edit(editor.Edit{Start: at, End: at + len(m[0]), Text: kept})
+		// A blank line prevents the next paragraph from becoming a lazy
+		// continuation of the preceding list item or quotation.
+		if pos.Line > 0 && strings.Trim(b.Line(pos.Line-1), " >\t") != "" {
+			kept = strings.TrimRight(kept, " \t") + "\n" + kept
+		}
+		b.Edit(editor.Edit{Start: at, End: at + len(raw), Text: kept})
 		p.state.Select(at+len(kept), at+len(kept))
 		return true
 	}

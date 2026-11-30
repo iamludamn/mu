@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -36,7 +37,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 		first, last := t.text.LineOf(b.Start), t.text.LineOf(b.End)
 		switch b.Kind {
 		case parser.Heading:
-			font := ui.Font{Size: theme.HeadingSize[b.Level-1], Weight: 600}
+			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 700}
 			for line := first; line <= last; line++ {
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
@@ -55,7 +56,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 			}
 			t.inlines(t.doc.Inlines(i), font)
 		case parser.Paragraph:
-			t.inlines(t.doc.Inlines(i), ui.Font{Size: theme.BodySize, Weight: 400})
+			t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400})
 		case parser.Item:
 			t.item(b)
 		case parser.Quote:
@@ -85,7 +86,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.state.SetInlays(t.inlays)
 	p.inputMethod.gutters = t.gutters
 	p.state.TextBackgrounds = t.tints
-	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
+	t.paint.ink, t.paint.border, t.paint.rail = scheme.UI.Text, scheme.UI.Border, scheme.UI.TextMuted
 	p.decoration = t.paint
 }
 
@@ -101,7 +102,9 @@ func (t *typesetter) paragraphSpacing() {
 		}
 		gap := float32(16)
 		if b.Kind == parser.Heading {
-			gap = [...]float32{32, 32, 24, 22, 22, 22}[b.Level-1]
+			gap = [...]float32{32, 28, 24, 20, 18, 16}[b.Level-1]
+		} else if b.Kind == parser.CodeBlock || b.Kind == parser.Table {
+			gap = 22
 		}
 		t.lines = append(t.lines, editor.LineStyle{Line: line - 1, Font: ui.Font{Size: gap}, LineHeight: 1})
 	}
@@ -143,16 +146,22 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 
 func (t *typesetter) codeBlock(b *parser.Block, first, last int) {
 	t.paint.boxes = append(t.paint.boxes, blockRule{first: first, last: last})
-	content := 0
+	from, to := first, last
+	if b.Fenced {
+		from++
+		if !b.Open && last > first && closingFence(t.text.Slice(b.Start, t.text.LineEnd(first)), strings.TrimLeft(t.text.Line(last), " >\t")) {
+			to--
+		}
+	}
+	digits := len(strconv.Itoa(max(1, to-from+1)))
 	for line := first; line <= last; line++ {
-		fence := b.Fenced && (line == first || line == last && !b.Open && closingFence(t.text.Slice(b.Start, t.text.LineEnd(first)), strings.TrimLeft(t.text.Line(last), " >\t")))
+		fence := line < from || line > to
 		style := editor.LineStyle{Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.CodeSize, Weight: 400}, LineHeight: theme.CodeLeading}
 		if fence && !t.editingLine(line) {
 			t.hide(t.text.LineStart(line), t.text.LineEnd(line))
-			style.Font.Size, style.LineHeight = 8, 1
+			style.Font.Size, style.LineHeight = 12, 1
 		} else if !fence {
-			content++
-			label := fmt.Sprintf("  %d   ", content)
+			label := fmt.Sprintf("  %*d   ", digits, line-from+1)
 			t.gutters[line] = label
 			t.inlays = append(t.inlays, editor.Inlay{Offset: t.text.LineStart(line), Text: label})
 		}
@@ -212,11 +221,20 @@ func (t *typesetter) item(b *parser.Block) {
 	if len(s) < 2 {
 		return
 	}
-	if b.Task == parser.NoTask {
-		cut := strings.IndexAny(s, " \t")
-		if cut < 1 {
-			return
+	cut := strings.IndexAny(s, " \t")
+	if cut < 1 {
+		return
+	}
+	task := b.Task
+	if task == parser.NoTask {
+		switch strings.Trim(s[cut:], " \t") {
+		case "[ ]":
+			task = parser.Unchecked
+		case "[x]", "[X]":
+			task = parser.Checked
 		}
+	}
+	if task == parser.NoTask {
 		stop := start + cut
 		for stop < end && (s[stop-start] == ' ' || s[stop-start] == '\t') {
 			stop++
@@ -239,7 +257,9 @@ func (t *typesetter) item(b *parser.Block) {
 		}
 		width := float32(24 + depth*12)
 		t.marks = append(t.marks, editor.Replacement{Start: start, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-			e.Row().Justify(ui.End).Padding(0, 7, 0, 0).Children(func() { ui.Text(c, mark).SingleLine().FontSize(theme.BodySize).TextColor(c.Theme().TextMuted) })
+			e.Row().Justify(ui.End).Padding(0, 7, 0, 0).Children(func() {
+				ui.Text(c, mark).SingleLine().Font(theme.ProseFont).FontSize(theme.BodySize).TextColor(c.Theme().TextMuted)
+			})
 		}})
 		return
 	}
@@ -247,7 +267,7 @@ func (t *typesetter) item(b *parser.Block) {
 	if at < 0 || at+2 >= len(s) || s[at+2] != ']' {
 		return
 	}
-	done := b.Task == parser.Checked
+	done := task == parser.Checked
 	label := "标记为完成"
 	if done {
 		label = "标记为待办"
@@ -300,7 +320,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 				t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 5, Interactive: true, Label: "脚注 " + v.Text,
 					Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 						e.AlignItems(ui.Start).Children(func() {
-							ui.ButtonBase(c).KeepFocus().FillWidth().Role(ui.RoleLink).Label("脚注 " + v.Text).Children(func() { mono(c, v.Text).TextColor(theme.Blue) }).
+							ui.ButtonBase(c).KeepFocus().FillWidth().Role(ui.RoleLink).Label("脚注 " + v.Text).Children(func() { mono(c, v.Text).TextColor(c.Theme().Focus) }).
 								OnClick(func() {
 									p.inputMethod.UnmarkText()
 									p.state.Select(pos, pos)
@@ -367,7 +387,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			if label == "" || t.text.LineOf(v.Start) != t.text.LineOf(v.End) {
 				continue
 			}
-			w, _ := t.c.MeasureText(0, ui.Span{Text: label, Font: t.scheme.UI.Font, Size: font.Size, Weight: font.Weight})
+			w, _ := t.c.MeasureText(0, ui.Span{Text: label, Font: font.Family, Size: font.Size, Weight: font.Weight})
 			// A long link keeps the editor's normal wrapping and editable source.
 			if w > t.key.width-32 {
 				continue
@@ -379,7 +399,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 					e.Children(func() {
 						ui.ButtonBase(c).Fill().Justify(ui.Start).KeepFocus().Role(ui.RoleLink).Label(label).Cursor(ui.CursorPointer).
 							Children(func() {
-								ui.Text(c, label).FontSize(font.Size).FontWeight(font.Weight).SingleLine().TextColor(theme.Blue)
+								ui.Text(c, label).Font(font.Family).FontSize(font.Size).FontWeight(font.Weight).SingleLine().TextColor(c.Theme().Focus)
 							}).
 							OnClick(func() { follow(v.Dest, services) })
 					})
@@ -418,7 +438,7 @@ func (t *typesetter) codeSpan(v parser.Inline, font ui.Font) bool {
 	if t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End {
 		return false
 	}
-	size := font.Size * 0.9375
+	size := font.Size * 0.875
 	w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Font: theme.Mono, Size: size})
 	if w+8 > t.key.width-26 {
 		return false

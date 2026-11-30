@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 type App struct {
@@ -39,6 +40,9 @@ type App struct {
 }
 
 func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
+	if err := theme.PrepareFonts(); err != nil {
+		return nil, err
+	}
 	a := &App{
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
 		dark: saved.Dark, list: saved.List, layout: viewport{touch: runtime.GOOS == "ios"},

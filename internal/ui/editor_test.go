@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func TestConflictRecovery(t *testing.T) {
@@ -408,7 +409,7 @@ func TestNestedMarkdownDecorations(t *testing.T) {
 	st := &a.page.state
 	var headingLines int
 	for _, l := range st.LineStyles() {
-		if l.Font.Size == 22 {
+		if l.Font.Family == theme.ProseFont && l.Font.Size == theme.HeadingSize[0] {
 			headingLines++
 		}
 	}

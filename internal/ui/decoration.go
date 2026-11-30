@@ -13,9 +13,9 @@ type textRule struct {
 	rects      map[int][]ui.Rect
 }
 type documentPaint struct {
-	rails, boxes []blockRule
-	marks        []textRule
-	ink, border  ui.Color
+	rails, boxes      []blockRule
+	marks             []textRule
+	ink, border, rail ui.Color
 }
 
 func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
@@ -35,7 +35,7 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 			continue
 		}
 		y, end := top(b.first), top(b.last+1)
-		painter.Fill(ui.Rect{X: x + float32(b.depth)*16, Y: y + 1, W: 4, H: max(1, end-y-2)}, p.decoration.border, 2)
+		painter.Fill(ui.Rect{X: x + float32(b.depth)*16, Y: y + 1, W: 4, H: max(1, end-y-2)}, p.decoration.rail, 2)
 	}
 	for i := range p.decoration.marks {
 		s := &p.decoration.marks[i]

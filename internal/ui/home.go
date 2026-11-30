@@ -21,7 +21,9 @@ func (a *App) homepage(c *ui.Context) {
 		ui.Row(c).Height(max(28, bar.Height)).Shrink(0).DragWindow()
 		ui.Column(c).Grow(1).MinHeight(0).Padding(0, margin).Children(func() {
 			ui.Row(c).Height(a.layout.target(42)).Gap(10).Children(func() {
-				ui.Text(c, "Mu").FontSize(27).FontWeight(650).Grow(1).DragWindow()
+				ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).DragWindow().Children(func() {
+					ui.Icon(c, wordmark).Size(64, 32).Shrink(0).Label("Mu").TextColor(t.Text)
+				})
 				image, label := moonIcon, "切换到暗色主题"
 				if a.dark {
 					image, label = sunIcon, "切换到亮色主题"
@@ -183,17 +185,16 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 
 func (a *App) blankNote(c *ui.Context, width, height float32) {
 	t := c.Theme()
-	b := quietButton(c.Key("compose"), "新建笔记").Width(width).Height(height).
+	b := quietButton(c.Key("compose"), "新建笔记").Width(width).Height(height).Center().Tooltip("新建笔记 "+shortcut("N")).
 		KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
+	size := float32(27)
 	if a.list {
-		b.Justify(ui.Start).Padding(0, 8).Radius(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+		size = 22
+		b.Radius(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
 	} else {
-		b.Column().AlignItems(ui.Start).Justify(ui.Start).Padding(15, 16).
-			Border(1, t.Border).BorderStyle(ui.BorderDashed)
+		b.Border(1, t.Border).BorderStyle(ui.BorderDashed)
 	}
-	b.Children(func() {
-		ui.Text(c, "新建笔记…").Font(theme.ProseFont).FontSize(16).TextColor(t.TextMuted).SingleLine()
-	})
+	b.Children(func() { icon(c, plusIcon, size, t.TextMuted) })
 }
 
 func (a *App) noteButton(c *ui.Context, e store.Entry) ui.Element {

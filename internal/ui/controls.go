@@ -4,6 +4,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/assets"
 	"github.com/iamludamn/mu/internal/theme"
 )
 
@@ -12,6 +13,8 @@ func glyph(shape string) *ui.SVG {
 }
 
 var (
+	wordmark    = ui.MustParseSVG(assets.Wordmark)
+	plusIcon    = glyph(`<path d="M12 4v16M4 12h16"/>`)
 	checkIcon   = glyph(`<path d="m4 12 5 5L20 6"/>`)
 	homeIcon    = glyph(`<path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9"/>`)
 	gridIcon    = glyph(`<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><rect x="14" y="14" width="6.5" height="6.5" rx="1"/>`)

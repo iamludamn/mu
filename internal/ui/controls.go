@@ -23,6 +23,7 @@ var (
 	fileIcon    = glyph(`<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h5"/>`)
 	chevronIcon = glyph(`<path d="m6 9 6 6 6-6"/>`)
 	composeIcon = glyph(`<path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 14l1-4 7.6-7.6a1.4 1.4 0 0 1 2 2L13 12.9z"/>`)
+	outlineIcon = glyph(`<path d="M4 5h15M8 10h12M8 15h9M4 20h15"/>`)
 	sortIcon    = glyph(`<path d="M4 6h11M4 11h8M4 16h5m9-9v13m-3-3 3 3 3-3"/>`)
 	moreIcon    = glyph(`<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>`)
 	moonIcon    = glyph(`<path d="M20 14a8.5 8.5 0 0 1-10-10 8.5 8.5 0 1 0 10 10Z"/>`)

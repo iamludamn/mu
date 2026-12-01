@@ -26,18 +26,6 @@ func (a *App) titleDetail(e store.Entry) string {
 func (a *App) noteNav(c *ui.Context) {
 	t, bar := c.Theme(), c.TitleBar()
 	nav := ui.Row(c.Key("note-nav")).Height(a.layout.target(38)+8).Padding(4, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
-	nav.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		page := a.page
-		st := &page.state
-		if st.Focused() && (a.layout.touch || !page.reading || page.readingVersion != st.Buffer.Version() || page.inputMethod.marked != nil) {
-			return
-		}
-		extent := st.LineTop(st.Buffer.LineCount()) - st.ViewportHeight()
-		if st.ViewportHeight() > 0 && extent > 0 && st.ScrollY() > 0 {
-			width := r.W * float32(min(1, st.ScrollY()/extent))
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - 1, W: width, H: 1}, t.Text.Alpha(0.32), 0)
-		}
-	})
 	nav.Children(func() {
 		if a.layout.touch && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
@@ -53,7 +41,7 @@ func (a *App) noteNav(c *ui.Context) {
 		}
 		name := entry.Title()
 		editing := a.layout.touch && a.page.state.Focused()
-		room := a.layout.width - bar.Left - bar.Right - 29 - 2*a.layout.target(26)
+		room := a.layout.width - bar.Left - bar.Right - 32 - 3*a.layout.target(26)
 		if editing {
 			room -= a.layout.target(44) + 6
 		}
@@ -72,6 +60,7 @@ func (a *App) noteNav(c *ui.Context) {
 			}
 		})
 
+		a.documentOutline(c)
 		a.tool(c.Key("compose"), composeIcon, "New note").Tooltip("New note "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
 		a.tool(c.Key("home"), homeIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
 		ui.PopoverBase(c.Key("recent-notes"), b, &a.picker, func(panel ui.Element) {

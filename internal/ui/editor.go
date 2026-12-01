@@ -16,17 +16,17 @@ import (
 )
 
 type page struct {
-	state          editor.State
-	input          ui.Handle
-	markdown       *parser.Document
-	inputMethod    *textInput
-	reading        bool
-	readingVersion uint64
-	ready          bool
-	last           pageLayout
-	decoration     documentPaint
-	assets         map[string]ui.ImageSource
-	imageFile      func(string) ([]byte, error)
+	state       editor.State
+	input       ui.Handle
+	markdown    *parser.Document
+	inputMethod *textInput
+	outlineOpen bool
+	headings    []documentHeading
+	ready       bool
+	last        pageLayout
+	decoration  documentPaint
+	assets      map[string]ui.ImageSource
+	imageFile   func(string) ([]byte, error)
 }
 
 type pageLayout struct {
@@ -71,16 +71,6 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	st.Theme = scheme.Editor
 	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	st.OnInput = func(ev ui.InputEvent) bool {
-		switch ev.Kind {
-		case ui.InputScroll:
-			p.reading = true
-			p.readingVersion = st.Buffer.Version()
-		case ui.InputKeyDown:
-			p.reading = ev.Key == ui.KeyPageUp || ev.Key == ui.KeyPageDown
-			p.readingVersion = st.Buffer.Version()
-		case ui.InputText, ui.InputCommand, ui.InputCompose, ui.InputPointerDown:
-			p.reading = false
-		}
 		if a.layout.touch && ev.Kind == ui.InputZoom {
 			a.pinchZoom(ev.Scale)
 			return true
@@ -128,6 +118,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		if !p.ready || k != p.last {
 			if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {
 				p.markdown.Set(st.Buffer.String())
+				p.indexHeadings()
 			}
 			p.typeset(c, k, scheme, a.follow)
 			p.ready, p.last = true, k

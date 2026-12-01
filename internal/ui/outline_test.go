@@ -1,0 +1,73 @@
+package ui
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestOutlineIndexesRenderedHeadingsAndJumps(t *testing.T) {
+	gap := strings.Repeat("Riverbank.\n\n", 36)
+	a, tt := writingTest(t, "# Walk\n\n```md\n## Code sample\n```\n\n"+gap+"River **notes**\n------------\n\n### Bridge\n\n"+gap+"## Bridge\n\n"+gap)
+	headings := a.page.headings
+	if len(headings) != 4 || headings[1].title != "River notes" || headings[1].level != 2 || headings[2].title != "Bridge" || headings[3].title != "Bridge" || headings[2].line >= headings[3].line {
+		t.Fatalf("unexpected outline: %+v", headings)
+	}
+	selection := a.page.state.Selection()
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	if !slices.Equal(tt.Menu(), []string{"Walk", "River notes", "Bridge", "Bridge"}) {
+		t.Fatalf("menu: %v", tt.Menu())
+	}
+	if err := tt.ChooseMenuItem("River notes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if st := &a.page.state; st.ScrollY() != st.LineTop(headings[1].line) || st.Selection() != selection || a.page.outlineOpen {
+		t.Fatalf("jump: scroll=%v want=%v selection=%+v open=%t", st.ScrollY(), st.LineTop(headings[1].line), st.Selection(), a.page.outlineOpen)
+	}
+}
+
+func TestOutlineReflectsUnsavedEdits(t *testing.T) {
+	_, tt := writingTest(t, "")
+	if err := tt.Click("Document outline"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(tt.Menu(), "No headings") {
+		t.Fatal(tt.Menu())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if err := tt.Click("Note body"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("# Fresh title")
+	if err := tt.Click("Document outline"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(tt.Menu(), []string{"Fresh title"}) {
+		t.Fatal(tt.Menu())
+	}
+}
+
+func TestTouchOutlineJumpKeepsKeyboardDismissed(t *testing.T) {
+	a, tt := writingTest(t, "# Walk\n\n"+strings.Repeat("Field recording.\n\n", 50)+"## Next stop\n\n"+strings.Repeat("Riverbank.\n\n", 50))
+	a.layout.touch = true
+	tt.SetSize(480, 740)
+	tap := func(label string) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok || r.H < 44 {
+			t.Fatalf("missing touch target %q: %+v", label, r)
+		}
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		tt.FingerDown(x, y)
+		tt.FingerUp(x, y)
+	}
+	tap("Dismiss keyboard")
+	tap("Document outline")
+	tap("Next stop")
+	if a.page.outlineOpen || a.page.state.Focused() || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[1].line) {
+		t.Fatal("touch jump did not return to the target in reading mode")
+	}
+}

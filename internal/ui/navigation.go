@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"path"
 	"strings"
 	"time"
@@ -84,5 +85,39 @@ func (a *App) noteNav(c *ui.Context) {
 				}).OnClick(func() { a.picker = false; a.report(a.open(e.Path)) })
 			}).Grow(1).MinHeight(0)
 		})
+	})
+}
+
+// The writing margin keeps the gesture outside selectable text.
+func (a *App) backEdge(c *ui.Context, gutter float32) {
+	zoom := zoomFactors[actualSizeIndex+a.zoomStep]
+	edge := ui.Box(c.Key("back-edge")).Absolute().Left(0).Top(0).Bottom(0).Width(min(gutter, 24/zoom))
+	edge.PointerPosition()
+	type swipe struct {
+		start  ui.Point
+		active bool
+	}
+	drag := ui.Local(edge, "swipe", func() swipe { return swipe{} })
+	edge.HandleInput(func(ev ui.InputEvent) bool {
+		dx := (ev.X - drag.start.X) * zoom
+		dy := float32(math.Abs(float64(ev.Y-drag.start.Y))) * zoom
+		switch ev.Kind {
+		case ui.InputPointerDown:
+			drag.start = ui.Point{X: ev.X, Y: ev.Y}
+			drag.active = ev.Button == 0
+			return drag.active
+		case ui.InputPointerMove:
+			if dy > 12 && dy > dx {
+				drag.active = false
+			}
+		case ui.InputPointerUp:
+			back := drag.active && !ev.Canceled && dx >= 64 && dx >= 2*dy
+			drag.active = false
+			if back {
+				a.showHome()
+			}
+			return back
+		}
+		return false
 	})
 }

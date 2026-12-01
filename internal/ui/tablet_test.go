@@ -286,3 +286,29 @@ func TestHoldNoteForActions(t *testing.T) {
 		})
 	}
 }
+
+func TestSwipeFromWritingEdge(t *testing.T) {
+	a, tt := writingTest(t, "Draft")
+	a.layout.touch = true
+	tt.SetSize(744, 1133)
+	tt.Type(" updated")
+	want := a.text
+	swipe := func(x, y, dx, dy float32) {
+		tt.FingerDown(x, y)
+		tt.FingerMove(x+dx, y+dy)
+		tt.FingerUp(x+dx, y+dy)
+	}
+	swipe(4, 250, 16, 0)
+	swipe(4, 250, 8, 120)
+	swipe(180, 250, 120, 4)
+	if a.home {
+		t.Fatal("non-edge or incomplete gesture navigated")
+	}
+	swipe(4, 250, 120, 4)
+	if !a.home {
+		t.Fatal("edge swipe did not return to library")
+	}
+	if got, err := a.files.Read("A.md"); err != nil || got != want {
+		t.Fatal(got, err)
+	}
+}

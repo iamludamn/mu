@@ -125,6 +125,9 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		if st.Focused() != k.focused {
 			c.Invalidate()
 		}
+		if a.layout.touch && !a.dialog.open && !a.picker {
+			a.backEdge(c, gutter)
+		}
 		if a.focusEditor && !a.dialog.open {
 			e.Focus()
 			a.focusEditor = false

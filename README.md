@@ -74,6 +74,8 @@ Tap the page to bring up the system keyboard. Notes appear in **Files → On My 
 
 ### iPad gestures
 
+- Swipe right from the left edge of the writing area and release to save and return to the library.
+
 - Pinch with two fingers on the note body to adjust the workspace zoom from 75% to 200%. Mu remembers the zoom for that workspace.
 - At the top of the library, pull down and release to rescan the notes folder. Use this after adding or editing Markdown files in Files. It works in both Cards and List.
 - Touch and hold a note in either library view to open its Rename and Delete menu. Deletion asks for confirmation.

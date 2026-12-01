@@ -107,10 +107,12 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tt.Frame()
 	tap("A.md")
 	tap("Switch notes")
-	if bounds("New note").Y >= bounds("Today").Y {
-		t.Fatal("new note must precede recent notes")
+	if bounds("New note").Y >= bounds("A.md").Y || bounds("A.md").Y >= bounds("B.md").Y {
+		t.Fatal("expected new note followed by notes in descending edit time")
 	}
-	bounds("Previous 30 days")
+	if _, ok := tt.Find("Previous 30 days"); ok {
+		t.Fatal("unexpected date grouping in note switcher")
+	}
 	tap("Switch notes")
 	if app.picker {
 		t.Fatal("switcher did not toggle closed")

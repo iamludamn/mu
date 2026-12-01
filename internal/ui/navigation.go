@@ -4,7 +4,6 @@ import (
 	"math"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
@@ -57,33 +56,17 @@ func (a *App) noteNav(c *ui.Context) {
 		})
 
 		ui.PopoverBase(c.Key("recent-notes"), b, &a.picker, func(panel ui.Element) {
-			now := time.Now()
-			dates := datesAt(now)
-			c.After(dates.tomorrow.Sub(now))
-			groups := 0
-			for i, e := range a.recent {
-				if i == 0 || dates.group(e.Modified) != dates.group(a.recent[i-1].Modified) {
-					groups++
-				}
-			}
 			row := a.layout.target(34)
-			height := min(float32(1+len(a.recent))*row+float32(groups)*30+12, min(404, max(68, a.layout.height-70)))
+			height := min(float32(1+len(a.recent))*row+13, min(404, max(68, a.layout.height-70)))
 			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("Recent notes").Width(min(286, a.layout.width-24)).
-				Margin(4, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
+				Margin(8, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 			quietButton(c.Key("compose"), "New note").Height(row).Shrink(0).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).KeyShortcuts(commandKey(), ui.KeyN).Children(func() {
 				icon(c, plusIcon, 14, t.TextMuted)
 				ui.Text(c, "New note").FontSize(14)
 			}).OnClick(func() { a.picker = false; a.newNote() })
+			ui.Box(c).Height(1).FillWidth().Shrink(0).Background(t.Border)
 			ui.List(c, nil, len(a.recent), func(i int) {
 				e := a.recent[i]
-				group := dates.group(e.Modified)
-				if i == 0 || group != dates.group(a.recent[i-1].Modified) {
-					h := ui.Row(c).Height(30).Padding(0, 9)
-					if i > 0 {
-						h.BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
-					}
-					h.Children(func() { ui.Text(c, group).FontSize(11).TextColor(t.TextMuted) })
-				}
 				quietButton(c, e.Path).Height(row).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).
 					AccessSelected(e.Path == a.current).Description(e.Title()).Tooltip(e.Path).Children(func() {
 					ui.Text(c, e.Title()).Grow(1).MinWidth(0).FontSize(14).SingleLine()

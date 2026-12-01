@@ -4,6 +4,7 @@ import (
 	"math"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
@@ -40,11 +41,8 @@ func (a *App) noteNav(c *ui.Context) {
 		if !ok {
 			entry = store.Entry{Path: a.current}
 		}
-		b := quietButton(c.Key("switch"), "Switch notes").Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
+		b := ui.ButtonBase(c.Key("switch")).Label("Switch notes").Cursor(ui.CursorPointer).Background(ui.Transparent).Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
 			Height(buttonSize).MinWidth(buttonSize).MaxWidth(max(buttonSize, (a.layout.width-bar.Left-bar.Right)*.55)).Padding(0, 4, 0, 8).Gap(4)
-		if a.picker {
-			b.Background(t.SurfaceHover)
-		}
 		b.Children(func() {
 			ui.Text(c, entry.Title()).FontSize(13).TextColor(t.TextMuted).SingleLine().MinWidth(0)
 			icon(c, chevronIcon, 12, t.TextMuted)
@@ -56,10 +54,13 @@ func (a *App) noteNav(c *ui.Context) {
 		})
 
 		ui.PopoverBase(c.Key("recent-notes"), b, &a.picker, func(panel ui.Element) {
+			now := time.Now()
+			dates := datesAt(now)
+			c.After(dates.tomorrow.Sub(now))
 			row := a.layout.target(34)
 			height := min(float32(1+len(a.recent))*row+13, min(404, max(68, a.layout.height-70)))
 			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("Recent notes").Width(min(286, a.layout.width-24)).
-				Margin(8, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
+				Margin(8, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Background.Mix(t.Text, .30)).Clip()
 			quietButton(c.Key("compose"), "New note").Height(row).Shrink(0).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).KeyShortcuts(commandKey(), ui.KeyN).Children(func() {
 				icon(c, plusIcon, 14, t.TextMuted)
 				ui.Text(c, "New note").FontSize(14)
@@ -73,8 +74,11 @@ func (a *App) noteNav(c *ui.Context) {
 					if detail := a.titleDetail(e); detail != "" {
 						mono(c, detail).MaxWidth(88)
 					}
+					mono(c, dates.stamp(e.Modified)).SingleLine().Shrink(0)
 					if e.Path == a.current {
 						icon(c, checkIcon, 13, t.TextMuted)
+					} else {
+						ui.Box(c).Width(13).Shrink(0)
 					}
 				}).OnClick(func() { a.picker = false; a.report(a.open(e.Path)) })
 			}).Scrollbars(false).Grow(1).MinHeight(0)

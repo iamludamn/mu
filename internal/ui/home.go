@@ -217,6 +217,12 @@ func (a *App) libraryButton(c *ui.Context, label string, fill ui.Color) ui.Eleme
 	if a.list {
 		radius = 3
 	}
+	if a.palette == theme.Paper && fill == t.Surface {
+		fill = ui.RGB(255, 254, 250).Alpha(0.46)
+		if a.dark {
+			fill = ui.RGB(255, 253, 248).Alpha(0.075)
+		}
+	}
 	b := ui.ButtonBase(c).Label(label).Cursor(ui.CursorPointer).Radius(radius).
 		Background(fill).Border(1, t.Border).FocusRing(true).FocusRingColor(t.Focus).FocusRingOffset(-2)
 	ink := ui.RGB(30, 27, 24).Alpha(0.14)

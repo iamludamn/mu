@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"math"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -23,7 +24,32 @@ func TestLibraryPaletteSurfaces(t *testing.T) {
 			t.Fatalf("missing %s", label)
 		}
 		// Sample the inset margin, clear of the stroke, text and icons.
-		got := tt.Image().RGBAAt(int(r.X+4), int(r.Y+r.H/2))
+		pixels := tt.Image()
+		x, y := int(r.X+4), int(r.Y+r.H/2)
+		got := pixels.RGBAAt(x, y)
+		if app.palette == theme.Paper && (label == "A.md" || label == "New note" && app.list) {
+			base := app.Scheme().UI.Background
+			wash, alpha := ui.RGB(255, 254, 250), 0.46
+			if app.dark {
+				wash, alpha = ui.RGB(255, 253, 248), 0.075
+			}
+			expected := base.Mix(wash, float32(alpha))
+			varied := false
+			for dy := -6; dy <= 6; dy++ {
+				pixel := pixels.RGBAAt(x, y+dy)
+				varied = varied || pixel != got
+				limit := math.Ceil(11*(1-alpha)) + 1
+				for _, diff := range []int{int(pixel.R) - int(expected.R), int(pixel.G) - int(expected.G), int(pixel.B) - int(expected.B)} {
+					if math.Abs(float64(diff)) > limit {
+						t.Fatalf("%s: paper wash %v outside grain range around %v", label, pixel, expected)
+					}
+				}
+			}
+			if !varied {
+				t.Fatalf("%s: missing paper grain", label)
+			}
+			return
+		}
 		if app.palette == theme.Paper && want == app.Scheme().UI.Background && sandpaperPixel(got, want) {
 			return
 		}

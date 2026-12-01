@@ -3,9 +3,11 @@ package ui
 import (
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func sandpaperPixel(c color.RGBA, base ui.Color) bool {
@@ -63,5 +65,33 @@ func TestSandpaperOnLibraryAndTable(t *testing.T) {
 	}
 	if s, err := a.files.Read("A.md"); s != note || err != nil {
 		t.Fatal("appearance changed note", err)
+	}
+}
+
+func TestReadingProgressFollowsScrollAndHidesForInput(t *testing.T) {
+	app, tt := writingTest(t, strings.Repeat("Walk along the river.\n\n", 85))
+	app.setAppearance(theme.Classic, false)
+	tt.Frame()
+	pixel := func() color.RGBA { return tt.Image().RGBAAt(2, 45) }
+	blank := pixel()
+	tt.Scroll(300, 300, 0, 500)
+	tt.Frame()
+	if app.page.state.ScrollY() <= 0 || pixel() == blank {
+		t.Fatal("scrolling did not show reading progress")
+	}
+	tt.Scroll(300, 300, 0, -1000)
+	tt.Frame()
+	if app.page.state.ScrollY() != 0 || pixel() != blank {
+		t.Fatal("progress stayed visible at the start")
+	}
+	tt.Key(0, ui.KeyPageDown)
+	tt.Frame()
+	if pixel() == blank {
+		t.Fatal("page down did not show progress")
+	}
+	tt.Type("x")
+	tt.Frame()
+	if pixel() != blank {
+		t.Fatal("progress stayed visible during input")
 	}
 }

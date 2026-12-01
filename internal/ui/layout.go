@@ -45,6 +45,15 @@ func (a *App) View(c *ui.Context) {
 					p.ImageRegion(tile, part, ui.Rect{X: r.X + x, Y: r.Y + y, W: part.W, H: part.H}, ui.ImageOptions{})
 				}
 			}
+			if !a.home && r.W >= theme.Measure+200 {
+				margin := (r.W - theme.Measure - 96) / 2
+				color := scheme.UI.Text.Alpha(0.065)
+				if a.dark {
+					color = ui.RGB(0, 0, 0).Alpha(0.22)
+				}
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: margin, H: r.H}, color, 0)
+				p.Fill(ui.Rect{X: r.X + r.W - margin, Y: r.Y, W: margin, H: r.H}, color, 0)
+			}
 		})
 	}
 	root.Children(func() {

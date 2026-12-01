@@ -59,6 +59,17 @@ func (t *typesetter) table(i int) {
 		rows = append(rows, row)
 	}
 	fitTableColumns(widths, room, inset)
+	// Snap shared column boundaries cumulatively so fractional widths do not
+	// spread a vertical rule over two pixels at the default zoom.
+	var edge, snapped float32
+	for j, w := range widths {
+		edge += w
+		next := float32(math.Round(float64(edge)))
+		if j == len(widths)-1 {
+			next = room
+		}
+		widths[j], snapped = next-snapped, next
+	}
 	rule := t.scheme.UI.Background.Mix(t.scheme.UI.Text, 0.20)
 	p := t.page
 	for n, row := range rows {
@@ -78,15 +89,11 @@ func (t *typesetter) table(i int) {
 			}
 		}
 		height := max(t.key.taskTarget, float32(math.Ceil(float64(textHeight)))+2*tablePadY+1+top)
-		rowRule := rule
-		if n == 0 {
-			rowRule = t.scheme.UI.Background.Mix(t.scheme.UI.Text, .4)
-		}
 		t.lines = append(t.lines, editor.LineStyle{Line: row.line, LineHeight: height / theme.BodySize})
 		t.marks = append(t.marks, editor.Replacement{
 			Start: t.text.LineStart(row.line), End: t.text.LineEnd(row.line), Width: width, Interactive: true,
 			Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rowRule).Children(func() {
+				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rule).Children(func() {
 					for j, cell := range row.cells {
 						btn := ui.ButtonBase(c).KeepFocus().Column().AlignItems(ui.Stretch).Justify(ui.Start).
 							Width(widths[j]).MinWidth(0).Padding(tablePadY, padX).BorderWidth(0, 1, 0, 0).BorderColor(rule).

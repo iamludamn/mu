@@ -61,7 +61,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	if app.home || app.current != "B.md" {
 		t.Fatal("note did not open")
 	}
-	for _, name := range []string{"Switch notes", "Document outline", "New note", "Back to library"} {
+	for _, name := range []string{"Switch notes", "New note", "Back to library"} {
 		r := bounds(name)
 		if r.W < 44 || r.H < 44 || r.X < 744/2 || r.Y < 24 {
 			t.Fatalf("note navigation %s: %+v", name, r)
@@ -71,6 +71,10 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 		if _, ok := tt.Find(name); ok {
 			t.Fatalf("%q on writing surface", name)
 		}
+	}
+	outline := bounds("Document outline")
+	if outline.W < 44 || outline.H < 44 || outline.X+outline.W >= 744/2 {
+		t.Fatal("expected left-side outline control", outline)
 	}
 	tap("Note body")
 	tt.Type("An unfinished sentence")

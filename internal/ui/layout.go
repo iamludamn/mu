@@ -45,7 +45,7 @@ func (a *App) View(c *ui.Context) {
 					p.ImageRegion(tile, part, ui.Rect{X: r.X + x, Y: r.Y + y, W: part.W, H: part.H}, ui.ImageOptions{})
 				}
 			}
-			if !a.home && r.W >= theme.Measure+200 {
+			if !a.home && !a.page.outlineOpen && r.W >= theme.Measure+200 {
 				margin := (r.W - theme.Measure - 96) / 2
 				color := scheme.UI.Text.Alpha(0.065)
 				if a.dark {
@@ -63,7 +63,19 @@ func (a *App) View(c *ui.Context) {
 		} else {
 			a.noteNav(c)
 			a.messages(c, state)
-			a.workspace(c, scheme)
+			ui.Row(c).Fill().MinHeight(0).Children(func() {
+				width := a.layout.width
+				compact := width < 640
+				if a.page.outlineOpen && !compact {
+					a.outlinePanel(c, false)
+					width -= outlineWidth
+				}
+				a.workspace(c, scheme, width)
+				if a.page.outlineOpen && compact {
+					ui.ButtonBase(c.Key("dismiss-outline")).Label("Close outline").Absolute().Left(0).Right(0).Top(0).Bottom(0).Background(scheme.UI.Text.Alpha(.08)).OnClick(func() { a.page.outlineOpen = false })
+					a.outlinePanel(c, true)
+				}
+			})
 		}
 	})
 	a.modal(c)

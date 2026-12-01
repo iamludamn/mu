@@ -1,12 +1,10 @@
 package ui
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
-	"github.com/iamludamn/mu/internal/theme"
 )
 
 type documentHeading struct {
@@ -29,26 +27,34 @@ func (p *page) indexHeadings() {
 	}
 }
 
-func (a *App) documentOutline(c *ui.Context) {
+const outlineWidth = 212
+
+func (a *App) outlineButton(c *ui.Context) {
 	p := a.page
+	toggle := func() { a.picker = false; p.outlineOpen = !p.outlineOpen }
 	if !a.dialog.open {
 		c.OnWindowShortcut(commandKey()|ui.Shift, ui.KeyO, func() {
 			if !c.ShortcutRepeated() {
-				a.picker = false
-				p.outlineOpen = !p.outlineOpen
+				toggle()
 			}
 		})
+		if p.outlineOpen && !a.picker {
+			c.OnWindowShortcut(0, ui.KeyEscape, func() { p.outlineOpen = false })
+		}
 	}
-	opts := endMenu(c.Theme())
-	opts.Open = &p.outlineOpen
-	opts.Panel = func(panel ui.Element) {
-		panel.Background(c.Theme().Background).Border(1, c.Theme().Border).Radius(theme.Radius).NoShadow()
-		panel.Label("Document outline").Width(min(272, a.layout.width-24)).MaxHeight(min(400, a.layout.height-64)).Scrollbars(false)
+	a.tool(c.Key("outline"), outlineIcon, "Document outline").Expanded(p.outlineOpen).KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).OnClick(toggle)
+}
+
+func (a *App) outlinePanel(c *ui.Context, compact bool) {
+	p, t := a.page, c.Theme()
+	panel := ui.Column(c.Key("outline-panel")).Label("Outline sidebar").Width(min(outlineWidth, a.layout.width)).FillHeight().Shrink(0).Padding(8).Background(t.Background).BorderWidth(0, 1, 0, 0).BorderColor(t.Border)
+	if compact {
+		panel.Absolute().Top(0).Bottom(0).Left(0)
 	}
-	opts.Item = func(row ui.Element) { row.MinHeight(a.layout.target(34)) }
-	a.tool(c.Key("outline"), outlineIcon, "Document outline").KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).PopoverMenuButton(func(m *ui.Menu) {
+	panel.Children(func() {
+		ui.Text(c, "Outline").FontSize(13).FontWeight(650).Padding(10, 8)
 		if len(p.headings) == 0 {
-			m.Item("No headings").Disabled(true)
+			ui.Text(c, "No headings").TextColor(t.TextMuted).Padding(8)
 			return
 		}
 		base := 6
@@ -56,23 +62,19 @@ func (a *App) documentOutline(c *ui.Context) {
 			base = min(base, h.level)
 		}
 		first, _ := p.state.VisibleLines()
-		for i, h := range p.headings {
+		ui.List(c, nil, len(p.headings), func(i int) {
+			h := p.headings[i]
 			active := h.line <= first && (i+1 == len(p.headings) || p.headings[i+1].line > first)
-			item := m.Item(h.title).ID(strconv.Itoa(h.line)).Tooltip(h.title)
-			item.Content(func(row ui.MenuItemContent) {
-				label := ui.Text(row.Context, h.title).Margin(0, 0, 0, float32(h.level-base)*10).TextColor(row.Text).FontSize(13).SingleLine().MinWidth(0)
-				if active {
-					label.FontWeight(700)
-				} else if !row.Highlighted {
-					label.TextColor(row.Muted)
+			b := quietButton(c.Key(h.line), h.title).Height(a.layout.target(32)).FillWidth().Justify(ui.Start).Padding(0, 8, 0, 8+float32(h.level-base)*10).Tooltip(h.title).AccessSelected(active)
+			if active {
+				b.Background(t.SurfaceHover)
+			}
+			b.Children(func() { ui.Text(c, h.title).FontSize(13).SingleLine().MinWidth(0) }).OnClick(func() {
+				p.state.ScrollTo(h.line)
+				if compact {
+					p.outlineOpen = false
 				}
 			})
-			if item.Chosen() {
-				p.state.ScrollTo(h.line)
-			}
-		}
-	}, opts)
-	if p.outlineOpen {
-		a.picker = false
-	}
+		}).Grow(1).MinHeight(0).Scrollbars(false)
+	})
 }

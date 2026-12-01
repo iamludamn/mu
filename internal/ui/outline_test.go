@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -17,14 +16,16 @@ func TestOutlineIndexesRenderedHeadingsAndJumps(t *testing.T) {
 	}
 	selection := a.page.state.Selection()
 	tt.Key(commandKey()|ui.Shift, ui.KeyO)
-	if !slices.Equal(tt.Menu(), []string{"Walk", "River notes", "Bridge", "Bridge"}) {
-		t.Fatalf("menu: %v", tt.Menu())
+	panel, ok := tt.Find("Outline sidebar")
+	body, _ := tt.Find("Note body")
+	if !ok || panel.X+panel.W > body.X {
+		t.Fatal("outline overlaps the desktop editor", panel, body)
 	}
-	if err := tt.ChooseMenuItem("River notes"); err != nil {
+	if err := tt.Click("River notes"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if st := &a.page.state; st.ScrollY() != st.LineTop(headings[1].line) || st.Selection() != selection || a.page.outlineOpen {
+	if st := &a.page.state; st.ScrollY() != st.LineTop(headings[1].line) || st.Selection() != selection || !a.page.outlineOpen {
 		t.Fatalf("jump: scroll=%v want=%v selection=%+v open=%t", st.ScrollY(), st.LineTop(headings[1].line), st.Selection(), a.page.outlineOpen)
 	}
 }
@@ -34,7 +35,7 @@ func TestOutlineReflectsUnsavedEdits(t *testing.T) {
 	if err := tt.Click("Document outline"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(tt.Menu(), "No headings") {
+	if _, ok := tt.Find("No headings"); !ok {
 		t.Fatal(tt.Menu())
 	}
 	tt.Key(0, ui.KeyEscape)
@@ -45,7 +46,7 @@ func TestOutlineReflectsUnsavedEdits(t *testing.T) {
 	if err := tt.Click("Document outline"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tt.Menu(), []string{"Fresh title"}) {
+	if _, ok := tt.Find("Fresh title"); !ok {
 		t.Fatal(tt.Menu())
 	}
 }

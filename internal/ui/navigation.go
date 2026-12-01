@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"path"
+	"runtime"
 	"strings"
 	"time"
 
@@ -26,7 +27,11 @@ func (a *App) titleDetail(e store.Entry) string {
 func (a *App) noteNav(c *ui.Context) {
 	t, bar := c.Theme(), c.TitleBar()
 	buttonSize := a.layout.target(26)
-	nav := ui.Row(c.Key("note-nav")).Height(max(40, buttonSize+8)).Padding(0, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
+	height := max(40, buttonSize+8)
+	if runtime.GOOS == "darwin" && bar.Left > 0 && bar.Height > 0 {
+		height = bar.Height
+	}
+	nav := ui.Row(c.Key("note-nav")).Height(height).AlignItems(ui.Center).Padding(0, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
 	nav.Children(func() {
 		a.tool(c.Key("home"), backIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
 		ui.Box(c).Grow(1).FillHeight().DragWindow()
@@ -41,7 +46,7 @@ func (a *App) noteNav(c *ui.Context) {
 		if !ok {
 			entry = store.Entry{Path: a.current}
 		}
-		b := ui.ButtonBase(c.Key("switch")).Label("Switch notes").Cursor(ui.CursorPointer).Background(ui.Transparent).Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
+		b := ui.ButtonBase(c.Key("switch")).Label("Switch notes").Cursor(ui.CursorPointer).Background(ui.Transparent).Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).
 			Height(buttonSize).MinWidth(buttonSize).MaxWidth(max(buttonSize, (a.layout.width-bar.Left-bar.Right)*.55)).Padding(0, 4, 0, 8).Gap(4)
 		b.Children(func() {
 			ui.Text(c, entry.Title()).FontSize(13).TextColor(t.TextMuted).SingleLine().MinWidth(0)
@@ -70,7 +75,7 @@ func (a *App) noteNav(c *ui.Context) {
 				e := a.recent[i]
 				modified := e.Modified.In(now.Location()).Format("2006-01-02 15:04")
 				quietButton(c, e.Path).Height(row).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).
-					AccessSelected(e.Path == a.current).Description(e.Title() + " · " + modified).Tooltip(e.Path + " · " + modified).Children(func() {
+					AccessSelected(e.Path == a.current).Description(e.Title() + " · " + modified).Children(func() {
 					if e.Path == a.current {
 						icon(c, checkIcon, 13, t.TextMuted)
 					} else {

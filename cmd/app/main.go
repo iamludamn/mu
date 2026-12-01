@@ -86,7 +86,8 @@ func run(dir string) error {
 			Title: "Mu", Width: width, Height: height, MinWidth: min(440, width), MinHeight: min(360, height),
 			DisableResize: initialSizeHint,
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 40, AutoHideMenuBar: true,
-			BackgroundColor: background, Content: ui.View(func(c *ui.Context) {
+			TrafficLightPosition: &mygo.Point{X: 12, Y: 13},
+			BackgroundColor:      background, Content: ui.View(func(c *ui.Context) {
 				app.View(c)
 				if session := app.Session(); session != lastView {
 					lastView = session

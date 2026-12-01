@@ -56,7 +56,7 @@ func paperScheme(dark bool) Scheme {
 
 	t := ui.LightTheme()
 	t.Background, t.Surface, t.SurfaceHover, t.Border = p50, p100, p200, p200
-	t.Text, t.TextMuted, t.Focus, t.Scrollbar = p900, p700, p800, p500
+	t.Text, t.TextMuted, t.Focus, t.Scrollbar = ui.Hex("#100F0D"), ui.Hex("#42403B"), p800, p500
 	t.AccentHover, t.AccentPressed = p800, p700
 	kind, call, value := p800, p700, p600
 	if dark {

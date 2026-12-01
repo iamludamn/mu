@@ -112,7 +112,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, width float32) {
 	}
 	left := gutter
 	if a.layout.touch && len(p.headings) > 0 {
-		left = max(left, 12+a.layout.target(44))
+		left = max(left, a.outlineEdge()+a.layout.target(44))
 	}
 	ui.Column(c.Key(a.current)).Width(width).FillHeight().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, left).Children(func() {
 		contentWidth := max(1, min(theme.Measure, width-left-gutter))

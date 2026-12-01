@@ -65,6 +65,19 @@ func TestTouchOutlineJumpKeepsKeyboardDismissed(t *testing.T) {
 		tt.FingerUp(x, y)
 	}
 	tap("Dismiss keyboard")
+	marker, _ := tt.Find("Document outline")
+	if marker.X < a.outlineEdge() || marker.W < 44 {
+		t.Fatal("outline overlaps the back gesture or has a small target", marker)
+	}
+	tt.Move(marker.X+marker.W/2, marker.Y+8)
+	if _, ok := tt.Find("Outline headings"); ok {
+		t.Fatal("touch outline opened on hover")
+	}
+	tap("Document outline")
+	tap("Dismiss outline")
+	if a.page.outlineOpen || a.page.state.Focused() {
+		t.Fatal("dismiss should restore reading")
+	}
 	tap("Document outline")
 	tap("Next stop")
 	if a.page.outlineOpen || a.page.state.Focused() || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[1].line) {

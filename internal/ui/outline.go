@@ -29,6 +29,10 @@ func (p *page) indexHeadings() {
 	}
 }
 
+func (a *App) outlineEdge() float32 {
+	return 24 / zoomFactors[actualSizeIndex+a.zoomStep]
+}
+
 func (a *App) documentOutline(c *ui.Context) {
 	p, t := a.page, c.Theme()
 	closeOutline := func() { p.outlineOpen = false; p.suppressOutlineHover = true }
@@ -50,7 +54,7 @@ func (a *App) documentOutline(c *ui.Context) {
 	hit := a.layout.target(24)
 	left := max(float32(0), (a.layout.width-theme.Measure)/2-hit-16)
 	if a.layout.touch {
-		left = max(12, left)
+		left = max(a.outlineEdge(), left)
 	}
 	top := float32(24)
 	if a.layout.width < 600 || a.layout.height < 540 {
@@ -69,7 +73,11 @@ func (a *App) documentOutline(c *ui.Context) {
 	active := sort.Search(len(p.headings), func(i int) bool { return p.headings[i].line > first }) - 1
 	rail.AlignItems(ui.Start).Children(func() {
 		count := min(8, len(p.headings))
-		ui.ButtonBase(c.Key("markers")).Label("Document outline").KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Size(hit, max(a.layout.target(24), float32(count*10))).Shrink(0).Cursor(ui.CursorPointer).Draw(func(paint *ui.Painter, r ui.Rect) {
+		markerHeight := max(a.layout.target(24), float32(count*10))
+		if a.layout.touch {
+			markerHeight = max(hit, float32(count*10)+18)
+		}
+		marker := ui.ButtonBase(c.Key("markers")).Label("Document outline").KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Size(hit, markerHeight).Shrink(0).Cursor(ui.CursorPointer).Draw(func(paint *ui.Painter, r ui.Rect) {
 			for i := 0; i < count; i++ {
 				strong := active >= 0 && active*count/len(p.headings) == i
 				ink, height := t.Text.Alpha(.40), float32(1)
@@ -85,19 +93,37 @@ func (a *App) documentOutline(c *ui.Context) {
 				p.outlineOpen = true
 			}
 		})
+		if a.layout.touch {
+			marker.Justify(ui.End).Column().AlignItems(ui.Center).Children(func() { ui.Text(c, "Outline").FontSize(10).TextColor(t.TextMuted).SingleLine() })
+		}
 		if !expanded {
 			return
 		}
 		c.OnWindowShortcut(0, ui.KeyEscape, closeOutline)
-		a.outlineTitles(c, active, min(208, a.layout.width-left-hit-8), top, closeOutline)
+		panelWidth := float32(208)
+		if a.layout.touch {
+			panelWidth = 280
+		}
+		a.outlineTitles(c, active, min(panelWidth, a.layout.width-left-hit-8), top, closeOutline)
 	})
 }
 
 func (a *App) outlineTitles(c *ui.Context, active int, width, top float32, closeOutline func()) {
 	p, t := a.page, c.Theme()
 	rowH := a.layout.target(32)
-	height := min(10+float32(max(1, len(p.headings)))*rowH, min(360, max(rowH, a.layout.height-top-76)))
+	headerH := float32(0)
+	if a.layout.touch {
+		headerH = a.layout.target(48)
+		rowH = headerH
+	}
+	height := min(headerH+10+float32(max(1, len(p.headings)))*rowH, min(360, max(rowH, a.layout.height-top-76)))
 	ui.Column(c.Key("outline-titles")).Label("Outline headings").Width(width).Height(height).Padding(4).Radius(6).Background(t.Background).Border(1, t.Border).Children(func() {
+		if a.layout.touch {
+			ui.Row(c).Height(headerH).Shrink(0).Padding(0, 4, 0, 10).Children(func() {
+				ui.Text(c, "Outline").FontWeight(650).Grow(1)
+				a.tool(c.Key("close-outline"), closeIcon, "Dismiss outline").OnClick(closeOutline)
+			})
+		}
 		if len(p.headings) == 0 {
 			ui.Text(c, "No headings").TextColor(t.TextMuted).Padding(6)
 			return

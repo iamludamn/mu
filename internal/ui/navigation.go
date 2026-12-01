@@ -104,7 +104,7 @@ func (a *App) noteNav(c *ui.Context) {
 // The writing margin keeps the gesture outside selectable text.
 func (a *App) backEdge(c *ui.Context, gutter float32) {
 	zoom := zoomFactors[actualSizeIndex+a.zoomStep]
-	edge := ui.Box(c.Key("back-edge")).Absolute().Left(0).Top(0).Bottom(0).Width(min(gutter, 24/zoom))
+	edge := ui.Box(c.Key("back-edge")).Absolute().Left(0).Top(0).Bottom(0).Width(min(gutter, a.outlineEdge()))
 	edge.PointerPosition()
 	type swipe struct {
 		start  ui.Point

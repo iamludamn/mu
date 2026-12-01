@@ -11,7 +11,7 @@ import (
 
 const (
 	tableSize    = 14
-	tableLeading = 1.35
+	tableLeading = 1.5
 	tablePadY    = 7
 )
 
@@ -49,7 +49,7 @@ func (t *typesetter) table(i int) {
 		}
 		for j := range t.doc.Children(r) {
 			in := t.doc.Inlines(j)
-			face := ui.Span{Font: row.font.Family, Size: row.font.Size, Weight: row.font.Weight}
+			face := ui.Span{Color: t.scheme.UI.Text, Font: row.font.Family, Size: row.font.Size, Weight: row.font.Weight}
 			spans := tableSpans(nil, in, 0, len(in), face)
 			w, _ := t.c.MeasureText(0, spans...)
 			col := len(row.cells)
@@ -59,7 +59,7 @@ func (t *typesetter) table(i int) {
 		rows = append(rows, row)
 	}
 	fitTableColumns(widths, room, inset)
-	rule := t.scheme.UI.Background.Mix(t.scheme.UI.Text, 0.4)
+	rule := t.scheme.UI.Background.Mix(t.scheme.UI.Text, 0.20)
 	p := t.page
 	for n, row := range rows {
 		if t.editingLine(row.line) {
@@ -77,12 +77,16 @@ func (t *typesetter) table(i int) {
 				textHeight = max(textHeight, h)
 			}
 		}
-		height := float32(math.Ceil(float64(textHeight))) + 2*tablePadY + 1 + top
+		height := max(t.key.taskTarget, float32(math.Ceil(float64(textHeight)))+2*tablePadY+1+top)
+		rowRule := rule
+		if n == 0 {
+			rowRule = t.scheme.UI.Background.Mix(t.scheme.UI.Text, .4)
+		}
 		t.lines = append(t.lines, editor.LineStyle{Line: row.line, LineHeight: height / theme.BodySize})
 		t.marks = append(t.marks, editor.Replacement{
 			Start: t.text.LineStart(row.line), End: t.text.LineEnd(row.line), Width: width, Interactive: true,
 			Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rule).Children(func() {
+				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rowRule).Children(func() {
 					for j, cell := range row.cells {
 						btn := ui.ButtonBase(c).KeepFocus().Column().AlignItems(ui.Stretch).Justify(ui.Start).
 							Width(widths[j]).MinWidth(0).Padding(tablePadY, padX).BorderWidth(0, 1, 0, 0).BorderColor(rule).
@@ -150,7 +154,12 @@ func tableSpans(out []ui.Span, in []parser.Inline, start, end int, face ui.Span)
 			run.Italic = true
 		case parser.Strikethrough:
 			run.Strikethrough = true
+		case parser.Link:
+			run.Underline = true
 		case parser.Code:
+			run.Size = face.Size * .875
+			run.Background = face.Color.Alpha(.07)
+			run.Radius = 3
 			run.Font = theme.Mono
 			run.Text = node.Text
 		case parser.Text, parser.Math, parser.Reference, parser.Mention:

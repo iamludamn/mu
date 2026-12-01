@@ -35,7 +35,7 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 			continue
 		}
 		y, end := top(b.first), top(b.last+1)
-		painter.Fill(ui.Rect{X: x + float32(b.depth)*16, Y: y + 1, W: 4, H: max(1, end-y-2)}, p.decoration.rail, 2)
+		painter.Fill(ui.Rect{X: x + float32(b.depth)*16, Y: y + 1, W: 2, H: max(1, end-y-2)}, p.decoration.rail, 2)
 	}
 	for i := range p.decoration.marks {
 		s := &p.decoration.marks[i]

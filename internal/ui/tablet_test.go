@@ -312,3 +312,26 @@ func TestSwipeFromWritingEdge(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestTabletDismissKeyboardKeepsNoteOpen(t *testing.T) {
+	app, tt := writingTest(t, "Rain")
+	app.layout.touch = true
+	tt.SetSize(430, 744)
+	if err := tt.Click("Note body"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(" on the roof")
+	want := app.text
+	if err := tt.Click("Dismiss keyboard"); err != nil {
+		t.Fatal(err)
+	}
+	if app.home || app.page.state.Focused() || app.picker || app.text != want {
+		t.Fatal("dismissing keyboard must finish editing in place")
+	}
+	if err := tt.Click("Note body"); err != nil {
+		t.Fatal(err)
+	}
+	if !app.page.state.Focused() {
+		t.Fatal("tap should resume editing")
+	}
+}

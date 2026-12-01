@@ -91,18 +91,25 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 }
 
 func (t *typesetter) paragraphSpacing() {
+	lastHeadingEnd := -3
 	for i := 1; i < t.doc.Len(); i++ {
 		b := t.doc.Block(i)
 		if b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Parent != 0 {
 			continue
 		}
 		line := t.text.LineOf(b.Start)
+		afterHeading := line == lastHeadingEnd+2
+		if b.Kind == parser.Heading {
+			lastHeadingEnd = t.text.LineOf(b.End)
+		}
 		if line == 0 || t.text.Line(line-1) != "" {
 			continue
 		}
 		gap := float32(16)
 		if b.Kind == parser.Heading {
 			gap = [...]float32{32, 28, 24, 20, 18, 16}[b.Level-1]
+		} else if afterHeading {
+			gap = 11
 		} else if b.Kind == parser.CodeBlock || b.Kind == parser.Table {
 			gap = 22
 		}
@@ -115,6 +122,15 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 	for parent := b.Parent; parent > 0; parent = t.doc.Block(parent).Parent {
 		if t.doc.Block(parent).Kind == parser.Quote {
 			depth++
+		}
+	}
+	if depth == 0 {
+		for line := first; line <= last; line++ {
+			raw := t.text.Line(line)
+			start := t.text.LineStart(line) + len(raw) - len(strings.TrimLeft(raw, " >\t"))
+			if end := t.text.LineEnd(line); start < end {
+				t.tints = append(t.tints, editor.TextBackground{Start: start, End: end, Color: t.scheme.UI.Text.Alpha(.09)})
+			}
 		}
 	}
 	t.paint.rails = append(t.paint.rails, blockRule{first, last, depth})
@@ -361,7 +377,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 				if t.codeSpan(v, font) {
 					continue
 				}
-				t.tints = append(t.tints, editor.TextBackground{Start: v.Start + run, End: v.End - run, Color: t.scheme.UI.SurfaceHover})
+				t.tints = append(t.tints, editor.TextBackground{Start: v.Start + run, End: v.End - run, Color: t.scheme.UI.Text.Alpha(.07)})
 			}
 			if v.End-v.Start >= 2*run {
 				t.hide(v.Start, v.Start+run)
@@ -441,7 +457,7 @@ func (t *typesetter) codeSpan(v parser.Inline, font ui.Font) bool {
 	}
 	t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 8, Label: v.Text, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 		e.Center().Children(func() {
-			ui.Text(c, v.Text).SingleLine().Font(theme.Mono).FontSize(size).Padding(0, 4).Radius(3).Background(c.Theme().SurfaceHover)
+			ui.Text(c, v.Text).SingleLine().Font(theme.Mono).FontSize(size).Padding(0, 4).Radius(3).Background(c.Theme().Text.Alpha(.07))
 		})
 	}})
 	return true

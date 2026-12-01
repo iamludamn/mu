@@ -40,6 +40,7 @@ type App struct {
 	picker                  bool
 	recent                  []store.Entry
 	layout                  viewport
+	readingFocus            ui.Handle
 	focusEditor             bool
 	dialog                  dialog
 	notice                  string

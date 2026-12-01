@@ -67,6 +67,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	st := &p.state
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
+	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	st.OnInput = func(ev ui.InputEvent) bool {
 		if a.layout.touch && ev.Kind == ui.InputZoom {
 			a.pinchZoom(ev.Scale)

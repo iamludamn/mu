@@ -26,14 +26,25 @@ func (a *App) titleDetail(e store.Entry) string {
 func (a *App) noteNav(c *ui.Context) {
 	t, bar := c.Theme(), c.TitleBar()
 	ui.Row(c.Key("note-nav")).Height(a.layout.target(38)+8).Padding(4, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0).Children(func() {
+		if a.layout.touch && a.page.state.Focused() {
+			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
+			done.Children(func() { ui.Text(c, "Done").FontSize(14).FontWeight(600) }).OnClick(func() {
+				a.page.inputMethod.UnmarkText()
+				a.readingFocus.Focus(c)
+			})
+		}
 		ui.Box(c).Grow(1).FillHeight().DragWindow()
 		entry, ok := a.catalog[a.current]
 		if !ok {
 			entry = store.Entry{Path: a.current}
 		}
 		name := entry.Title()
+		editing := a.layout.touch && a.page.state.Focused()
 		room := a.layout.width - bar.Left - bar.Right - 29 - 2*a.layout.target(26)
-		b := quietButton(c, "Switch notes").HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
+		if editing {
+			room -= a.layout.target(44) + 6
+		}
+		b := quietButton(c.Key("switch"), "Switch notes").Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
 			Height(a.layout.target(28)).MinWidth(a.layout.target(28)).MaxWidth(min(a.layout.width*0.55, room)).Padding(0, 8).Gap(5)
 		if a.picker {
 			b.Background(t.SurfaceHover)
@@ -47,8 +58,9 @@ func (a *App) noteNav(c *ui.Context) {
 				a.recent = a.notes("", "", store.ByModified)
 			}
 		})
-		a.tool(c, composeIcon, "New note").Tooltip("New note "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
-		a.tool(c, homeIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
+
+		a.tool(c.Key("compose"), composeIcon, "New note").Tooltip("New note "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
+		a.tool(c.Key("home"), homeIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
 		ui.PopoverBase(c.Key("recent-notes"), b, &a.picker, func(panel ui.Element) {
 			now := time.Now()
 			dates := datesAt(now)

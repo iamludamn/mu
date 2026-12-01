@@ -17,7 +17,7 @@ func (a *App) classicCard(c *ui.Context, e store.Entry, width, height float32, s
 		Radius(8).AlignItems(ui.Stretch).Justify(ui.Start).Clip()
 	card.Children(func() {
 		ui.Row(c).Height(a.layout.target(23)).Shrink(0).AlignItems(ui.Center).Children(func() {
-			icon(c, fileIcon, 16, t.TextMuted)
+			icon(c, cardFileIcon, 16, t.TextMuted)
 			ui.Spacer(c)
 			a.more(c, e, card)
 		})

@@ -25,7 +25,8 @@ func (a *App) titleDetail(e store.Entry) string {
 
 func (a *App) noteNav(c *ui.Context) {
 	t, bar := c.Theme(), c.TitleBar()
-	nav := ui.Row(c.Key("note-nav")).Height(a.layout.target(38)+8).Padding(4, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
+	buttonSize := a.layout.target(26)
+	nav := ui.Row(c.Key("note-nav")).Height(max(40, buttonSize+8)).Padding(0, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
 	nav.Children(func() {
 		if a.layout.touch && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
@@ -41,12 +42,12 @@ func (a *App) noteNav(c *ui.Context) {
 		}
 		name := entry.Title()
 		editing := a.layout.touch && a.page.state.Focused()
-		room := a.layout.width - bar.Left - bar.Right - 29 - 2*a.layout.target(26)
+		room := a.layout.width - bar.Left - bar.Right - 29 - 2*buttonSize
 		if editing {
 			room -= a.layout.target(44) + 6
 		}
 		b := quietButton(c.Key("switch"), "Switch notes").Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
-			Height(a.layout.target(28)).MinWidth(a.layout.target(28)).MaxWidth(min(a.layout.width*0.55, room)).Padding(0, 8).Gap(5)
+			Height(buttonSize).MinWidth(buttonSize).MaxWidth(min(a.layout.width*0.55, room)).Padding(0, 4, 0, 8).Gap(4)
 		if a.picker {
 			b.Background(t.SurfaceHover)
 		}

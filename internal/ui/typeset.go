@@ -15,19 +15,20 @@ import (
 )
 
 type typesetter struct {
-	page    *page
-	doc     *parser.Document
-	text    editor.Snapshot
-	key     pageLayout
-	c       *ui.Context
-	scheme  theme.Scheme
-	follow  func(string, ui.Services)
-	marks   []editor.Replacement
-	lines   []editor.LineStyle
-	inlays  []editor.Inlay
-	gutters map[int]string
-	paint   documentPaint
-	tints   []editor.TextBackground
+	page        *page
+	doc         *parser.Document
+	text        editor.Snapshot
+	key         pageLayout
+	c           *ui.Context
+	scheme      theme.Scheme
+	follow      func(string, ui.Services)
+	marks       []editor.Replacement
+	lines       []editor.LineStyle
+	inlays      []editor.Inlay
+	gutters     map[int]string
+	paint       documentPaint
+	tints       []editor.TextBackground
+	quoteBlocks []editor.LineBackground
 }
 
 func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
@@ -86,6 +87,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.state.SetInlays(t.inlays)
 	p.inputMethod.gutters = t.gutters
 	p.state.TextBackgrounds = t.tints
+	p.state.LineBackgrounds = t.quoteBlocks
 	t.paint.ink, t.paint.border, t.paint.rail = scheme.UI.Text, scheme.UI.Border, scheme.UI.TextMuted
 	p.decoration = t.paint
 }
@@ -125,13 +127,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 		}
 	}
 	if depth == 0 {
-		for line := first; line <= last; line++ {
-			raw := t.text.Line(line)
-			start := t.text.LineStart(line) + len(raw) - len(strings.TrimLeft(raw, " >\t"))
-			if end := t.text.LineEnd(line); start < end {
-				t.tints = append(t.tints, editor.TextBackground{Start: start, End: end, Color: t.scheme.UI.Text.Alpha(.09)})
-			}
-		}
+		t.quoteBlocks = append(t.quoteBlocks, editor.LineBackground{First: first, Last: last, Color: t.scheme.UI.Text.Alpha(.09)})
 	}
 	t.paint.rails = append(t.paint.rails, blockRule{first, last, depth})
 	for line := first; line <= last; line++ {

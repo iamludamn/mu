@@ -83,7 +83,7 @@ func (a *App) noteNav(c *ui.Context) {
 						icon(c, checkIcon, 13, t.TextMuted)
 					}
 				}).OnClick(func() { a.picker = false; a.report(a.open(e.Path)) })
-			}).Grow(1).MinHeight(0)
+			}).Scrollbars(false).Grow(1).MinHeight(0)
 		})
 	})
 }

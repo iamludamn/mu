@@ -154,7 +154,7 @@ func (a *App) paletteView(c *ui.Context) {
 					mono(c, item.hint).MaxWidth(140)
 				}
 			}).OnClick(func() { a.runCommand(i) })
-		}).Height(h).Padding(6).Label("Search results")
+		}).Scrollbars(false).Height(h).Padding(6).Label("Search results")
 	}
 	if a.layout.touch {
 		return

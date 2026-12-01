@@ -44,7 +44,7 @@ func newPage(body string) *page {
 		Buffer: buffer, Label: "Note body", Placeholder: "Write your first line…", SoftWrap: true,
 		LineNumbers: editor.LineNumbersOff, Whitespace: editor.WhitespaceNone, LineHeight: theme.Leading,
 		NoActiveLine: true, NoAutoClose: true, NoFolding: true, NoIndentGuides: true,
-		NoScrollPastEnd: true, NoDefinitionClick: true, NoPointerHover: true,
+		NoScrollbars: true, NoScrollPastEnd: true, NoDefinitionClick: true, NoPointerHover: true,
 	}}
 	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey}
 	p.markdown.Set(buffer.String())

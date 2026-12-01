@@ -199,7 +199,7 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 				}
 			}
 		})
-	}).Grow(1).MinHeight(0).Label("Notes")
+	}).Scrollbars(false).Grow(1).MinHeight(0).Label("Notes")
 	if a.layout.touch {
 		refresh := ui.Local(list, "refresh", func() ui.RefreshState { return ui.RefreshState{} })
 		if list.PullToRefresh(refresh) {

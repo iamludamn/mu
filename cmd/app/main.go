@@ -10,23 +10,37 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/internal/cloud"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
 	mu "github.com/iamludamn/mu/internal/ui"
 )
 
-func run(dir string) error {
-	files, err := store.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer files.Close()
+func run(dir string, useProfileFolder bool) error {
 	config, err := os.UserConfigDir()
 	if err != nil {
 		return err
 	}
 	configDir := filepath.Join(config, "Mu")
-	settings, err := files.Prepare(configDir)
+	var profile *cloud.Config
+	if runtime.GOOS != "ios" {
+		profile, err = cloud.LoadConfig(configDir)
+		if err != nil {
+			log.Printf("Could not read cloud sync configuration: %v", err)
+		}
+	}
+	if profile != nil && useProfileFolder {
+		dir = profile.Directory
+	}
+	files, err := store.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+	if !profile.Matches(files.Dir()) {
+		profile = nil
+	}
+	settings, err := files.Prepare(configDir, profile == nil)
 	if err != nil {
 		return err
 	}
@@ -99,7 +113,7 @@ func run(dir string) error {
 				}
 			}),
 		})
-		app.StartCloud(stateFile)
+		app.StartCloud(stateFile, profile)
 		if runtime.GOOS == "darwin" {
 			bindZoomMenu(mygo.App.Menu(), app.AdjustZoom)
 		}
@@ -189,7 +203,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := run(filepath.Join(documents, "notes")); err != nil {
+		if err := run(filepath.Join(documents, "notes"), false); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -208,7 +222,13 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*dir); err != nil {
+	useProfileFolder := true
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "dir" {
+			useProfileFolder = false
+		}
+	})
+	if err := run(*dir, useProfileFolder); err != nil {
 		log.Fatal(err)
 	}
 }

@@ -15,19 +15,31 @@ import (
 var cloudIcon = glyph(`<path d="M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 0 0 1 18 18Z"/>`)
 
 type cloudSync struct {
-	url, stateFile, status string
-	cancel                 context.CancelFunc
-	request                chan struct{}
-	workers                sync.WaitGroup
+	url, profileURL, stateFile, status string
+	cancel                             context.CancelFunc
+	request                            chan struct{}
+	workers                            sync.WaitGroup
 }
 
 func (s *cloudSync) key(endpoint string) string {
 	return "cloud-" + cloud.Revision(filepath.Base(s.stateFile)+"\x00"+endpoint)
 }
 
-func (a *App) StartCloud(stateFile string) {
+func (a *App) StartCloud(stateFile string, profile *cloud.Config) {
 	s := &a.cloud
 	s.stateFile = stateFile
+	if profile != nil {
+		s.profileURL = profile.Server
+		client, err := profile.Client()
+		if err != nil {
+			s.status = "Cloud sync · " + err.Error()
+			a.notice = s.status
+			return
+		}
+		s.profileURL = client.Endpoint
+		a.runCloud(client)
+		return
+	}
 	if s.url == "" {
 		return
 	}
@@ -101,7 +113,11 @@ func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
 	s, d := &a.cloud, &a.dialog
 	panel.Label("Cloud sync").Padding(20).Gap(12)
 	ui.Text(c, "Cloud sync").FontSize(18).FontWeight(650)
-	if s.request != nil {
+	if s.profileURL != "" {
+		ui.Text(c, s.profileURL)
+		ui.Text(c, "Configured by Mu/sync.json. Restart Mu after changing it.").FontSize(12)
+		ui.Text(c, s.status).Label("Sync status").FontSize(12)
+	} else if s.request != nil {
 		ui.Text(c, s.url)
 		ui.Text(c, s.status).Label("Sync status").FontSize(12)
 	} else {
@@ -113,7 +129,7 @@ func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
 		ui.Text(c, d.message).Role(ui.RoleAlert).FontSize(12)
 	}
 	ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-		if s.url != "" {
+		if s.profileURL == "" && s.url != "" {
 			ui.Button(c, "Disconnect").OnClick(func() {
 				if err := mygo.Secrets.Delete(s.key(s.url)); err != nil && !errors.Is(err, errors.ErrUnsupported) {
 					d.message = err.Error()
@@ -139,7 +155,7 @@ func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
 				}
 				s.status = "Syncing…"
 			})
-		} else {
+		} else if s.profileURL == "" {
 			ui.PrimaryButton(c, "Connect").Disabled(d.input == "" || d.token == "").OnClick(func() {
 				client, err := cloud.NewClient(d.input, d.token)
 				if err != nil {

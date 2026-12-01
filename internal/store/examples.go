@@ -11,7 +11,7 @@ import (
 //go:embed examples
 var examples embed.FS
 
-func (s *Store) seedOnce(marker string) error {
+func (s *Store) seedOnce(marker string, seedExamples bool) error {
 	first, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
@@ -22,6 +22,9 @@ func (s *Store) seedOnce(marker string) error {
 	if err := first.Close(); err != nil {
 		os.Remove(marker)
 		return err
+	}
+	if !seedExamples {
+		return nil
 	}
 	entries, err := fs.ReadDir(s.root.FS(), ".")
 	if err == nil && len(entries) == 0 {

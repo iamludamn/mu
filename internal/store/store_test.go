@@ -223,7 +223,7 @@ func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
 	state := t.TempDir()
 	prepare := func(s *Store) {
 		t.Helper()
-		_, err := s.Prepare(state)
+		_, err := s.Prepare(state, true)
 		must(t, err)
 	}
 	s := workspace(t)
@@ -263,6 +263,16 @@ func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
 	must(t, err)
 	if len(entries) != 1 {
 		t.Fatal(entries)
+	}
+
+	configured := workspace(t)
+	_, err = configured.Prepare(state, false)
+	must(t, err)
+	prepare(configured)
+	entries, err = os.ReadDir(configured.Dir())
+	must(t, err)
+	if len(entries) != 0 {
+		t.Fatal("seeded examples in a configured cloud workspace", entries)
 	}
 }
 
@@ -345,9 +355,9 @@ func TestWorkspaceMetadataStaysOutsideTheTree(t *testing.T) {
 
 func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	config := t.TempDir()
-	a, err := workspace(t).Prepare(config)
+	a, err := workspace(t).Prepare(config, true)
 	must(t, err)
-	b, err := workspace(t).Prepare(config)
+	b, err := workspace(t).Prepare(config, true)
 	must(t, err)
 	settings := Session{Current: "Journal.md", Palette: "Slate", Dark: true, Order: ByModified}
 	must(t, a.Save(settings))
@@ -400,7 +410,7 @@ func TestPortableSessionSurvivesContainerRelocation(t *testing.T) {
 	if err := os.Symlink(original, alias); err != nil {
 		t.Skip(err)
 	}
-	state, err := s.prepare(filepath.Join(alias, "Library", "Mu"), true)
+	state, err := s.prepare(filepath.Join(alias, "Library", "Mu"), true, true)
 	must(t, err)
 	must(t, state.Save(Session{Dark: true}))
 	must(t, s.Delete("Methods"))
@@ -410,7 +420,7 @@ func TestPortableSessionSurvivesContainerRelocation(t *testing.T) {
 	s, err = Open(filepath.Join(moved, "Documents", "notes"))
 	must(t, err)
 	defer s.Close()
-	state, err = s.prepare(filepath.Join(moved, "Library", "Mu"), true)
+	state, err = s.prepare(filepath.Join(moved, "Library", "Mu"), true, true)
 	must(t, err)
 	got, err := state.Load()
 	must(t, err)

@@ -60,9 +60,22 @@ Create the database's parent directory first. The server creates the database on
 
 ### Connect a folder
 
-Open **Cloud sync** in the library toolbar or command palette, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps the token in the system credential store when available. **Disconnect** stops syncing this workspace and removes its saved token.
+On desktop, a per-user configuration can open and sync your notes on launch. Create `sync.json` in Mu's user config directory. Choose one absolute local notes folder and the server's base URL:
 
-The first sync combines the local and cloud notes. While Mu is running, it checks again every 30 seconds. Choose **Sync now** to save the current draft and sync immediately. Offline edits stay in the local folder. To sync an existing folder once from a terminal, supply `MU_SYNC_TOKEN` in the environment and run:
+```json
+{
+  "directory": "/home/alex/notes",
+  "server": "https://notes.example.com"
+}
+```
+
+Use `${XDG_CONFIG_HOME:-$HOME/.config}/Mu` on Linux, `~/Library/Application Support/Mu` on macOS, or `%APPDATA%\Mu` on Windows. Place the server's one-line bearer token in a separate `sync.token` file in that same config directory. Keep the file readable only by your account (mode `0600` on Linux and macOS).
+
+Launch Mu normally to open the configured folder and start syncing. Run `mu-sync` with no arguments for a one-off sync of the same folder. An explicit `-dir` in the app opens the selected folder and only uses the file-based connection when that folder matches. Edit or remove `sync.json` and restart Mu to change or remove the file-based connection. Removing it restores any earlier GUI connection for that folder.
+
+For iPad or interactive desktop setup, open **Cloud sync**, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps GUI-entered tokens in the system credential store when available. **Disconnect** stops syncing the GUI-configured workspace and removes its saved token.
+
+The first sync combines the local and cloud notes. While Mu is running, it checks again every 30 seconds. Choose **Sync now** to save the current draft and sync immediately. Offline edits stay in the local folder. For a one-off CLI override, set `MU_SYNC_TOKEN_FILE` or `MU_SYNC_TOKEN` and pass the folder and server explicitly:
 
 ```sh
 ./bin/mu-sync -dir "$HOME/Documents/Notes" -server https://notes.example.com

@@ -24,17 +24,17 @@ type Session struct {
 
 type SessionFile struct{ path string }
 
-// Prepare seeds a new workspace once and locates its private settings.
-func (s *Store) Prepare(stateDir string) (SessionFile, error) {
-	return s.prepare(stateDir, runtime.GOOS == "ios")
+// Prepare locates private settings and optionally seeds a new workspace.
+func (s *Store) Prepare(stateDir string, seedExamples bool) (SessionFile, error) {
+	return s.prepare(stateDir, runtime.GOOS == "ios", seedExamples)
 }
 
-func (s *Store) prepare(stateDir string, portable bool) (SessionFile, error) {
+func (s *Store) prepare(stateDir string, portable, seedExamples bool) (SessionFile, error) {
 	marker, err := s.workspaceMarker(stateDir, portable)
 	if err != nil {
 		return SessionFile{}, err
 	}
-	if err := s.seedOnce(marker); err != nil {
+	if err := s.seedOnce(marker, seedExamples); err != nil {
 		return SessionFile{}, err
 	}
 	return SessionFile{path: marker + ".json"}, nil

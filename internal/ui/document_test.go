@@ -316,7 +316,7 @@ func TestPaletteSwitchAndRestore(t *testing.T) {
 		tt.Type(label)
 		tt.Key(0, ui.KeyEnter)
 	}
-	session, err := a.files.Prepare(t.TempDir())
+	session, err := a.files.Prepare(t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}

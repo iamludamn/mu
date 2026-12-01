@@ -37,7 +37,10 @@ def install(sha):
         run("git", "-C", REPO, "worktree", "add", "--detach", source, sha)
         try:
             run("go", "test", "./...", cwd=source)
-            run("go", "run", "github.com/egoist/mygo/cmd/mygo", "build",
+            version = subprocess.check_output(
+                ["go", "list", "-m", "-f", "{{.Version}}", "github.com/egoist/mygo"],
+                cwd=source, text=True).strip()
+            run("go", "run", "github.com/egoist/mygo/cmd/mygo@" + version, "build",
                 "-platform", "darwin/arm64", cwd=source)
             built = source / "dist/darwin-arm64/Mu.app"
             with (built / "Contents/Info.plist").open("rb") as info:

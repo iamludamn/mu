@@ -41,12 +41,12 @@ def install(sha):
                 ["go", "list", "-m", "-f", "{{.Version}}", "github.com/egoist/mygo"],
                 cwd=source, text=True).strip()
             run("go", "run", "github.com/egoist/mygo/cmd/mygo@" + version, "build",
-                "-platform", "darwin/arm64", cwd=source)
+                "-platform", "darwin/arm64", "-skip-dmg", cwd=source)
             built = source / "dist/darwin-arm64/Mu.app"
             with (built / "Contents/Info.plist").open("rb") as info:
                 if plistlib.load(info)["CFBundleIdentifier"] != "com.iamludamn.mu":
                     raise ValueError("Unexpected application identifier")
-            run("lipo", "-verify_arch", "arm64", built / "Contents/MacOS/Mu")
+            run("lipo", built / "Contents/MacOS/Mu", "-verify_arch", "arm64")
             with TemporaryDirectory(prefix=".mu-install-", dir=APP.parent) as stage:
                 staged = Path(stage) / "Mu.app"
                 run("ditto", built, staged)

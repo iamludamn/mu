@@ -89,3 +89,11 @@ go vet ./...
 go test ./...
 go build -o bin/mdnote ./cmd/app
 ```
+
+### Automatically update the development Mac
+
+From the Linux development checkout, run `scripts/mac-sync install` once. The installer adds local Git hooks and enables the `mu-mac-sync` systemd user timer. It uses the configured `origin` for pushes and the SSH host alias `mac` for the Apple silicon build. The Mac needs Git access to this repository, Go, Xcode command line tools, and write access to `/Applications`.
+
+Each task-branch commit queues a normal push to the same branch on `origin`. The latest queued revision is tested, built, signed and installed as `/Applications/Mu.app`. Open windows keep their session until the next launch. Offline updates retry every two minutes while the Linux user service is running. Uncommitted changes, detached HEAD, `main` and `master` are excluded.
+
+Use `journalctl --user -u mu-mac-sync.service -n 40` for recent activity. To queue the current task-branch commit manually, run `scripts/mac-sync enqueue`. Run the installer again after editing the automation scripts.

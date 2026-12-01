@@ -79,7 +79,7 @@ func paperScheme(dark bool) Scheme {
 func classicScheme(dark bool) Scheme {
 	t := ui.LightTheme()
 	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#FFFFFF"), ui.Hex("#FAFAFA"), ui.Hex("#F4F4F5")
-	t.Text, t.TextMuted, t.Border = ui.Hex("#09090B"), ui.Hex("#52525B"), ui.Hex("#D4D4D8")
+	t.Text, t.TextMuted, t.Border = ui.Hex("#1A1A1A"), ui.Hex("#525254"), ui.Hex("#D4D4D8")
 	t.Accent, t.AccentText, t.Focus = ui.Hex("#18181B"), ui.Hex("#FFFFFF"), ui.Hex("#1D4ED8")
 	keyword, kind, call, value := ui.Hex("#6D28D9"), ui.Hex("#0369A1"), ui.Hex("#0F766E"), ui.Hex("#9A3412")
 	if dark {

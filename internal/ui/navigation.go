@@ -68,13 +68,14 @@ func (a *App) noteNav(c *ui.Context) {
 			ui.Box(c).Height(1).FillWidth().Shrink(0).Background(t.Border)
 			ui.List(c, nil, len(a.recent), func(i int) {
 				e := a.recent[i]
+				modified := e.Modified.In(now.Location()).Format("2006-01-02 15:04")
 				quietButton(c, e.Path).Height(row).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).
-					AccessSelected(e.Path == a.current).Description(e.Title()).Tooltip(e.Path).Children(func() {
+					AccessSelected(e.Path == a.current).Description(e.Title() + " · " + modified).Tooltip(e.Path + " · " + modified).Children(func() {
 					ui.Text(c, e.Title()).Grow(1).MinWidth(0).FontSize(14).SingleLine()
 					if detail := a.titleDetail(e); detail != "" {
 						mono(c, detail).MaxWidth(88)
 					}
-					mono(c, dates.stamp(e.Modified)).SingleLine().Shrink(0)
+					mono(c, dates.menuStamp(e.Modified)).Width(70).TextAlign(ui.End).Shrink(0)
 					if e.Path == a.current {
 						icon(c, checkIcon, 13, t.TextMuted)
 					} else {

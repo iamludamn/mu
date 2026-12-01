@@ -61,6 +61,25 @@ func TestTimelineCalendarAndGrid(t *testing.T) {
 	}
 }
 
+func TestMenuStampCalendarBoundaries(t *testing.T) {
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	day := time.Date(2026, 1, 2, 0, 0, 0, 0, zone)
+	dates := datesAt(day)
+	for _, tc := range []struct {
+		at   time.Time
+		want string
+	}{
+		{day.Add(8*time.Hour + 3*time.Minute), "08:03"},
+		{day.Add(-time.Minute), "01-01"},
+		{day.AddDate(0, 0, -2), "2025-12-31"},
+		{day.AddDate(1, 0, 0), "2027-01-02"},
+	} {
+		if got := dates.menuStamp(tc.at.UTC()); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.at, got, tc.want)
+		}
+	}
+}
+
 func TestQuickCreateAndChronology(t *testing.T) {
 	a, tt := writingTest(t, "Previous text")
 	a.order = store.ByModified

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import shutil
 import subprocess
 import tarfile
@@ -50,8 +51,25 @@ def apple(work, output):
     run("codesign", "--verify", "--deep", "--strict", work / "darwin-universal" / "Mu.app")
     run("hdiutil", "verify", dmg)
     shutil.copyfile(dmg, output / dmg.name)
-    run("ditto", "-c", "-k", "--keepParent", work / "ios-simulator" / "Mu.app",
+    ipad = work / "ios-simulator" / "Mu.app"
+    run("codesign", "--verify", "--deep", "--strict", ipad)
+    info = plistlib.loads((ipad / "Info.plist").read_bytes())
+    # CoreSimulator reads the linked entitlements from the Mach-O executable.
+    entitlements = work / "ipad-entitlements.plist"
+    run("xcrun", "segedit", ipad / info["CFBundleExecutable"],
+        "-extract", "__TEXT", "__entitlements", entitlements)
+    ent = plistlib.loads(entitlements.read_bytes().rstrip(b"\0"))
+    identifier = info["CFBundleIdentifier"]
+    if ent.get("application-identifier") != identifier or ent.get("keychain-access-groups") != [identifier]:
+        raise SystemExit("The iPad simulator app requires its own application identifier and Keychain group.")
+    run("ditto", "-c", "-k", "--keepParent", ipad,
         output / f"mu-{VERSION}-ipad-simulator-arm64.zip")
+
+
+def linux_cloud_permissions(member):
+    executables = ("mu-server", "mu-sync", "deploy/install-user.sh")
+    member.mode = 0o755 if member.name in executables else 0o644
+    return member
 
 
 def cloud(work, output):
@@ -72,8 +90,12 @@ def cloud(work, output):
                     archive.write(path, path.name)
         else:
             with tarfile.open(str(base) + ".tar.gz", "w:gz") as archive:
+                permissions = linux_cloud_permissions if system == "linux" else None
                 for path in paths:
-                    archive.add(path, arcname=path.name)
+                    archive.add(path, arcname=path.name, filter=permissions)
+                if system == "linux":
+                    for name in ("deploy/install-user.sh", "deploy/mu-server.service", "docs/self-hosting.md"):
+                        archive.add(ROOT / name, arcname=name, filter=permissions)
 
 
 def checksums():

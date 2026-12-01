@@ -24,7 +24,7 @@ type revisionResult struct {
 	Revision string `json:"revision"`
 }
 
-func (n *Notebook) mcpHandler() http.Handler {
+func (n *Notebook) mcpHandler(checkedHost bool) http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, nil)
 	mcp.AddTool(s, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()
@@ -42,5 +42,8 @@ func (n *Notebook) mcpHandler() http.Handler {
 		_, err := n.change(in.Path, in.Revision, nil)
 		return nil, struct{}{}, err
 	})
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 6*cloud.MaxNoteBytes + 65536})
+	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
+		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 6*cloud.MaxNoteBytes + 65536,
+		DisableLocalhostProtection: checkedHost, // The outer handler checks Host on every request in this mode.
+	})
 }

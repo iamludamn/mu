@@ -1,31 +1,34 @@
 package store
 
 import (
+	"crypto/rand"
 	"errors"
 	"io/fs"
+	"os"
 	"path"
 	"strings"
 	"unicode/utf8"
 )
 
-// NotePaths enumerates workspace notes without indexing their Markdown.
-func (s *Store) NotePaths() ([]string, error) {
+// SyncPaths lists notes and visible directories with their actual on-disk spellings.
+func (s *Store) SyncPaths() (notes, dirs []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var names []string
-	err := fs.WalkDir(s.root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(s.root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
 		}
 		if strings.HasPrefix(d.Name(), ".") && d.IsDir() {
 			return fs.SkipDir
 		}
-		if d.Type().IsRegular() && isNote(name) && !strings.HasPrefix(d.Name(), ".") {
-			names = append(names, name)
+		if d.IsDir() {
+			dirs = append(dirs, name)
+		} else if d.Type().IsRegular() && isNote(name) && !strings.HasPrefix(d.Name(), ".") {
+			notes = append(notes, name)
 		}
 		return nil
 	})
-	return names, err
+	return notes, dirs, err
 }
 
 // ApplyNote changes one note only if its content still matches the earlier read.
@@ -63,4 +66,41 @@ func (s *Store) ApplyNote(name string, previous, next *string) error {
 	}
 	_, err = s.save(name, current, *next)
 	return err
+}
+
+// CaseSensitiveAt probes the nearest existing parent only when the manifest
+// contains a pair of paths that require distinct spellings. Case sensitivity
+// can differ between volumes and even between directories in one workspace.
+func (s *Store) CaseSensitiveAt(dir string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if dir != "." {
+		if err := s.check(dir); err != nil {
+			return false, err
+		}
+	}
+	for dir != "." {
+		info, err := s.root.Lstat(dir)
+		if err == nil && info.IsDir() {
+			break
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+		dir = path.Dir(dir)
+	}
+	probe := path.Join(dir, ".mu-case-"+rand.Text())
+	f, err := s.root.OpenFile(probe+"a", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return false, err
+	}
+	defer s.root.Remove(probe + "a")
+	if err := f.Close(); err != nil {
+		return false, err
+	}
+	_, err = s.root.Lstat(probe + "A")
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	return false, err
 }

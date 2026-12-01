@@ -21,7 +21,7 @@
 <nav aria-label="主导航"><a href="#notebook">笔记本</a><a href="#sync">同步</a><a href="#get">下载</a></nav>
 <div class="mast-end"><a class="gitlink" href="https://github.com/iamludamn/mu"><svg class="ico"><use href="#git"/></svg>GitHub</a><button hidden class="theme" aria-label="切换至深色 Paper" title="切换至深色 Paper"><svg class="ico"><use href="#moon"/></svg></button></div></header>
 <main id="main">
-<section class="wrap hero" aria-labelledby="intro"><div class="hero-copy"><a class="release-ref" href="https://github.com/iamludamn/mu/releases/tag/v0.12.0"><span></span>Mu 0.12.0 版本说明</a>
+<section class="wrap hero" aria-labelledby="intro"><div class="hero-copy"><a class="release-ref" href="https://github.com/iamludamn/mu/releases/tag/v0.12.1"><span></span>Mu 0.12.1 版本说明</a>
 <h1 id="intro">落笔成页，<br>笔记归你。</h1><p>Mu 是一本本地优先的 Markdown 笔记本。<br class="wide">写下的文字随手排版，存成你文件夹里的 <code>.md</code> 文件。</p>
 <div class="actions"><a class="button" href="#get"><svg class="ico"><use href="#download"/></svg>下载 Mu</a><a class="under" href="#notebook">翻开笔记本</a></div></div>
 <figure class="hero-figure"><img src="assets/field-journal.webp" alt="摊开的布面笔记本里画着河岸芦苇，一支黑色铅笔斜搁在纸页上。" fetchpriority="high"><figcaption><span>河岸手记</span><i lang="en">Field notes, on paper</i></figcaption></figure></section>
@@ -30,14 +30,14 @@
 <div class="switches" aria-label="选择界面预览" hidden><button data-shot="editor" aria-pressed="true">写作页</button><button data-shot="library" aria-pressed="false">资料库</button></div>
 <p class="shot-desc" id="shot-desc">编辑器将正文收在 700 像素的阅读宽度内。停笔半秒，修改就保存到本地。</p></div>
 <figure class="preview"><div class="preview-frame"><img id="shot" src="assets/editor.webp" width="687" height="972" loading="lazy" alt="Mu 的 Paper 写作页，正在编辑《沿河的慢行笔记》"></div><figcaption>Mu 原生应用实景 <span id="shot-label">Paper · 写作页</span></figcaption></figure></section>
-<section class="sync-section" id="sync"><div class="wrap sync-layout"><div><h2>让笔记相连。</h2><p>在自己的服务器上运行 <code>mu-server</code>，再从 Mu 的「Cloud sync」连接笔记库。设备每 30 秒同步一次；两端同时修改时，本地编辑会另存一份。</p><a class="under" href="https://github.com/iamludamn/mu/blob/v0.12.0/README.md#cloud-sync-and-mcp">阅读自托管指南</a></div><div class="sync-note"><h3>把笔记交给 MCP 客户端</h3><p>通过同一个服务的 <code>/mcp</code> 端点，授权客户端列出、读取和编辑笔记。修改或删除前核对版本，避免覆盖新的文字。</p><div class="endpoints"><code>Streamable HTTP</code><code>/mcp</code></div></div></div></section>
-<section class="wrap get" id="get"><div class="get-head"><h2>获取 Mu</h2><p>选择设备，下载对应版本。</p><a class="under" href="https://github.com/iamludamn/mu/releases/tag/v0.12.0">v0.12.0 发行说明与校验和</a></div>
+<section class="sync-section" id="sync"><div class="wrap sync-layout"><div><h2>让笔记相连。</h2><p>在自己的服务器上运行 <code>mu-server</code>，再从 Mu 的「Cloud sync」连接笔记库。设备每 30 秒同步一次。两端修改不同段落时会自动合并；有冲突时会保留两份正文。</p><a class="under" href="https://github.com/iamludamn/mu/blob/v0.12.1/docs/self-hosting.md">阅读自托管指南</a></div><div class="sync-note"><h3>把笔记交给 MCP 客户端</h3><p>通过同一个服务的 <code>/mcp</code> 端点，授权客户端列出、读取和编辑笔记。修改或删除前核对版本，避免覆盖新的文字。</p><div class="endpoints"><code>Streamable HTTP</code><code>/mcp</code></div></div></div></section>
+<section class="wrap get" id="get"><div class="get-head"><h2>获取 Mu</h2><p>选择设备，下载对应版本。</p><a class="under" href="https://github.com/iamludamn/mu/releases/tag/v0.12.1">v0.12.1 发行说明与校验和</a></div>
 <div class="downloads">
-<a href="https://github.com/iamludamn/mu/releases/download/v0.12.0/mu-0.12.0.dmg"><div><strong>macOS</strong><small>通用 DMG · Apple 芯片与 Intel · 未公证</small></div><svg class="ico"><use href="#download"/></svg></a>
-<a href="https://github.com/iamludamn/mu/releases/download/v0.12.0/mu-0.12.0-windows-amd64.zip"><div><strong>Windows</strong><small>x64 · ZIP 便携版</small></div><svg class="ico"><use href="#download"/></svg></a>
-<a href="https://github.com/iamludamn/mu/releases/download/v0.12.0/mu-0.12.0-linux-amd64.tar.gz"><div><strong>Linux</strong><small>x86-64 · tar.gz · 需要 GTK 3</small></div><svg class="ico"><use href="#download"/></svg></a>
-<a href="https://github.com/iamludamn/mu/releases/download/v0.12.0/mu-0.12.0-ipad-simulator-arm64.zip"><div><strong>iPad 模拟器</strong><small>开发者构建 · 需要 Apple 芯片 Mac 与 Xcode</small></div><svg class="ico"><use href="#download"/></svg></a>
-<a href="https://github.com/iamludamn/mu/releases/tag/v0.12.0"><div><strong>自托管工具</strong><small>按平台选择 mu-cloud 包，含 mu-server 和 mu-sync</small></div><span>查看发行包</span></a>
+<a href="https://github.com/iamludamn/mu/releases/download/v0.12.1/mu-0.12.1.dmg"><div><strong>macOS</strong><small>通用 DMG · Apple 芯片与 Intel · 未公证</small></div><svg class="ico"><use href="#download"/></svg></a>
+<a href="https://github.com/iamludamn/mu/releases/download/v0.12.1/mu-0.12.1-windows-amd64.zip"><div><strong>Windows</strong><small>x64 · ZIP 便携版</small></div><svg class="ico"><use href="#download"/></svg></a>
+<a href="https://github.com/iamludamn/mu/releases/download/v0.12.1/mu-0.12.1-linux-amd64.tar.gz"><div><strong>Linux</strong><small>x86-64 · tar.gz · 需要 GTK 3</small></div><svg class="ico"><use href="#download"/></svg></a>
+<a href="https://github.com/iamludamn/mu/releases/download/v0.12.1/mu-0.12.1-ipad-simulator-arm64.zip"><div><strong>iPad 模拟器</strong><small>开发者构建 · 需要 Apple 芯片 Mac 与 Xcode</small></div><svg class="ico"><use href="#download"/></svg></a>
+<a href="https://github.com/iamludamn/mu/releases/tag/v0.12.1"><div><strong>自托管工具</strong><small>按平台选择 mu-cloud 包，含 mu-server 和 mu-sync</small></div><span>查看发行包</span></a>
 </div></section></main>
-<footer class="wrap"><img src="assets/mu.svg" alt="Mu"><div><a href="https://github.com/iamludamn/mu/tree/v0.12.0">源代码</a><a href="https://github.com/iamludamn/mu/issues">反馈问题</a><a href="#main">返回页首</a></div></footer>
+<footer class="wrap"><img src="assets/mu.svg" alt="Mu"><div><a href="https://github.com/iamludamn/mu/tree/v0.12.1">源代码</a><a href="https://github.com/iamludamn/mu/issues">反馈问题</a><a href="#main">返回页首</a></div></footer>
 </body></html>

@@ -3,7 +3,8 @@ module github.com/iamludamn/mu
 go 1.27.3
 
 require (
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.10.1-0.20261118115623-e1e4364ce377
+	github.com/epiclabs-io/diff3 v0.0.0-20260520111523-3b1669897fb1
 	github.com/modelcontextprotocol/go-sdk v1.9.0
 	go.etcd.io/bbolt v1.5.0
 )

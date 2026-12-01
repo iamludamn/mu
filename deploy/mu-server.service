@@ -1,0 +1,19 @@
+[Unit]
+Description=Mu notebook sync and MCP server
+
+[Service]
+Type=exec
+Environment=MU_LISTEN=127.0.0.1:8787
+EnvironmentFile=-%E/mu-server/server.env
+LoadCredential=token:%E/mu-server/token
+Environment=MU_SYNC_TOKEN_FILE=%d/token
+StateDirectory=mu-server
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ExecStart=%h/.local/bin/mu-server -listen ${MU_LISTEN} -db %S/mu-server/mu.db
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

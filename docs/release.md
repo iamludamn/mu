@@ -25,8 +25,12 @@ python3 scripts/package-release.py apple
 ```
 
 The universal macOS DMG supports Intel and Apple silicon. The separate
-arm64 iPad simulator ZIP is for development with Xcode. Physical iPads
-require an Apple-provisioned build. The default macOS build uses an ad-hoc
+arm64 iPad simulator ZIP is for development with Xcode. Packaging checks
+that the simulator executable grants Mu access to its own Keychain group,
+which Cloud sync uses to restore the connection after relaunch. Install the
+extracted `Mu.app` on an iPad simulator and connect, quit, and reopen it
+to verify that the notebook still syncs. Physical iPads require an
+Apple-provisioned build. The default macOS build uses an ad-hoc
 signature. For Developer ID distribution configure MyGo's
 `macos.signingIdentity` and `macos.notarize` with the publisher's credentials.
 
@@ -35,7 +39,7 @@ Collect the packages from both builders in the same
 
 ```sh
 python3 scripts/package-release.py checksums
-(cd dist/release/v0.12.0 && shasum -a 256 -c SHA256SUMS)
+(cd dist/release/v0.12.1 && shasum -a 256 -c SHA256SUMS)
 ```
 
 For a new version, substitute its output directory in the verification command.

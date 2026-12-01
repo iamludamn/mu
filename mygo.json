@@ -1,7 +1,7 @@
 {
   "name": "Mu",
   "identifier": "com.iamludamn.mu",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "main": "./cmd/app",
   "icon": "assets/icon.png",
   "resources": ["internal/theme/fonts/SourceHanSerif-OFL.txt"],

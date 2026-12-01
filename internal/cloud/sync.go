@@ -53,7 +53,9 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 	if err != nil {
 		return result, err
 	}
-	local, err := files.NotePaths()
+	state := syncCheckpoint{db, bucket}
+	blocked := caseIssues{}
+	local, err := c.alignCase(ctx, files, m, base, state, &result, blocked)
 	if err != nil {
 		return result, err
 	}
@@ -71,12 +73,18 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 	}
 	queue := slices.Sorted(maps.Keys(names))
 	var failures []error
+	for _, key := range slices.Sorted(maps.Keys(blocked)) {
+		failures = append(failures, blocked[key])
+	}
 	for i := 0; i < len(queue); i++ {
 		if err := ctx.Err(); err != nil {
 			return result, errors.Join(append(failures, err)...)
 		}
 		name := queue[i]
-		revision, copyName, err := c.reconcile(ctx, files, m, name, base, onDisk[name], &result)
+		if blocked.at(name) {
+			continue
+		}
+		body, copyName, err := c.reconcile(ctx, files, m, name, base, onDisk[name], state, &result)
 		if copyName != "" {
 			onDisk[copyName] = true
 			result.Copies = append(result.Copies, copyName)
@@ -89,16 +97,7 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 			failures = append(failures, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
-		if revision == base[name] {
-			continue
-		}
-		err = db.Update(func(tx *bolt.Tx) error {
-			b := tx.Bucket(bucket)
-			if revision == "" {
-				return b.Delete([]byte(name))
-			}
-			return b.Put([]byte(name), []byte(revision))
-		})
+		err = state.save(name, base[name], body)
 		if err != nil {
 			return result, err
 		}
@@ -106,50 +105,67 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 	return result, errors.Join(failures...)
 }
 
-func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, name string, checkpoint map[string]string, onDisk bool, result *Result) (string, string, error) {
+func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, name string, checkpoint map[string]string, onDisk bool, state syncCheckpoint, result *Result) (*string, string, error) {
 	text, err := files.Read(name)
 	var local *string
 	localRev := ""
-	// On a case-insensitive filesystem a differently spelled path can read
-	// a sibling. Only an exact directory entry represents this remote name.
-	if err == nil && onDisk {
+	// Case aliases were reconciled before this scan. A new alias or a
+	// disappearing entry now means the filesystem changed concurrently.
+	if (err == nil && !onDisk) || (onDisk && errors.Is(err, fs.ErrNotExist)) {
+		return nil, "", store.ErrConflict
+	}
+	if err == nil {
 		local = &text
 		localRev = Revision(text)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", "", err
+		return nil, "", err
 	}
 	remote, base := m.Notes[name], checkpoint[name]
 	if localRev == remote {
-		return remote, "", nil
+		return local, "", nil
 	}
 	// If a deletion races an edit, keep the edit on both sides.
 	if remote == base || (remote == "" && local != nil && localRev != base) {
 		if err := c.change(ctx, name, m.Workspace, remote, local); err != nil {
-			return "", "", err
+			return nil, "", err
 		}
 		result.Pushed++
-		return localRev, "", nil
+		return local, "", nil
 	}
 	var next *string
 	if remote != "" {
 		body, err := c.download(ctx, name, m.Workspace, remote)
 		if err != nil {
-			return "", "", err
+			return nil, "", err
 		}
 		next = &body
 	}
 	var copyName string
 	if localRev != base && local != nil && next != nil {
-		copyName, err = keepLocalCopy(files, name, text, localRev, m.Notes, checkpoint)
+		merged, clean, err := state.merge(name, base, text, *next)
 		if err != nil {
-			return "", "", err
+			return nil, "", err
+		}
+		if clean {
+			if merged != *next {
+				if err := c.change(ctx, name, m.Workspace, remote, &merged); err != nil {
+					return nil, "", err
+				}
+				result.Pushed++
+			}
+			next = &merged
+		} else {
+			copyName, err = keepLocalCopy(files, name, text, localRev, m.Notes, checkpoint)
+			if err != nil {
+				return nil, "", err
+			}
 		}
 	}
 	if err := files.ApplyNote(name, local, next); err != nil {
-		return "", copyName, err
+		return nil, copyName, err
 	}
 	result.Pulled++
-	return remote, copyName, nil
+	return next, copyName, nil
 }
 
 // A stable name makes retries after an interruption reuse an identical copy.

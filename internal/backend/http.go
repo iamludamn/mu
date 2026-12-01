@@ -15,6 +15,10 @@ import (
 )
 
 func (n *Notebook) Handler(token string) http.Handler {
+	return n.handler(token, "")
+}
+
+func (n *Notebook) handler(token, publicHost string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/notes", func(w http.ResponseWriter, r *http.Request) {
 		m, err := n.manifest()
@@ -26,9 +30,14 @@ func (n *Notebook) Handler(token string) http.Handler {
 		json.NewEncoder(w).Encode(m)
 	})
 	mux.HandleFunc("/v1/note", n.noteHTTP)
-	mux.Handle("/mcp", n.mcpHandler())
+	mux.HandleFunc("POST /v1/rename", n.renameHTTP)
+	mux.Handle("/mcp", n.mcpHandler(publicHost != ""))
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if publicHost != "" && !trustedHost(r.Host, publicHost) {
+			http.Error(w, "invalid Host", http.StatusForbidden)
+			return
+		}
 		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="Mu"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

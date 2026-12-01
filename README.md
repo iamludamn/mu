@@ -2,11 +2,11 @@
 
 Mu is a local-first Markdown notebook for desktop and iPad. The page typesets as you write. Every note is a UTF-8 `.md` file in a folder you choose, ready to open in another editor or keep in Git.
 
-[Download Mu](https://github.com/iamludamn/mu/releases/tag/v0.12.0) · [Packaging guide](docs/release.md)
+[Download Mu](https://github.com/iamludamn/mu/releases/tag/v0.12.1) · [Packaging guide](docs/release.md)
 
 ## Run on desktop
 
-Mu uses Go 1.27.3 and MyGo v0.10.0 with native GPU rendering. On Linux, you need GTK 3 and a graphical session.
+Mu uses Go 1.27.3 and the MyGo revision pinned in `go.mod` for native GPU rendering. On Linux, you need GTK 3 and a graphical session.
 
 ```sh
 git clone https://github.com/iamludamn/mu.git
@@ -45,6 +45,8 @@ Mu saves 500 ms after the last edit, and immediately when you switch notes, leav
 
 Mu can sync one local folder with a self-hosted notebook. Each server instance serves one notebook, and anyone with its bearer token can read and change those notes.
 
+For a Linux host, the [self-hosting guide](docs/self-hosting.md) covers the systemd installer, a private Tailscale HTTPS endpoint, a public reverse proxy, and connecting an MCP client.
+
 ### Start the backend
 
 ```sh
@@ -54,7 +56,7 @@ go build -o bin/mu-sync ./cmd/mu-sync
 ./bin/mu-server -db /path/to/private/mu.db -listen 127.0.0.1:8787
 ```
 
-Create the database's parent directory first. The server creates the database on first launch. Keep the database on persistent storage and stop the server before making a filesystem copy for backup. To connect other devices, place the service behind an HTTPS reverse proxy. When proxying to loopback, set the upstream Host header to the loopback address (for example `127.0.0.1:8787`) for the MCP endpoint.
+Create the database's parent directory first. The server creates the database on first launch. Keep the database on persistent storage and stop the server before making a filesystem copy for backup. To connect other devices, place the service behind an HTTPS reverse proxy. Set `MU_PUBLIC_URL` (or `-public-url`) to the external HTTPS notebook URL if the proxy forwards the original Host header. Both sync and MCP use the same listener and bearer token. A service can read its token from `MU_SYNC_TOKEN_FILE`.
 
 ### Connect a folder
 
@@ -67,9 +69,9 @@ The first sync combines the local and cloud notes. While Mu is running, it check
 ```
 
 - Visible UTF-8 Markdown files up to 16 MiB sync with their relative paths. Attachments, empty folders, hidden files and symlinks stay local.
-- A rename propagates as a creation and a deletion. A deletion on one device also removes the unchanged copy on other devices when they next sync.
-- If both sides edit the same path, the cloud version keeps its name. Mu saves and syncs the local text as a sibling with `(local conflict …)` in its name. If a deletion races with an edit, the edited note survives.
-- Each workspace keeps a private checkpoint outside the notes folder. Successful changes are checkpointed individually so a later sync can resume after an error.
+- On matching v0.12.1 or later clients and servers, a case-only file or directory rename propagates with its exact spelling. Upgrade the server before uploading a case-only rename. Other renames propagate as a creation and a deletion. A deletion on one device also removes the unchanged copy on other devices when they next sync.
+- Concurrent edits use line-based three-way merge (diff3). Mu compares both drafts with the last common text and combines independent changes. If the edits overlap, the cloud version keeps its name and Mu syncs the complete local draft as a sibling with `(local conflict …)` in its name. The same fallback protects notes without a common text and versions over 512 KiB or with 2,048 or more newline characters. If a deletion races with an edit, the edited note survives.
+- Each workspace keeps a private checkpoint outside the notes folder with SHA-256 revisions and the mergeable text of the last successful sync. The server checks expected revisions before applying writes. Successful changes are checkpointed individually so a later sync can resume after an error.
 
 ### Connect an MCP client
 
@@ -107,7 +109,7 @@ The palette searches note titles and commands. Use the arrow keys to choose a re
 On an Apple silicon Mac with Xcode and an iPadOS simulator installed, run these commands from the repository root. Use the name or UDID reported by `mygo devices`.
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@v0.10.0
+go install github.com/egoist/mygo/cmd/mygo@"$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
 export PATH="$(go env GOPATH)/bin:$PATH"
 mygo devices
 mygo dev -platform ios -device "iPad mini (A17 Pro)"

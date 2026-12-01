@@ -49,6 +49,9 @@ func (a *App) filterCommands() {
 		})
 	}
 	add("New note", shortcut("N"), "New note", composeIcon, a.newNote)
+	if a.cloud.stateFile != "" {
+		add("Cloud sync", "", "Cloud sync settings", cloudIcon, func() { a.form(cloudSettings, "") })
+	}
 	label, image := "Switch to dark mode", moonIcon
 	if a.dark {
 		label, image = "Switch to light mode", sunIcon

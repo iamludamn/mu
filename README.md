@@ -39,6 +39,49 @@ For app-only Satoshi on macOS, download [Satoshi from Fontshare](https://www.fon
 
 Mu saves 500 ms after the last edit, and immediately when you switch notes, leave the editor, or close the window. If another program changes the file, you can save a separate copy, retry, or discard your draft and reload. Each workspace remembers the last note, library layout, sort order, theme, and zoom.
 
+## Cloud sync and MCP
+
+Mu can sync one local folder with a self-hosted notebook. Each server instance serves one notebook, and anyone with its bearer token can read and change those notes.
+
+### Start the backend
+
+```sh
+go build -o bin/mu-server ./cmd/mu-server
+go build -o bin/mu-sync ./cmd/mu-sync
+# Supply the same private MU_SYNC_TOKEN on the server and authorized clients.
+./bin/mu-server -db /path/to/private/mu.db -listen 127.0.0.1:8787
+```
+
+Create the database's parent directory first. The server creates the database on first launch. Keep the database on persistent storage and stop the server before making a filesystem copy for backup. To connect other devices, place the service behind an HTTPS reverse proxy. When proxying to loopback, set the upstream Host header to the loopback address (for example `127.0.0.1:8787`) for the MCP endpoint.
+
+### Connect a folder
+
+Open **Cloud sync** in the library toolbar or command palette, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps the token in the system credential store when available. **Disconnect** stops syncing this workspace and removes its saved token.
+
+The first sync combines the local and cloud notes. While Mu is running, it checks again every 30 seconds. Choose **Sync now** to save the current draft and sync immediately. Offline edits stay in the local folder. To sync an existing folder once from a terminal, supply `MU_SYNC_TOKEN` in the environment and run:
+
+```sh
+./bin/mu-sync -dir "$HOME/Documents/Notes" -server https://notes.example.com
+```
+
+- Visible UTF-8 Markdown files up to 16 MiB sync with their relative paths. Attachments, empty folders, hidden files and symlinks stay local.
+- A rename propagates as a creation and a deletion. A deletion on one device also removes the unchanged copy on other devices when they next sync.
+- If both sides edit the same path, the cloud version keeps its name. Mu saves and syncs the local text as a sibling with `(local conflict …)` in its name. If a deletion races with an edit, the edited note survives.
+- Each workspace keeps a private checkpoint outside the notes folder. Successful changes are checkpointed individually so a later sync can resume after an error.
+
+### Connect an MCP client
+
+Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Set its `Authorization` header to `Bearer <your token>` using the client's secret settings. The endpoint exposes four tools:
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `list_notes` | None | Note paths and revisions |
+| `read_note` | `path` | Markdown content and revision |
+| `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
+| `delete_note` | `path`, `revision` | Deletes that revision |
+
+Read a note before updating or deleting it. A stale revision returns an error, allowing the client to read and reconcile the latest edit. MCP changes reach connected folders on their next sync.
+
 ## Keyboard shortcuts
 
 | Action | macOS / iPad keyboard | Windows / Linux |

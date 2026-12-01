@@ -16,6 +16,7 @@ import (
 
 type App struct {
 	ThemeChanged func(theme.Scheme)
+	cloud        cloudSync
 
 	files                   *store.Store
 	rootName                string
@@ -50,6 +51,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 		return nil, err
 	}
 	a := &App{
+		cloud: cloudSync{url: saved.CloudURL},
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
 		palette: theme.PaletteNamed(saved.Palette), dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: runtime.GOOS == "ios"},
@@ -73,7 +75,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 }
 
 func (a *App) Session() store.Session {
-	s := store.Session{Current: a.current, Order: a.order, Dark: a.dark, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
+	s := store.Session{CloudURL: a.cloud.url, Current: a.current, Order: a.order, Dark: a.dark, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
 	if a.palette != theme.Paper {
 		s.Palette = a.palette.Name
 	}

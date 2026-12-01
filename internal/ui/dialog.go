@@ -20,6 +20,7 @@ const (
 	deleteItem
 	saveCopy
 	discardDraft
+	cloudSettings
 )
 
 func (kind dialogKind) confirmation() bool { return kind == deleteItem || kind == discardDraft }
@@ -29,6 +30,7 @@ type dialog struct {
 	kind      dialogKind
 	target    string
 	input     string
+	token     string
 	message   string
 	focus     bool
 	selection int
@@ -39,6 +41,8 @@ type dialog struct {
 func (a *App) form(kind dialogKind, target string) {
 	d := dialog{kind: kind, target: target, open: true, focus: true}
 	switch kind {
+	case cloudSettings:
+		d.input = a.cloud.url
 	case newFolder:
 		if target != "." {
 			d.input = target + "/"
@@ -63,6 +67,10 @@ func (a *App) modal(c *ui.Context) {
 		top, right, bottom, left := c.SafeArea()
 		back.Padding(top, right, bottom, left).Background(a.palette.Dark.UI.Background.Alpha(0.22))
 		panel.Width(410).MaxWidthPercent(94).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
+		if d.kind == cloudSettings {
+			a.cloudPanel(c, panel)
+			return
+		}
 		if d.kind == palette {
 			panel.Width(480).Label("Command palette")
 			a.paletteView(c)

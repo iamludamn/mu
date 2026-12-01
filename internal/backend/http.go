@@ -1,0 +1,113 @@
+package backend
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/store"
+)
+
+func (n *Notebook) Handler(token string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/notes", func(w http.ResponseWriter, r *http.Request) {
+		m, err := n.manifest()
+		if err != nil {
+			apiError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(m)
+	})
+	mux.HandleFunc("/v1/note", n.noteHTTP)
+	mux.Handle("/mcp", n.mcpHandler())
+	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="Mu"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+}
+
+func apiError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		status = http.StatusNotFound
+	case errors.Is(err, errStale):
+		status = http.StatusPreconditionFailed
+	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote):
+		status = http.StatusBadRequest
+	case errors.Is(err, errShape):
+		status = http.StatusConflict
+	case errors.Is(err, errSize):
+		status = http.StatusRequestEntityTooLarge
+	}
+	http.Error(w, http.StatusText(status), status)
+}
+
+func (n *Notebook) noteHTTP(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("path")
+	if id := r.Header.Get("Mu-Workspace"); id != "" && id != n.id {
+		apiError(w, errStale)
+		return
+	}
+	switch r.Method {
+	case "GET":
+		note, err := n.read(name)
+		if err != nil {
+			apiError(w, err)
+			return
+		}
+		w.Header().Set("ETag", strconv.Quote(note.Revision))
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		io.WriteString(w, note.Content)
+	case "PUT", "DELETE":
+		match, none := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
+		var base string
+		switch {
+		case match != "" && none == "" && len(match) == 66 && strings.HasPrefix(match, "\"") && strings.HasSuffix(match, "\""):
+			base = match[1 : len(match)-1]
+		case r.Method == "PUT" && none == "*" && match == "":
+		default:
+			http.Error(w, "a note revision is required", http.StatusPreconditionRequired)
+			return
+		}
+		var body *string
+		if r.Method == "PUT" {
+			b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, cloud.MaxNoteBytes))
+			if err != nil {
+				var limit *http.MaxBytesError
+				if errors.As(err, &limit) {
+					apiError(w, errSize)
+				} else {
+					http.Error(w, "invalid body", 400)
+				}
+				return
+			}
+			s := string(b)
+			body = &s
+		}
+		rev, err := n.change(name, base, body)
+		if err != nil {
+			apiError(w, err)
+			return
+		}
+		if rev != "" {
+			w.Header().Set("ETag", strconv.Quote(rev))
+		}
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		w.Header().Set("Allow", "GET, PUT, DELETE")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}

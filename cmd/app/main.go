@@ -40,6 +40,11 @@ func run(dir string) error {
 	if err != nil {
 		return err
 	}
+	stateFile, err := files.SyncStatePath(configDir)
+	if err != nil {
+		return err
+	}
+	defer app.StopCloud()
 	mygo.App.SetName("Mu")
 	mygo.App.SetLanguages("en")
 	var background string
@@ -94,6 +99,7 @@ func run(dir string) error {
 				}
 			}),
 		})
+		app.StartCloud(stateFile)
 		if runtime.GOOS == "darwin" {
 			bindZoomMenu(mygo.App.Menu(), app.AdjustZoom)
 		}

@@ -12,6 +12,7 @@ import (
 )
 
 type Session struct {
+	CloudURL string `json:"cloudURL,omitempty"`
 	Current  string `json:"current"`
 	Order    Order  `json:"order"`
 	Dark     bool   `json:"dark"`
@@ -29,9 +30,28 @@ func (s *Store) Prepare(stateDir string) (SessionFile, error) {
 }
 
 func (s *Store) prepare(stateDir string, portable bool) (SessionFile, error) {
+	marker, err := s.workspaceMarker(stateDir, portable)
+	if err != nil {
+		return SessionFile{}, err
+	}
+	if err := s.seedOnce(marker); err != nil {
+		return SessionFile{}, err
+	}
+	return SessionFile{path: marker + ".json"}, nil
+}
+
+func (s *Store) SyncStatePath(stateDir string) (string, error) {
+	marker, err := s.workspaceMarker(stateDir, runtime.GOOS == "ios")
+	if err != nil {
+		return "", err
+	}
+	return marker + ".sync.db", nil
+}
+
+func (s *Store) workspaceMarker(stateDir string, portable bool) (string, error) {
 	markers := filepath.Join(stateDir, "workspaces")
 	if err := os.MkdirAll(markers, 0o700); err != nil {
-		return SessionFile{}, err
+		return "", err
 	}
 	key := s.Dir()
 	markerFor := func(key string) string {
@@ -41,24 +61,20 @@ func (s *Store) prepare(stateDir string, portable bool) (SessionFile, error) {
 		// iPadOS relocates the data container and can alias /private/var as /var.
 		canonical, err := filepath.EvalSymlinks(stateDir)
 		if err != nil {
-			return SessionFile{}, err
+			return "", err
 		}
 		key, err = filepath.Rel(canonical, s.Dir())
 		if err != nil {
-			return SessionFile{}, err
+			return "", err
 		}
 		legacy, err := filepath.Rel(stateDir, s.Dir())
 		if err == nil && key != legacy {
 			if err := os.Rename(markerFor(legacy), markerFor(key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return SessionFile{}, err
+				return "", err
 			}
 		}
 	}
-	marker := markerFor(key)
-	if err := s.seedOnce(marker); err != nil {
-		return SessionFile{}, err
-	}
-	return SessionFile{path: marker + ".json"}, nil
+	return markerFor(key), nil
 }
 
 func (f SessionFile) Load() (Session, error) {

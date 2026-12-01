@@ -51,16 +51,35 @@ func (s *Store) Close() error { return s.root.Close() }
 
 func isNote(name string) bool { return strings.EqualFold(path.Ext(name), ".md") }
 
-// os.Root also enforces confinement if a path changes between validation and use.
-func (s *Store) check(name string) error {
+func validPath(name string) error {
 	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || !filepath.IsLocal(filepath.FromSlash(name)) {
 		return fmt.Errorf("%w: %q", ErrPath, name)
 	}
-	var prefix string
 	for part := range strings.SplitSeq(name, "/") {
 		if strings.HasPrefix(part, ".") {
 			return fmt.Errorf("%w: %s", ErrPath, part)
 		}
+	}
+	return nil
+}
+
+func ValidateNotePath(name string) error {
+	if err := validPath(name); err != nil {
+		return err
+	}
+	if !isNote(name) {
+		return ErrNote
+	}
+	return nil
+}
+
+// os.Root also enforces confinement if a path changes between validation and use.
+func (s *Store) check(name string) error {
+	if err := validPath(name); err != nil {
+		return err
+	}
+	var prefix string
+	for part := range strings.SplitSeq(name, "/") {
 		prefix = path.Join(prefix, part)
 		info, err := s.root.Lstat(prefix)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -88,6 +107,12 @@ func (s *Store) entryInfo(name string) (fs.FileInfo, error) {
 }
 
 func (s *Store) Read(name string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.read(name)
+}
+
+func (s *Store) read(name string) (string, error) {
 	info, err := s.entryInfo(name)
 	if err != nil {
 		return "", err
@@ -209,6 +234,10 @@ func (s *Store) Mkdir(name string) error {
 func (s *Store) Save(name, previous, text string) (time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.save(name, previous, text)
+}
+
+func (s *Store) save(name, previous, text string) (time.Time, error) {
 	info, err := s.entryInfo(name)
 	if err != nil {
 		return time.Time{}, err
@@ -233,7 +262,7 @@ func (s *Store) Save(name, previous, text string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	current, err := s.Read(name)
+	current, err := s.read(name)
 	if err != nil {
 		return time.Time{}, err
 	}

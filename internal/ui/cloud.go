@@ -1,0 +1,167 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/internal/cloud"
+)
+
+var cloudIcon = glyph(`<path d="M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 0 0 1 18 18Z"/>`)
+
+type cloudSync struct {
+	url, stateFile, status string
+	cancel                 context.CancelFunc
+	request                chan struct{}
+	workers                sync.WaitGroup
+}
+
+func (s *cloudSync) key(endpoint string) string {
+	return "cloud-" + cloud.Revision(filepath.Base(s.stateFile)+"\x00"+endpoint)
+}
+
+func (a *App) StartCloud(stateFile string) {
+	s := &a.cloud
+	s.stateFile = stateFile
+	if s.url == "" {
+		return
+	}
+	token, err := mygo.Secrets.Get(s.key(s.url))
+	if err == nil {
+		var client *cloud.Client
+		client, err = cloud.NewClient(s.url, string(token))
+		if err == nil {
+			a.runCloud(client)
+			return
+		}
+	}
+	s.status = "Reconnect to resume cloud sync."
+	a.notice = s.status
+}
+
+// StopCloud is called after the native event loop exits and before closing the store.
+func (a *App) StopCloud() {
+	if a.cloud.cancel != nil {
+		a.cloud.cancel()
+	}
+	a.cloud.workers.Wait()
+}
+
+func (a *App) runCloud(client *cloud.Client) {
+	s := &a.cloud
+	if s.cancel != nil {
+		s.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	request := make(chan struct{}, 1)
+	s.cancel, s.request, s.status = cancel, request, "Syncing…"
+	stateFile := s.stateFile
+	s.workers.Add(1)
+	go func() {
+		defer s.workers.Done()
+		for ctx.Err() == nil {
+			result, err := client.Sync(ctx, a.files, stateFile)
+			if ctx.Err() != nil {
+				return
+			}
+			mygo.RunOnMain(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				s.status = result.String()
+				if err != nil {
+					s.status = "Cloud sync · " + err.Error()
+				}
+				if result.Pulled > 0 || len(result.Copies) > 0 {
+					a.Refresh()
+				}
+				if err != nil || len(result.Copies) > 0 {
+					a.notice = s.status
+				}
+				if a.wake != nil {
+					a.wake()
+				}
+			})
+			select {
+			case <-ctx.Done():
+				return
+			case <-request:
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
+}
+
+func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
+	s, d := &a.cloud, &a.dialog
+	panel.Label("Cloud sync").Padding(20).Gap(12)
+	ui.Text(c, "Cloud sync").FontSize(18).FontWeight(650)
+	if s.request != nil {
+		ui.Text(c, s.url)
+		ui.Text(c, s.status).Label("Sync status").FontSize(12)
+	} else {
+		ui.Text(c, "Connect this folder to a Mu notebook to sync its Markdown notes.")
+		ui.TextInput(c.Key("cloud-url"), &d.input).Label("Server URL").Placeholder("https://notes.example.com").Autocorrect(false).Capitalize(ui.CapitalizeNone).Height(a.layout.target(36))
+		ui.TextInput(c.Key("cloud-token"), &d.token).Password().Label("Bearer token").Placeholder("Bearer token").Autocorrect(false).Capitalize(ui.CapitalizeNone).Height(a.layout.target(36))
+	}
+	if d.message != "" {
+		ui.Text(c, d.message).Role(ui.RoleAlert).FontSize(12)
+	}
+	ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
+		if s.url != "" {
+			ui.Button(c, "Disconnect").OnClick(func() {
+				if err := mygo.Secrets.Delete(s.key(s.url)); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+					d.message = err.Error()
+					return
+				}
+				if s.cancel != nil {
+					s.cancel()
+				}
+				s.url, s.status, s.request, s.cancel = "", "", nil, nil
+				d.input, d.token, d.message = "", "", ""
+			})
+		}
+		ui.Button(c, "Close").OnClick(func() { d.token = ""; d.open = false })
+		if s.request != nil {
+			ui.PrimaryButton(c, "Sync now").OnClick(func() {
+				if err := a.Flush(); err != nil {
+					d.message = err.Error()
+					return
+				}
+				select {
+				case s.request <- struct{}{}:
+				default:
+				}
+				s.status = "Syncing…"
+			})
+		} else {
+			ui.PrimaryButton(c, "Connect").Disabled(d.input == "" || d.token == "").OnClick(func() {
+				client, err := cloud.NewClient(d.input, d.token)
+				if err != nil {
+					d.message = err.Error()
+					return
+				}
+				if err := a.Flush(); err != nil {
+					d.message = err.Error()
+					return
+				}
+				err = mygo.Secrets.Set(s.key(client.Endpoint), []byte(d.token))
+				if err != nil && !errors.Is(err, errors.ErrUnsupported) {
+					d.message = err.Error()
+					return
+				}
+				d.message = ""
+				if err != nil {
+					d.message = "Credential storage is unavailable. Enter your token again after restarting Mu."
+				}
+				s.url, d.token = client.Endpoint, ""
+				a.runCloud(client)
+			})
+		}
+	})
+}

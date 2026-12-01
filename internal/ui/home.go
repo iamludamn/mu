@@ -24,6 +24,9 @@ func (a *App) homepage(c *ui.Context) {
 				ui.Row(c).Grow(1).FillHeight().AlignItems(ui.Center).DragWindow().Children(func() {
 					ui.Icon(c, wordmark).Size(64, 32).Shrink(0).Label("Mu").TextColor(t.Text)
 				})
+				if a.cloud.stateFile != "" {
+					a.tool(c, cloudIcon, "Cloud sync").OnClick(func() { a.form(cloudSettings, "") })
+				}
 				a.paletteButton(c)
 				image, label := moonIcon, "Switch to dark mode"
 				if a.dark {

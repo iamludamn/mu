@@ -63,7 +63,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	}
 	for _, name := range []string{"Switch notes", "New note", "Back to library"} {
 		r := bounds(name)
-		if r.W < 44 || r.H < 44 || r.X < 744/2 || r.Y < 24 {
+		if r.W < 44 || r.H < 44 || (r.X > 744/2) != (name == "New note") || r.Y < 24 {
 			t.Fatalf("note navigation %s: %+v", name, r)
 		}
 	}
@@ -84,7 +84,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	}
 	tap("Switch notes")
 	menu := bounds("Recent notes")
-	if menu.X < 1133/2 || menu.Y < 24 || menu.X+menu.W > 1133 {
+	if menu.X > 1133/2 || menu.Y < 24 || menu.X+menu.W > 1133 {
 		t.Fatal("unanchored switcher", menu)
 	}
 	tap("A.md")

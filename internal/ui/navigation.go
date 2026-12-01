@@ -28,31 +28,18 @@ func (a *App) noteNav(c *ui.Context) {
 	buttonSize := a.layout.target(26)
 	nav := ui.Row(c.Key("note-nav")).Height(max(40, buttonSize+8)).Padding(0, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
 	nav.Children(func() {
-		if a.layout.touch && a.page.state.Focused() {
-			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
-			done.Children(func() { ui.Text(c, "Done").FontSize(14).FontWeight(600) }).OnClick(func() {
-				a.page.inputMethod.UnmarkText()
-				a.readingFocus.Focus(c)
-			})
-		}
-		ui.Box(c).Grow(1).FillHeight().DragWindow()
-		entry, ok := a.catalog[a.current]
-		if !ok {
-			entry = store.Entry{Path: a.current}
-		}
-		name := entry.Title()
-		editing := a.layout.touch && a.page.state.Focused()
-		room := a.layout.width - bar.Left - bar.Right - 29 - 2*buttonSize
-		if editing {
-			room -= a.layout.target(44) + 6
-		}
-		b := quietButton(c.Key("switch"), "Switch notes").Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip(a.current).
-			Height(buttonSize).MinWidth(buttonSize).MaxWidth(min(a.layout.width*0.55, room)).Padding(0, 4, 0, 8).Gap(4)
+		back := quietButton(c.Key("home"), "Back to library").Height(buttonSize).MinWidth(buttonSize).Padding(0, 6).Gap(3)
+		back.Children(func() {
+			icon(c, backIcon, 12, t.TextMuted)
+			ui.Text(c, "Library").FontSize(13).TextColor(t.TextMuted).SingleLine()
+		}).KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
+		b := quietButton(c.Key("switch"), "Switch notes").Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).Tooltip("Recent notes").
+			Height(buttonSize).MinWidth(buttonSize).Padding(0, 4, 0, 8).Gap(4)
 		if a.picker {
 			b.Background(t.SurfaceHover)
 		}
 		b.Children(func() {
-			ui.Text(c, name).FontSize(13).TextColor(t.TextMuted).SingleLine().MinWidth(0)
+			ui.Text(c, "Recent").FontSize(13).TextColor(t.TextMuted).SingleLine().MinWidth(0)
 			icon(c, chevronIcon, 12, t.TextMuted)
 		}).OnClick(func() {
 			a.picker = !a.picker
@@ -61,8 +48,15 @@ func (a *App) noteNav(c *ui.Context) {
 			}
 		})
 
-		a.tool(c.Key("compose"), composeIcon, "New note").Tooltip("New note "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
-		a.tool(c.Key("home"), homeIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
+		ui.Box(c).Grow(1).FillHeight().DragWindow()
+		if a.layout.touch && a.page.state.Focused() {
+			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
+			done.Children(func() { ui.Text(c, "Done").FontSize(14).FontWeight(600) }).OnClick(func() {
+				a.page.inputMethod.UnmarkText()
+				a.readingFocus.Focus(c)
+			})
+		}
+		a.tool(c.Key("compose"), plusIcon, "New note").Tooltip("New note "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
 		ui.PopoverBase(c.Key("recent-notes"), b, &a.picker, func(panel ui.Element) {
 			now := time.Now()
 			dates := datesAt(now)
@@ -75,7 +69,7 @@ func (a *App) noteNav(c *ui.Context) {
 			}
 			row := a.layout.target(34)
 			height := min(float32(len(a.recent))*row+float32(groups)*30+12, min(404, max(68, a.layout.height-70)))
-			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("Recent notes").Width(min(286, a.layout.width-24)).
+			panel.Column().AttachTo(b, ui.AnchorBottomStart, ui.AnchorTopStart).Label("Recent notes").Width(min(286, a.layout.width-24)).
 				Margin(4, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 			ui.List(c, nil, len(a.recent), func(i int) {
 				e := a.recent[i]

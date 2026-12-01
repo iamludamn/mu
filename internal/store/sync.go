@@ -14,6 +14,9 @@ import (
 func (s *Store) SyncPaths() (notes, dirs []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.recoverCaseRename(); err != nil {
+		return nil, nil, err
+	}
 	err = fs.WalkDir(s.root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err

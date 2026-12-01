@@ -43,7 +43,12 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Store{root: root}, nil
+	s := &Store{root: root}
+	if err := s.recoverCaseRename(); err != nil {
+		root.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 func (s *Store) Dir() string  { return s.root.Name() }
@@ -303,7 +308,7 @@ func (s *Store) Rename(oldName, newName string) error {
 				return err
 			}
 			if !slices.ContainsFunc(siblings, func(d fs.DirEntry) bool { return d.Name() == path.Base(newName) }) {
-				return s.root.Rename(oldName, newName)
+				return s.renameCase(oldName, newName)
 			}
 		}
 		return fmt.Errorf("%s: %w", newName, fs.ErrExist)

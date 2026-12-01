@@ -67,7 +67,7 @@ func TestZoomedOutTouchTargets(t *testing.T) {
 	for range 3 {
 		tt.Key(commandKey(), ui.KeyMinus)
 	}
-	for _, label := range []string{"New note", "Back to library", "Mark complete"} {
+	for _, label := range []string{"Switch notes", "Back to library", "Mark complete"} {
 		r, ok := tt.Find(label)
 		if !ok || r.W < 43.9 || r.H < 43.9 {
 			t.Fatalf("%s at 75%%: %+v", label, r)

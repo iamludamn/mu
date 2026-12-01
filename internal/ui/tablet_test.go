@@ -61,9 +61,9 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	if app.home || app.current != "B.md" {
 		t.Fatal("note did not open")
 	}
-	for _, name := range []string{"Switch notes", "New note", "Back to library"} {
+	for _, name := range []string{"Switch notes", "Back to library"} {
 		r := bounds(name)
-		if r.W < 44 || r.H < 44 || (r.X > 744/2) != (name == "New note") || r.Y < 24 {
+		if r.W < 44 || r.H < 44 || (r.X > 744/2) != (name == "Switch notes") || r.Y < 24 {
 			t.Fatalf("note navigation %s: %+v", name, r)
 		}
 	}
@@ -84,7 +84,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	}
 	tap("Switch notes")
 	menu := bounds("Recent notes")
-	if menu.X > 1133/2 || menu.Y < 24 || menu.X+menu.W > 1133 {
+	if menu.X < 1133/2 || menu.Y < 24 || menu.X+menu.W > 1133 {
 		t.Fatal("unanchored switcher", menu)
 	}
 	tap("A.md")
@@ -107,7 +107,9 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tt.Frame()
 	tap("A.md")
 	tap("Switch notes")
-	bounds("Today")
+	if bounds("New note").Y >= bounds("Today").Y {
+		t.Fatal("new note must precede recent notes")
+	}
 	bounds("Previous 30 days")
 	tap("Switch notes")
 	if app.picker {
@@ -122,6 +124,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 		t.Fatal("blank row did not open an empty note")
 	}
 	tt.Type("# First snow")
+	tap("Switch notes")
 	tap("New note")
 	if first == app.current || app.home || app.dialog.open || app.text != "" {
 		t.Fatal("editor compose button did not open a second note")

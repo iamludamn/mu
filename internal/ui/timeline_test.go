@@ -83,6 +83,7 @@ func TestQuickCreateAndChronology(t *testing.T) {
 		t.Fatal("empty card did not immediately enter writing")
 	}
 	tt.Type("# Afternoon by the River\n\nWait for the tide to turn.")
+	click("Switch notes")
 	click("New note")
 	if first == a.current || a.text != "" || a.catalog[first].Title() != "Afternoon by the River" {
 		t.Fatal("compose from editor", a.current, a.catalog[first].Title())
@@ -119,6 +120,7 @@ func TestQuickCreateAndChronology(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.files.Dir(), "A.md"), []byte("External edit"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	click("Switch notes")
 	click("New note")
 	if a.current != "A.md" || !errors.Is(a.state().Err, store.ErrConflict) || len(a.catalog) != 5 {
 		t.Fatal("starting a note abandoned a conflicted draft", a.current, a.state())

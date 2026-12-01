@@ -2,7 +2,7 @@
 
 Mu is a local-first Markdown notebook for desktop and iPad. The page typesets as you write. Every note is a UTF-8 `.md` file in a folder you choose, ready to open in another editor or keep in Git.
 
-[Product website](https://mu-paper-notebook.muddyhare256.chatgpt.site) · [Download Mu](https://github.com/iamludamn/mu/releases/tag/v0.12.0) · [Packaging guide](docs/release.md)
+[Download Mu](https://github.com/iamludamn/mu/releases/tag/v0.12.0) · [Packaging guide](docs/release.md)
 
 ## Run on desktop
 

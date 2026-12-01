@@ -57,13 +57,13 @@ func (a *App) noteNav(c *ui.Context) {
 			now := time.Now()
 			dates := datesAt(now)
 			c.After(dates.tomorrow.Sub(now))
-			row := a.layout.target(34)
+			row := a.layout.target(30)
 			height := min(float32(1+len(a.recent))*row+13, min(404, max(68, a.layout.height-70)))
-			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("Recent notes").Width(min(286, a.layout.width-24)).
-				Margin(8, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Background.Mix(t.Text, .30)).Clip()
+			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("Recent notes").Width(min(250, a.layout.width-24)).
+				Margin(8, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Background.Mix(t.Text, .24)).Clip()
 			quietButton(c.Key("compose"), "New note").Height(row).Shrink(0).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).KeyShortcuts(commandKey(), ui.KeyN).Children(func() {
-				icon(c, plusIcon, 14, t.TextMuted)
-				ui.Text(c, "New note").FontSize(14)
+				icon(c, plusIcon, 13, t.TextMuted)
+				ui.Text(c, "New note").FontSize(13)
 			}).OnClick(func() { a.picker = false; a.newNote() })
 			ui.Box(c).Height(1).FillWidth().Shrink(0).Background(t.Border)
 			ui.List(c, nil, len(a.recent), func(i int) {
@@ -71,16 +71,16 @@ func (a *App) noteNav(c *ui.Context) {
 				modified := e.Modified.In(now.Location()).Format("2006-01-02 15:04")
 				quietButton(c, e.Path).Height(row).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).
 					AccessSelected(e.Path == a.current).Description(e.Title() + " · " + modified).Tooltip(e.Path + " · " + modified).Children(func() {
-					ui.Text(c, e.Title()).Grow(1).MinWidth(0).FontSize(14).SingleLine()
-					if detail := a.titleDetail(e); detail != "" {
-						mono(c, detail).MaxWidth(88)
-					}
-					mono(c, dates.menuStamp(e.Modified)).Width(70).TextAlign(ui.End).Shrink(0)
 					if e.Path == a.current {
 						icon(c, checkIcon, 13, t.TextMuted)
 					} else {
 						ui.Box(c).Width(13).Shrink(0)
 					}
+					ui.Text(c, e.Title()).Grow(1).MinWidth(0).FontSize(13).SingleLine()
+					if detail := a.titleDetail(e); detail != "" {
+						mono(c, detail).MaxWidth(88)
+					}
+					mono(c, dates.menuStamp(e.Modified)).TextAlign(ui.End).Shrink(0)
 				}).OnClick(func() { a.picker = false; a.report(a.open(e.Path)) })
 			}).Scrollbars(false).Grow(1).MinHeight(0)
 		})

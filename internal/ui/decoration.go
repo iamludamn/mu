@@ -6,16 +6,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-type blockRule struct{ first, last, depth int }
+type blockRule struct{ first, last int }
 type textRule struct {
 	start, end int
 	under      bool
 	rects      map[int][]ui.Rect
 }
 type documentPaint struct {
-	rails, boxes      []blockRule
-	marks             []textRule
-	ink, border, rail ui.Color
+	boxes       []blockRule
+	marks       []textRule
+	ink, border ui.Color
 }
 
 func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
@@ -29,13 +29,6 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 		}
 		y, end := top(b.first), top(b.last+1)
 		painter.Stroke(ui.Rect{X: x, Y: y, W: max(1, r.W-24), H: max(1, end-y)}, p.decoration.border, 6, 1)
-	}
-	for _, b := range p.decoration.rails {
-		if b.last < first || b.first > last {
-			continue
-		}
-		y, end := top(b.first), top(b.last+1)
-		painter.Fill(ui.Rect{X: x + float32(b.depth)*16, Y: y + 1, W: 2, H: max(1, end-y-2)}, p.decoration.rail, 2)
 	}
 	for i := range p.decoration.marks {
 		s := &p.decoration.marks[i]

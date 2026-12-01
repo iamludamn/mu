@@ -88,7 +88,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.inputMethod.gutters = t.gutters
 	p.state.TextBackgrounds = t.tints
 	p.state.LineBackgrounds = t.quoteBlocks
-	t.paint.ink, t.paint.border, t.paint.rail = scheme.UI.Text, scheme.UI.Border, scheme.UI.TextMuted
+	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
 	p.decoration = t.paint
 }
 
@@ -129,7 +129,6 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 	if depth == 0 {
 		t.quoteBlocks = append(t.quoteBlocks, editor.LineBackground{First: first, Last: last, Color: t.scheme.UI.Text.Alpha(.09)})
 	}
-	t.paint.rails = append(t.paint.rails, blockRule{first, last, depth})
 	for line := first; line <= last; line++ {
 		raw := t.text.Line(line)
 		j := 0

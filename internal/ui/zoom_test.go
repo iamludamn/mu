@@ -74,3 +74,40 @@ func TestZoomedOutTouchTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestPinchOnNoteBody(t *testing.T) {
+	const body = "# Field notes\n\nRain along the river."
+	app, tt := writingTest(t, body)
+	tt.SetSize(744, 1133)
+	r, ok := tt.Find("Note body")
+	if !ok {
+		t.Fatal("note body is missing")
+	}
+	x, y := r.X+r.W/2, r.Y+r.H/2
+	tt.Pinch(x, y, 1.5)
+	if app.zoomStep != 0 {
+		t.Fatal("touch gesture changed desktop zoom")
+	}
+	app.layout.touch = true
+	tt.Frame()
+	selection := app.page.state.Selection()
+	for range 4 {
+		tt.Pinch(x, y, 1.025)
+	}
+	if app.zoomStep != 1 {
+		t.Fatalf("incremental pinch zoomed to step %d", app.zoomStep)
+	}
+	tt.Pinch(x, y, 4)
+	if zoomFactors[actualSizeIndex+app.zoomStep] != 2 {
+		t.Fatal("pinch did not reach upper bound")
+	}
+	tt.Pinch(x, y, 0.25)
+	if zoomFactors[actualSizeIndex+app.zoomStep] != 0.75 {
+		t.Fatal("pinch did not reach lower bound")
+	}
+	tt.Key(commandKey(), ui.Key0)
+	tt.Pinch(x, y, 1.25)
+	if app.Session().ZoomStep != 2 || app.page.state.Selection() != selection || app.text != body {
+		t.Fatal("pinch after keyboard reset lost zoom, selection or text")
+	}
+}

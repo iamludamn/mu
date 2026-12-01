@@ -68,6 +68,10 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
 	st.OnInput = func(ev ui.InputEvent) bool {
+		if a.layout.touch && ev.Kind == ui.InputZoom {
+			a.pinchZoom(ev.Scale)
+			return true
+		}
 		if p.inputMethod.marked != nil {
 			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
 				p.inputMethod.cancel()

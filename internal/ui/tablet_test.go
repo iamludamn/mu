@@ -250,3 +250,39 @@ func TestHomeSearchAndFileActions(t *testing.T) {
 		t.Fatal("new note missing from folder", a.library)
 	}
 }
+
+func TestHoldNoteForActions(t *testing.T) {
+	for _, view := range []string{"Cards", "List"} {
+		t.Run(view, func(t *testing.T) {
+			app, tt := writingTest(t, "A field note")
+			app.layout.touch = true
+			tt.SetSize(744, 1133)
+			if err := tt.Click("Back to library"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click(view); err != nil {
+				t.Fatal(err)
+			}
+			r, ok := tt.Find("A.md")
+			if !ok {
+				t.Fatal("note missing")
+			}
+			x, y := r.X+r.W/2, r.Y+r.H/2
+			tt.FingerDown(x, y)
+			tt.Advance(650 * time.Millisecond)
+			tt.FingerUp(x, y)
+			if err := tt.ChooseMenuItem("Delete…"); err != nil {
+				t.Fatal(err)
+			}
+			if !app.home || !app.dialog.open || app.dialog.kind != deleteItem {
+				t.Fatal("expected delete confirmation over library")
+			}
+			if err := tt.Click("Cancel"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := app.files.Read("A.md"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

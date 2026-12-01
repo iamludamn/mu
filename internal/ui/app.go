@@ -36,6 +36,7 @@ type App struct {
 	home, list, dark        bool
 	palette                 *theme.Palette
 	zoomStep                int
+	pinchScale              float32
 	picker                  bool
 	recent                  []store.Entry
 	layout                  viewport

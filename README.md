@@ -72,6 +72,12 @@ mygo dev -platform ios -device "iPad mini (A17 Pro)"
 
 Tap the page to bring up the system keyboard. Notes appear in **Files → On My iPad → Mu → notes**. The development build uses **Mu Dev**. Mu saves when it enters the background and checks for file changes when you return.
 
+### iPad gestures
+
+- Pinch with two fingers on the note body to adjust the workspace zoom from 75% to 200%. Mu remembers the zoom for that workspace.
+- At the top of the library, pull down and release to rescan the notes folder. Use this after adding or editing Markdown files in Files. It works in both Cards and List.
+- Touch and hold a note in either library view to open its Rename and Delete menu. Deletion asks for confirmation.
+
 ## Development checks
 
 ```sh

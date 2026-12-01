@@ -176,7 +176,7 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 	tile := (width - gap*float32(cols-1)) / float32(cols)
 	notes := a.library
 	rows := a.grid.arrange(notes, cols, a.order, dates)
-	ui.List(c.Key(key), scroll, len(rows), func(i int) {
+	list := ui.List(c.Key(key), scroll, len(rows), func(i int) {
 		row := rows[i]
 		if row.heading != "" {
 			top := float32(12)
@@ -200,6 +200,14 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 			}
 		})
 	}).Grow(1).MinHeight(0).Label("Notes")
+	if a.layout.touch {
+		refresh := ui.Local(list, "refresh", func() ui.RefreshState { return ui.RefreshState{} })
+		if list.PullToRefresh(refresh) {
+			a.Refresh()
+			refresh.Refreshing = false
+			c.Invalidate()
+		}
+	}
 }
 
 // Keep geometry fixed as the pointer moves between notes.

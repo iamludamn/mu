@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/store"
 )
 
 var cloudIcon = glyph(`<path d="M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 0 0 1 18 18Z"/>`)
@@ -54,6 +57,59 @@ func (a *App) StartCloud(stateFile string, profile *cloud.Config) {
 	}
 	s.status = "Reconnect to resume cloud sync."
 	a.notice = s.status
+}
+
+// ImportCloudSetup consumes the iPad setup file only after saving the connection.
+func (a *App) ImportCloudSetup(path string, save func(store.Session) error) {
+	s := &a.cloud
+	client, token, err := cloud.ReadSetup(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	if s.url != "" {
+		// Retries can finish cleanup after a restart between saving and removal.
+		// A setup file for a different connection must stay untouched.
+		if err != nil || client.Endpoint != s.url {
+			return
+		}
+		saved, err := mygo.Secrets.Get(s.key(s.url))
+		if err != nil || !bytes.Equal(saved, []byte(token)) {
+			return
+		}
+	} else {
+		if err == nil {
+			err = a.saveCloudSetup(client, token, save)
+		}
+		if err != nil {
+			s.status = "Cloud setup · " + err.Error()
+			a.notice = s.status
+		}
+	}
+	if err == nil {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			a.notice = "Cloud setup saved. Delete mu-sync.json in Files to remove the token copy."
+		}
+	}
+	if a.wake != nil {
+		a.wake()
+	}
+}
+
+func (a *App) saveCloudSetup(client *cloud.Client, token string, save func(store.Session) error) error {
+	if err := a.Flush(); err != nil {
+		return err
+	}
+	if err := mygo.Secrets.Set(a.cloud.key(client.Endpoint), []byte(token)); err != nil {
+		return err
+	}
+	session := a.Session()
+	session.CloudURL = client.Endpoint
+	if err := save(session); err != nil {
+		return err
+	}
+	a.cloud.url = client.Endpoint
+	a.runCloud(client)
+	return nil
 }
 
 // StopCloud is called after the native event loop exits and before closing the store.

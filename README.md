@@ -73,7 +73,18 @@ Use `${XDG_CONFIG_HOME:-$HOME/.config}/Mu` on Linux, `~/Library/Application Supp
 
 Launch Mu normally to open the configured folder and start syncing. Run `mu-sync` with no arguments for a one-off sync of the same folder. An explicit `-dir` in the app opens the selected folder and only uses the file-based connection when that folder matches. Edit or remove `sync.json` and restart Mu to change or remove the file-based connection. Removing it restores any earlier GUI connection for that folder.
 
-For iPad or interactive desktop setup, open **Cloud sync**, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps GUI-entered tokens in the system credential store when available. **Disconnect** stops syncing the GUI-configured workspace and removes its saved token.
+On iPad, you can set up a connection through Files. Save the following as `mu-sync.json` using your own server URL and token:
+
+```json
+{
+  "server": "https://notes.example.com",
+  "token": "YOUR_BEARER_TOKEN"
+}
+```
+
+Put it in **Files → On My iPad → Mu**, next to the `notes` folder (use **Mu Dev** for a development build). Open or return to Mu. It saves the connection and stores the token in Keychain, then removes the setup file from its local folder and starts syncing. Transfer the file privately, and remove any copies left at the source. To switch an existing connection, disconnect it in Mu before supplying a new file.
+
+For interactive setup, open **Cloud sync**, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps GUI-entered tokens in the system credential store when available. **Disconnect** stops syncing a saved connection and removes its token.
 
 The first sync combines the local and cloud notes. While Mu is running, it checks again every 30 seconds. Choose **Sync now** to save the current draft and sync immediately. Offline edits stay in the local folder. For a one-off CLI override, set `MU_SYNC_TOKEN_FILE` or `MU_SYNC_TOKEN` and pass the folder and server explicitly:
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -23,7 +24,10 @@ func run(dir string, useProfileFolder bool) error {
 	}
 	configDir := filepath.Join(config, "Mu")
 	var profile *cloud.Config
-	if runtime.GOOS != "ios" {
+	var setupFile string
+	if runtime.GOOS == "ios" {
+		setupFile = filepath.Join(filepath.Dir(dir), "mu-sync.json")
+	} else {
 		profile, err = cloud.LoadConfig(configDir)
 		if err != nil {
 			log.Printf("Could not read cloud sync configuration: %v", err)
@@ -40,7 +44,12 @@ func run(dir string, useProfileFolder bool) error {
 	if !profile.Matches(files.Dir()) {
 		profile = nil
 	}
-	settings, err := files.Prepare(configDir, profile == nil)
+	seedExamples := profile == nil
+	if setupFile != "" {
+		_, err := os.Lstat(setupFile)
+		seedExamples = errors.Is(err, os.ErrNotExist)
+	}
+	settings, err := files.Prepare(configDir, seedExamples)
 	if err != nil {
 		return err
 	}
@@ -77,14 +86,18 @@ func run(dir string, useProfileFolder bool) error {
 		}
 	}
 	app.ThemeChanged(app.Scheme())
-	persist := func() {
-		session := app.Session()
+	save := func(session store.Session) error {
 		if session != lastSaved {
 			if err := settings.Save(session); err != nil {
-				log.Printf("Could not save workspace settings: %v", err)
-				return
+				return err
 			}
 			lastSaved = session
+		}
+		return nil
+	}
+	persist := func() {
+		if err := save(app.Session()); err != nil {
+			log.Printf("Could not save workspace settings: %v", err)
 		}
 	}
 	mygo.App.WhenReady(func() {
@@ -114,6 +127,11 @@ func run(dir string, useProfileFolder bool) error {
 			}),
 		})
 		app.StartCloud(stateFile, profile)
+		if setupFile != "" {
+			importSetup := func() { app.ImportCloudSetup(setupFile, save) }
+			importSetup()
+			mygo.App.OnDidBecomeActive(importSetup)
+		}
 		if runtime.GOOS == "darwin" {
 			bindZoomMenu(mygo.App.Menu(), app.AdjustZoom)
 		}

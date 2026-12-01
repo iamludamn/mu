@@ -82,7 +82,7 @@ mu_request -H 'Content-Type: application/json' -H 'Accept: application/json, tex
     --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "$url/mcp"
 ```
 
-For automatic desktop and CLI setup, put the base URL, notes folder and token in the [desktop sync configuration](../README.md#connect-a-folder). On iPad, open **Cloud sync**, enter the same base URL and token, and select **Connect**. Configure an MCP client to use **Streamable HTTP** at `<base URL>/mcp` with `Authorization: Bearer <token>` in its secret settings. [Sync behavior and MCP tools](../README.md#cloud-sync-and-mcp)
+Follow the [device setup instructions](../README.md#connect-a-folder) to use automatic desktop and CLI configuration or import a setup file on iPad. Configure an MCP client to use **Streamable HTTP** at `<base URL>/mcp` with `Authorization: Bearer <token>` in its secret settings. [Sync behavior and MCP tools](../README.md#cloud-sync-and-mcp)
 
 ## Back up, upgrade and rotate credentials
 

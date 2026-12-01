@@ -16,17 +16,18 @@ import (
 )
 
 type page struct {
-	state       editor.State
-	input       ui.Handle
-	markdown    *parser.Document
-	inputMethod *textInput
-	outlineOpen bool
-	headings    []documentHeading
-	ready       bool
-	last        pageLayout
-	decoration  documentPaint
-	assets      map[string]ui.ImageSource
-	imageFile   func(string) ([]byte, error)
+	state                editor.State
+	input                ui.Handle
+	markdown             *parser.Document
+	inputMethod          *textInput
+	outlineOpen          bool
+	suppressOutlineHover bool
+	headings             []documentHeading
+	ready                bool
+	last                 pageLayout
+	decoration           documentPaint
+	assets               map[string]ui.ImageSource
+	imageFile            func(string) ([]byte, error)
 }
 
 type pageLayout struct {
@@ -50,6 +51,7 @@ func newPage(body string) *page {
 	}}
 	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey}
 	p.markdown.Set(buffer.String())
+	p.indexHeadings()
 	if p.markdown.Len() > 1 {
 		if b := p.markdown.Block(1); b.Kind == parser.Heading && p.markdown.LineCount(1) > 0 {
 			_, start := p.markdown.Line(1, 0)
@@ -108,8 +110,12 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, width float32) {
 	if width < 600 || a.layout.height < 540 {
 		top, bottom = 16, 24
 	}
-	ui.Column(c.Key(a.current)).Width(width).FillHeight().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
-		contentWidth := max(1, min(theme.Measure, width-2*gutter))
+	left := gutter
+	if a.layout.touch && len(p.headings) > 0 {
+		left = max(left, 12+a.layout.target(44))
+	}
+	ui.Column(c.Key(a.current)).Width(width).FillHeight().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, left).Children(func() {
+		contentWidth := max(1, min(theme.Measure, width-left-gutter))
 		k := pageLayout{
 			version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: contentWidth,
 			taskTarget: a.layout.target(20), focused: st.Focused(), theme: scheme.Editor,

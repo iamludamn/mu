@@ -72,9 +72,8 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 			t.Fatalf("%q on writing surface", name)
 		}
 	}
-	outline := bounds("Document outline")
-	if outline.W < 44 || outline.H < 44 || outline.X+outline.W >= 744/2 {
-		t.Fatal("expected left-side outline control", outline)
+	if _, ok := tt.Find("Document outline"); ok {
+		t.Fatal("empty note has outline marks")
 	}
 	tap("Note body")
 	tt.Type("An unfinished sentence")

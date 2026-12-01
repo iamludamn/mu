@@ -27,7 +27,6 @@ func (a *App) noteNav(c *ui.Context) {
 	t, bar := c.Theme(), c.TitleBar()
 	nav := ui.Row(c.Key("note-nav")).Height(a.layout.target(38)+8).Padding(4, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
 	nav.Children(func() {
-		a.outlineButton(c)
 		if a.layout.touch && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
 			done.Children(func() { ui.Text(c, "Done").FontSize(14).FontWeight(600) }).OnClick(func() {
@@ -42,7 +41,7 @@ func (a *App) noteNav(c *ui.Context) {
 		}
 		name := entry.Title()
 		editing := a.layout.touch && a.page.state.Focused()
-		room := a.layout.width - bar.Left - bar.Right - 32 - 3*a.layout.target(26)
+		room := a.layout.width - bar.Left - bar.Right - 29 - 2*a.layout.target(26)
 		if editing {
 			room -= a.layout.target(44) + 6
 		}

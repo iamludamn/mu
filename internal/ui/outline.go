@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 type documentHeading struct {
@@ -27,54 +29,91 @@ func (p *page) indexHeadings() {
 	}
 }
 
-const outlineWidth = 212
-
-func (a *App) outlineButton(c *ui.Context) {
-	p := a.page
-	toggle := func() { a.picker = false; p.outlineOpen = !p.outlineOpen }
+func (a *App) documentOutline(c *ui.Context) {
+	p, t := a.page, c.Theme()
+	closeOutline := func() { p.outlineOpen = false; p.suppressOutlineHover = true }
 	if !a.dialog.open {
 		c.OnWindowShortcut(commandKey()|ui.Shift, ui.KeyO, func() {
 			if !c.ShortcutRepeated() {
-				toggle()
+				if p.outlineOpen {
+					closeOutline()
+				} else {
+					a.picker = false
+					p.outlineOpen = true
+				}
 			}
 		})
-		if p.outlineOpen && !a.picker {
-			c.OnWindowShortcut(0, ui.KeyEscape, func() { p.outlineOpen = false })
-		}
 	}
-	a.tool(c.Key("outline"), outlineIcon, "Document outline").Expanded(p.outlineOpen).KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).OnClick(toggle)
+	if a.dialog.open || a.picker || len(p.headings) == 0 && !p.outlineOpen {
+		return
+	}
+	hit := a.layout.target(24)
+	left := max(float32(0), (a.layout.width-theme.Measure)/2-hit-16)
+	if a.layout.touch {
+		left = max(12, left)
+	}
+	top := float32(24)
+	if a.layout.width < 600 || a.layout.height < 540 {
+		top = 16
+	}
+	if p.outlineOpen {
+		ui.ButtonBase(c.Key("dismiss-outline")).Label("Close outline").Absolute().Left(0).Right(0).Top(0).Bottom(0).Background(ui.Transparent).OnClick(closeOutline)
+	}
+	rail := ui.Row(c.Key("outline-rail")).Absolute().Top(top).Left(left)
+	hovered := !a.layout.touch && rail.Hovered()
+	if !hovered {
+		p.suppressOutlineHover = false
+	}
+	expanded := p.outlineOpen || hovered && !p.suppressOutlineHover
+	first, _ := p.state.VisibleLines()
+	active := sort.Search(len(p.headings), func(i int) bool { return p.headings[i].line > first }) - 1
+	rail.AlignItems(ui.Start).Children(func() {
+		count := min(8, len(p.headings))
+		ui.ButtonBase(c.Key("markers")).Label("Document outline").KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Size(hit, max(a.layout.target(24), float32(count*10))).Shrink(0).Cursor(ui.CursorPointer).Draw(func(paint *ui.Painter, r ui.Rect) {
+			for i := 0; i < count; i++ {
+				strong := active >= 0 && active*count/len(p.headings) == i
+				ink, height := t.Text.Alpha(.40), float32(1)
+				if strong {
+					ink, height = t.Text.Alpha(.86), 2
+				}
+				paint.Fill(ui.Rect{X: r.X + (r.W-10)/2, Y: r.Y + 6 + float32(i*10), W: 10, H: height}, ink, 0)
+			}
+		}).OnClick(func() {
+			if p.outlineOpen {
+				closeOutline()
+			} else {
+				p.outlineOpen = true
+			}
+		})
+		if !expanded {
+			return
+		}
+		c.OnWindowShortcut(0, ui.KeyEscape, closeOutline)
+		a.outlineTitles(c, active, min(208, a.layout.width-left-hit-8), top, closeOutline)
+	})
 }
 
-func (a *App) outlinePanel(c *ui.Context, compact bool) {
+func (a *App) outlineTitles(c *ui.Context, active int, width, top float32, closeOutline func()) {
 	p, t := a.page, c.Theme()
-	panel := ui.Column(c.Key("outline-panel")).Label("Outline sidebar").Width(min(outlineWidth, a.layout.width)).FillHeight().Shrink(0).Padding(8).Background(t.Background).BorderWidth(0, 1, 0, 0).BorderColor(t.Border)
-	if compact {
-		panel.Absolute().Top(0).Bottom(0).Left(0)
-	}
-	panel.Children(func() {
-		ui.Text(c, "Outline").FontSize(13).FontWeight(650).Padding(10, 8)
+	rowH := a.layout.target(32)
+	height := min(10+float32(max(1, len(p.headings)))*rowH, min(360, max(rowH, a.layout.height-top-76)))
+	ui.Column(c.Key("outline-titles")).Label("Outline headings").Width(width).Height(height).Padding(4).Radius(6).Background(t.Background).Border(1, t.Border).Children(func() {
 		if len(p.headings) == 0 {
-			ui.Text(c, "No headings").TextColor(t.TextMuted).Padding(8)
+			ui.Text(c, "No headings").TextColor(t.TextMuted).Padding(6)
 			return
 		}
 		base := 6
 		for _, h := range p.headings {
 			base = min(base, h.level)
 		}
-		first, _ := p.state.VisibleLines()
 		ui.List(c, nil, len(p.headings), func(i int) {
 			h := p.headings[i]
-			active := h.line <= first && (i+1 == len(p.headings) || p.headings[i+1].line > first)
-			b := quietButton(c.Key(h.line), h.title).Height(a.layout.target(32)).FillWidth().Justify(ui.Start).Padding(0, 8, 0, 8+float32(h.level-base)*10).Tooltip(h.title).AccessSelected(active)
-			if active {
-				b.Background(t.SurfaceHover)
-			}
-			b.Children(func() { ui.Text(c, h.title).FontSize(13).SingleLine().MinWidth(0) }).OnClick(func() {
-				p.state.ScrollTo(h.line)
-				if compact {
-					p.outlineOpen = false
+			quietButton(c.Key(h.line), h.title).Height(rowH).FillWidth().Justify(ui.Start).Padding(0, 8, 0, 8+float32(h.level-base)*10).Tooltip(h.title).AccessSelected(i == active).Children(func() {
+				label := ui.Text(c, h.title).FontSize(13).SingleLine().MinWidth(0).TextColor(t.TextMuted)
+				if i == active {
+					label.TextColor(t.Text).FontWeight(650)
 				}
-			})
+			}).OnClick(func() { p.state.ScrollTo(h.line); closeOutline() })
 		}).Grow(1).MinHeight(0).Scrollbars(false)
 	})
 }

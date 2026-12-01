@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Collect Mu's distributable artifacts under dist/release/v<version>."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = json.loads((ROOT / "mygo.json").read_text())["version"]
+OUTPUT = ROOT / "dist" / "release" / f"v{VERSION}"
+CLOUD_TARGETS = ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64")
+
+
+def run(*args, **kwargs):
+    subprocess.run(args, cwd=ROOT, check=True, **kwargs)
+
+
+def mygo(work, targets, *options):
+    module = "github.com/egoist/mygo"
+    pin = subprocess.check_output(
+        ["go", "list", "-m", "-f", "{{.Version}}", module], cwd=ROOT, text=True
+    ).strip()
+    run("go", "run", f"{module}/cmd/mygo@{pin}", "build", "-o", work,
+        "-platform", targets, *options)
+
+
+def desktop(work, output):
+    mygo(work, "linux/amd64,windows/amd64", "-skip-installer")
+    linux = f"mu-{VERSION}-linux-amd64.tar.gz"
+    shutil.copyfile(work / "linux-amd64" / linux, output / linux)
+    with zipfile.ZipFile(output / f"mu-{VERSION}-windows-amd64.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        for item in sorted((work / "windows-amd64").rglob("*")):
+            if item.is_file():
+                archive.write(item, item.relative_to(work / "windows-amd64"))
+
+
+def apple(work, output):
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        raise SystemExit("Build the universal Mac app and iPad simulator app on an Apple silicon Mac with Xcode.")
+    mygo(work, "darwin/universal,ios/simulator")
+    dmg = work / "darwin-universal" / f"mu-{VERSION}.dmg"
+    run("codesign", "--verify", "--deep", "--strict", work / "darwin-universal" / "Mu.app")
+    run("hdiutil", "verify", dmg)
+    shutil.copyfile(dmg, output / dmg.name)
+    run("ditto", "-c", "-k", "--keepParent", work / "ios-simulator" / "Mu.app",
+        output / f"mu-{VERSION}-ipad-simulator-arm64.zip")
+
+
+def cloud(work, output):
+    for target in CLOUD_TARGETS:
+        system, arch = target.split("-")
+        env = dict(os.environ, CGO_ENABLED="0", GOOS=system, GOARCH=arch)
+        suffix = ".exe" if system == "windows" else ""
+        paths = []
+        for name in ("mu-server", "mu-sync"):
+            path = work / (name + suffix)
+            run("go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w",
+                "-o", path, f"./cmd/{name}", env=env)
+            paths.append(path)
+        base = output / f"mu-cloud-{VERSION}-{target}"
+        if system == "windows":
+            with zipfile.ZipFile(str(base) + ".zip", "w", zipfile.ZIP_DEFLATED) as archive:
+                for path in paths:
+                    archive.write(path, path.name)
+        else:
+            with tarfile.open(str(base) + ".tar.gz", "w:gz") as archive:
+                for path in paths:
+                    archive.add(path, arcname=path.name)
+
+
+def checksums():
+    expected = {
+        f"mu-{VERSION}-linux-amd64.tar.gz", f"mu-{VERSION}-windows-amd64.zip",
+        f"mu-{VERSION}.dmg", f"mu-{VERSION}-ipad-simulator-arm64.zip",
+    }
+    for target in CLOUD_TARGETS:
+        extension = "zip" if target.startswith("windows-") else "tar.gz"
+        expected.add(f"mu-cloud-{VERSION}-{target}.{extension}")
+    found = {p.name for p in OUTPUT.iterdir()} - {"SHA256SUMS"}
+    if found != expected:
+        raise SystemExit(f"Missing packages: {sorted(expected - found)}; "
+                         f"unexpected entries: {sorted(found - expected)}")
+    files = [OUTPUT / name for name in sorted(expected)]
+    sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in files]
+    (OUTPUT / "SHA256SUMS").write_text("".join(sums))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("group", choices=["desktop", "apple", "cloud", "checksums"])
+    group = parser.parse_args().group
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    if group == "checksums":
+        checksums()
+    else:
+        with tempfile.TemporaryDirectory(dir=OUTPUT.parent, prefix="staging-") as tmp:
+            work = Path(tmp)
+            output = work / "packages"
+            output.mkdir()
+            {"desktop": desktop, "apple": apple, "cloud": cloud}[group](work, output)
+            (OUTPUT / "SHA256SUMS").unlink(missing_ok=True)
+            for artifact in output.iterdir():
+                artifact.replace(OUTPUT / artifact.name)
+    print(OUTPUT)

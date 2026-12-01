@@ -1,0 +1,43 @@
+# Package a Mu release
+
+Use the same source revision on both builders. Set the release number in
+`mygo.json`. The Git tag uses that number with a `v` prefix.
+The packaging script selects the MyGo CLI version from `go.mod`.
+
+Use the Go toolchain specified in `go.mod` and Python 3.8 or later. First run
+`go vet ./...` and `go test ./...`. On a desktop builder, run:
+
+```sh
+python3 scripts/package-release.py desktop
+python3 scripts/package-release.py cloud
+```
+
+The desktop build produces a GTK 3 Linux x86-64 archive containing `mu`
+and a Windows x86-64 portable ZIP containing `Mu.exe`. Extract the archive
+and run the executable inside it. Each cloud archive contains `mu-server`
+and `mu-sync` for one OS and architecture. See the
+[server and client setup](../README.md#cloud-sync-and-mcp).
+
+On an Apple silicon Mac with Xcode and an iOS simulator SDK, run:
+
+```sh
+python3 scripts/package-release.py apple
+```
+
+The universal macOS DMG supports Intel and Apple silicon. The separate
+arm64 iPad simulator ZIP is for development with Xcode. Physical iPads
+require an Apple-provisioned build. The default macOS build uses an ad-hoc
+signature. For Developer ID distribution configure MyGo's
+`macos.signingIdentity` and `macos.notarize` with the publisher's credentials.
+
+Collect the packages from both builders in the same
+`dist/release/v<version>/` directory. Generate and verify the manifest there:
+
+```sh
+python3 scripts/package-release.py checksums
+(cd dist/release/v0.12.0 && shasum -a 256 -c SHA256SUMS)
+```
+
+For a new version, substitute its output directory in the verification command.
+Create the GitHub Release as a draft against the tested commit, attach all nine
+packages and `SHA256SUMS`, and confirm the tag and inventory before publishing.

@@ -1,9 +1,10 @@
 {
   "name": "Mu",
   "identifier": "com.iamludamn.mu",
-  "version": "0.11.2",
+  "version": "0.12.0",
   "main": "./cmd/app",
   "icon": "assets/icon.png",
+  "resources": ["internal/theme/fonts/SourceHanSerif-OFL.txt"],
   "ios": {
     "infoPlist": {
       "CFBundleDevelopmentRegion": "en",

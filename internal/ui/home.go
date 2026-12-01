@@ -163,26 +163,14 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 	now := time.Now()
 	dates := datesAt(now)
 	c.After(dates.tomorrow.Sub(now))
-	gap := float32(12)
-	if !a.list && a.palette == theme.Classic {
-		gap = 24
-	}
-	cols := max(1, min(4, int((width+gap)/(208+gap))))
-	key, scroll, spacing := "cards", &a.cardsScroll, gap
-	height := float32(158)
-	if a.layout.touch {
-		height = 176
-	}
-	if a.palette == theme.Classic && !a.list {
-		cols = max(1, int((width+gap)/(192+gap)))
-	}
+	const gap = 24
+	cols := max(1, int((width+gap)/(192+gap)))
+	tile := min(float32(216), (width-gap*float32(cols-1))/float32(cols))
+	height := tile * 1.25
+	key, scroll, spacing := "cards", &a.cardsScroll, float32(gap)
 	if a.list {
-		cols, key, scroll, spacing, height = 1, "rows", &a.rowsScroll, 4, 62
-	}
-	tile := (width - gap*float32(cols-1)) / float32(cols)
-	if a.palette == theme.Classic && !a.list {
-		tile = min(tile, 216)
-		height = tile * 1.25
+		cols, tile, height = 1, width, 62
+		key, scroll, spacing = "rows", &a.rowsScroll, 4
 	}
 	notes := a.library
 	rows := a.grid.arrange(notes, cols, a.order, dates)
@@ -295,32 +283,6 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 		button.Opacity(0)
 	}
 	button.PopoverMenuButton(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, endMenu(c.Theme()))
-}
-
-func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
-	if a.palette == theme.Classic {
-		a.classicCard(c, e, width, height, stamp)
-		return
-	}
-	excerptColor := a.Scheme().UI.TextMuted
-	b := a.noteButton(c, e).Column().Width(width).Height(height).AlignItems(ui.Stretch).Justify(ui.Start).
-		Padding(15, 16, 7, 16).Clip()
-	b.Children(func() {
-		ui.Text(c, e.Title()).Font(theme.ProseFont).FontSize(17).FontWeight(700).LineHeight(1.3).MaxLines(2).Shrink(0)
-		if e.Excerpt != "" {
-			ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).Font(theme.ProseFont).FontSize(14).
-				LineHeight(1.5).TextColor(excerptColor).MaxLines(2).Margin(7, 0, 0, 0).MinHeight(0)
-		}
-		ui.Spacer(c)
-		ui.Row(c).AlignItems(ui.Center).Height(a.layout.target(26)).Shrink(0).Gap(8).Children(func() {
-			mono(c, stamp).Shrink(0)
-			if detail := a.titleDetail(e); detail != "" {
-				mono(c, detail).MinWidth(0)
-			}
-			ui.Spacer(c)
-			a.more(c, e, b)
-		})
-	})
 }
 
 func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string) {

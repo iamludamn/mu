@@ -11,7 +11,7 @@ import (
 	"github.com/iamludamn/mu/internal/store"
 )
 
-func (a *App) classicCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
+func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
 	t := c.Theme()
 	card := a.noteButton(c, e).Column().Size(width, height).Padding(11, 15, 0, 15).
 		Radius(8).AlignItems(ui.Stretch).Justify(ui.Start).Clip()
@@ -35,12 +35,14 @@ func (a *App) classicCard(c *ui.Context, e store.Entry, width, height float32, s
 			{Color: ui.RGB(255, 255, 255), At: 0}, {Color: ui.RGB(255, 255, 255), At: .70}, {Color: ui.Transparent, At: 1},
 		}})
 		opts := ui.Local(frame, struct {
-			path string
-			dark bool
-		}{e.Path, a.dark}, func() *markdown.Options {
+			path    string
+			palette *ui.Theme
+		}{e.Path, t}, func() *markdown.Options {
 			th := markdown.DefaultTheme(t)
 			th.FontSize, th.LineHeight, th.BlockSpacing = 10, 1.35, .65
-			th.Text, th.QuoteBarWidth = t.TextMuted, 1
+			th.Text, th.QuoteText, th.Link = t.TextMuted, t.TextMuted, t.Focus
+			th.QuoteBar, th.Rule, th.QuoteBarWidth = t.Border, t.Border, 1
+			th.CodeColors = a.Scheme().Editor
 			for i := range th.Headings {
 				th.Headings[i] = markdown.HeadingStyle{Size: 1.16, Weight: 600, Color: t.Text, Top: .65, Bottom: .3}
 			}

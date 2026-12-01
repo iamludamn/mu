@@ -27,6 +27,9 @@ func (a *App) View(c *ui.Context) {
 	c.SetZoom(zoom)
 	a.layout.minTouch = max(44, 44/zoom)
 	scheme := a.Scheme()
+	if a.home && a.palette == theme.Classic && !a.dark {
+		scheme.UI = theme.ClassicLibraryLight
+	}
 	c.SetTheme(scheme.UI)
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()

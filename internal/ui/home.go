@@ -227,6 +227,9 @@ func (a *App) libraryButton(c *ui.Context, label string, fill ui.Color) ui.Eleme
 		Background(fill).Border(1, t.Border).FocusRing(true).FocusRingColor(t.Focus).FocusRingOffset(-2)
 	ink := ui.RGB(30, 27, 24).Alpha(0.14)
 	highlight := ui.RGB(255, 255, 255).Alpha(0.45)
+	if t == theme.ClassicLibraryLight {
+		ink = ui.RGB(0, 0, 0).Alpha(0.06)
+	}
 	if a.dark {
 		ink = ui.RGB(0, 0, 0).Alpha(0.36)
 		highlight = ui.RGB(255, 255, 255).Alpha(0.10)
@@ -285,14 +288,14 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 }
 
 func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
-	t := c.Theme()
+	excerptColor := a.Scheme().UI.TextMuted
 	b := a.noteButton(c, e).Column().Width(width).Height(height).AlignItems(ui.Stretch).Justify(ui.Start).
 		Padding(15, 16, 7, 16).Clip()
 	b.Children(func() {
 		ui.Text(c, e.Title()).Font(theme.ProseFont).FontSize(17).FontWeight(700).LineHeight(1.3).MaxLines(2).Shrink(0)
 		if e.Excerpt != "" {
 			ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).Font(theme.ProseFont).FontSize(14).
-				LineHeight(1.5).TextColor(t.TextMuted).MaxLines(2).Margin(7, 0, 0, 0).MinHeight(0)
+				LineHeight(1.5).TextColor(excerptColor).MaxLines(2).Margin(7, 0, 0, 0).MinHeight(0)
 		}
 		ui.Spacer(c)
 		ui.Row(c).AlignItems(ui.Center).Height(a.layout.target(26)).Shrink(0).Gap(8).Children(func() {
@@ -307,7 +310,7 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stam
 }
 
 func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string) {
-	t := c.Theme()
+	excerptColor := a.Scheme().UI.TextMuted
 	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10)
 	b.Children(func() {
 		label := e.Title()
@@ -317,7 +320,7 @@ func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string
 		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Gap(3).Children(func() {
 			ui.Text(c, label).FontSize(15).FontWeight(600).SingleLine()
 			if e.Excerpt != "" {
-				ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).FontSize(13).TextColor(t.TextMuted).SingleLine()
+				ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).FontSize(13).TextColor(excerptColor).SingleLine()
 			}
 		})
 		mono(c, stamp).Shrink(0)

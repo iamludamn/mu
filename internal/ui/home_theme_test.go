@@ -70,6 +70,8 @@ func TestLibraryPaletteSurfaces(t *testing.T) {
 			s := palette.Light
 			if dark {
 				s = palette.Dark
+			} else if palette == theme.Classic {
+				s.UI = theme.ClassicLibraryLight
 			}
 			for _, view := range []string{"Cards", "List"} {
 				click(view)

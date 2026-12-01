@@ -77,7 +77,7 @@ func (a *App) documentOutline(c *ui.Context) {
 		if a.layout.touch {
 			markerHeight = max(hit, float32(count*10)+18)
 		}
-		marker := ui.ButtonBase(c.Key("markers")).Label("Document outline").KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Size(hit, markerHeight).Shrink(0).Cursor(ui.CursorPointer).Draw(func(paint *ui.Painter, r ui.Rect) {
+		ui.ButtonBase(c.Key("markers")).Label("Document outline").KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Size(hit, markerHeight).Shrink(0).Cursor(ui.CursorPointer).Draw(func(paint *ui.Painter, r ui.Rect) {
 			for i := 0; i < count; i++ {
 				strong := active >= 0 && active*count/len(p.headings) == i
 				ink, height := t.Text.Alpha(.40), float32(1)
@@ -93,9 +93,6 @@ func (a *App) documentOutline(c *ui.Context) {
 				p.outlineOpen = true
 			}
 		})
-		if a.layout.touch {
-			marker.Justify(ui.End).Column().AlignItems(ui.Center).Children(func() { ui.Text(c, "Outline").FontSize(10).TextColor(t.TextMuted).SingleLine() })
-		}
 		if !expanded {
 			return
 		}

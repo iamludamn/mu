@@ -163,17 +163,27 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 	now := time.Now()
 	dates := datesAt(now)
 	c.After(dates.tomorrow.Sub(now))
-	const gap = float32(12)
+	gap := float32(12)
+	if !a.list && a.palette == theme.Classic {
+		gap = 24
+	}
 	cols := max(1, min(4, int((width+gap)/(208+gap))))
 	key, scroll, spacing := "cards", &a.cardsScroll, gap
 	height := float32(158)
 	if a.layout.touch {
 		height = 176
 	}
+	if a.palette == theme.Classic && !a.list {
+		cols = max(1, int((width+gap)/(192+gap)))
+	}
 	if a.list {
 		cols, key, scroll, spacing, height = 1, "rows", &a.rowsScroll, 4, 62
 	}
 	tile := (width - gap*float32(cols-1)) / float32(cols)
+	if a.palette == theme.Classic && !a.list {
+		tile = min(tile, 216)
+		height = tile * 1.25
+	}
 	notes := a.library
 	rows := a.grid.arrange(notes, cols, a.order, dates)
 	list := ui.List(c.Key(key), scroll, len(rows), func(i int) {
@@ -288,6 +298,10 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 }
 
 func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
+	if a.palette == theme.Classic {
+		a.classicCard(c, e, width, height, stamp)
+		return
+	}
 	excerptColor := a.Scheme().UI.TextMuted
 	b := a.noteButton(c, e).Column().Width(width).Height(height).AlignItems(ui.Stretch).Justify(ui.Start).
 		Padding(15, 16, 7, 16).Clip()

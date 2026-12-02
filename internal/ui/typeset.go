@@ -14,7 +14,11 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
-const inlineCodeScale = 0.875
+const (
+	inlineCodeScale  = 0.875
+	inlineCodePad    = 4
+	inlineCodeRadius = 3
+)
 
 type typesetter struct {
 	page    *page
@@ -88,7 +92,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.state.SetInlays(t.inlays)
 	p.inputMethod.gutters = t.gutters
 	p.state.TextBackgrounds = t.tints
-	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
+	t.paint.ink, t.paint.border, t.paint.quoteColor = scheme.UI.Text, scheme.UI.Border, scheme.UI.SurfaceHover
 	p.decoration = t.paint
 }
 
@@ -115,6 +119,9 @@ func (t *typesetter) paragraphSpacing() {
 func (t *typesetter) quote(b *parser.Block, first, last int) {
 	depth := quoteDepth(t.doc, b)
 	last = quoteLastLine(t.text, last, depth)
+	if depth == 1 {
+		t.paint.quotes = append(t.paint.quotes, quoteRule{blockRule: blockRule{first, last}})
+	}
 	for line := first; line <= last; line++ {
 		at := t.text.LineStart(line)
 		raw := t.text.Line(line)
@@ -127,16 +134,13 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 			t.lines = append(t.lines, editor.LineStyle{
 				Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.BodySize * inlineCodeScale}, LineHeight: 1.4,
 			})
-			t.tints = append(t.tints, editor.TextBackground{
-				Start: at + max(0, start), End: t.text.LineEnd(line), Color: t.scheme.UI.SurfaceHover,
-			})
 		}
 		if start < 0 {
 			continue
 		}
 		s := t.key.caret
 		if !t.key.focused || s.Start() >= at+end || s.End() < at+start {
-			pad := float32(4)
+			pad := float32(inlineCodePad)
 			if depth > 1 {
 				pad = 12
 			}
@@ -437,12 +441,12 @@ func (t *typesetter) codeSpan(v parser.Inline, font ui.Font) bool {
 	}
 	size := font.Size * inlineCodeScale
 	w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Font: theme.Mono, Size: size})
-	if w+8 > t.key.width-26 {
+	if w+2*inlineCodePad > t.key.width-26 {
 		return false
 	}
-	t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 8, Label: v.Text, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+	t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 2*inlineCodePad, Label: v.Text, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 		e.Center().Children(func() {
-			ui.Text(c, v.Text).SingleLine().Font(theme.Mono).FontSize(size).Padding(0, 4).Radius(3).Background(c.Theme().SurfaceHover)
+			ui.Text(c, v.Text).SingleLine().Font(theme.Mono).FontSize(size).Padding(0, inlineCodePad).Radius(inlineCodeRadius).Background(c.Theme().SurfaceHover)
 		})
 	}})
 	return true

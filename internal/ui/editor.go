@@ -122,18 +122,20 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 			p.typeset(c, k, scheme, a.follow)
 			p.ready, p.last = true, k
 		}
-		e := editor.View(c.Key("writing"), st).Width(contentWidth).Grow(1).MinHeight(0).Bind(&p.input)
 		p.inputMethod.width = contentWidth
-		e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
-		if st.Focused() != k.focused {
-			c.Invalidate()
-		}
+		ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip().Draw(p.drawQuoteBackgrounds).Children(func() {
+			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
+			e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
+			if st.Focused() != k.focused {
+				c.Invalidate()
+			}
+			if a.focusEditor && !a.dialog.open {
+				e.Focus()
+				a.focusEditor = false
+			}
+		})
 		if a.layout.touch && !a.dialog.open && !a.picker {
 			a.backEdge(c, gutter)
-		}
-		if a.focusEditor && !a.dialog.open {
-			e.Focus()
-			a.focusEditor = false
 		}
 	})
 	a.edited()

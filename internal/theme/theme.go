@@ -71,8 +71,6 @@ func paperScheme(dark bool) Scheme {
 	s := finishScheme(t, t.Text, kind, call, value)
 	s.Editor.Tokens[editor.TokenKeyword] = editor.TokenStyle{Color: t.Text, Bold: true}
 	s.texture = sandpaper(t.Background)
-	// Preserve RGB so MyGo treats the transparent editor background as explicit.
-	s.Editor.Background.A = 0
 	return s
 }
 
@@ -98,6 +96,8 @@ func finishScheme(t *ui.Theme, keyword, kind, call, value ui.Color) Scheme {
 	t.InactiveAccent, t.FocusRingWidth = t.Accent, 1
 	t.Selection = t.Focus.Alpha(0.20)
 	e := editor.DefaultTheme(t)
+	// Preserve RGB so MyGo treats transparency as explicit and shows the page underneath.
+	e.Background.A = 0
 	for k := range e.Tokens {
 		e.Tokens[k] = editor.TokenStyle{Color: t.Text}
 	}

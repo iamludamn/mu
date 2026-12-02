@@ -269,7 +269,8 @@ func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 		pos = z
 	}
 	literal(pos, end)
-	return ui.ShapeRichText(spans, font, max(1, in.width-22)), mapping
+	// With scrollbars hidden, the editor wraps inside its 8-point left and 4-point right padding.
+	return ui.ShapeRichText(spans, font, max(1, in.width-12)), mapping
 }
 
 func (in *textInput) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRange, bool) {

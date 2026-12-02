@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image/color"
 	"math"
 	"os"
 	"path/filepath"
@@ -81,12 +82,10 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 	if a.text != want {
 		t.Fatalf("Shift+Return produced %q, want %q", a.text, want)
 	}
+	if quotes := p.decoration.quotes; len(quotes) != 1 || quotes[0].blockRule != (blockRule{0, 3}) {
+		t.Fatalf("quote background does not span every line: %v", quotes)
+	}
 	for line := range 4 {
-		start := p.state.Buffer.Offset(editor.Pos{Line: line})
-		end := start + len(p.state.Buffer.Line(line))
-		if !slices.Contains(p.state.TextBackgrounds, editor.TextBackground{Start: start, End: end, Color: a.Scheme().UI.SurfaceHover}) {
-			t.Fatalf("line %d is missing the inline code background", line)
-		}
 		if !slices.ContainsFunc(p.state.LineStyles(), func(style editor.LineStyle) bool {
 			return style.Line == line && style.Font.Family == theme.Mono && style.Font.Size == theme.BodySize*inlineCodeScale
 		}) {
@@ -103,6 +102,36 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 	}
 	if got, err := a.files.Read("A.md"); err != nil || got != want {
 		t.Fatalf("saved Markdown is %q, error %v", got, err)
+	}
+}
+
+func TestQuoteBackgroundFollowsLongestLine(t *testing.T) {
+	a, tt := writingTest(t, "> Short\n> The longest line in the quotation\n> Last\n\nPlain text")
+	a.setAppearance(theme.Classic, false)
+	tt.Frame()
+	p := a.page
+	r, ok := tt.Find("Note body")
+	if !ok || len(p.decoration.quotes) != 1 {
+		t.Fatal("missing editor or quote background")
+	}
+	q := p.decoration.quotes[0]
+	longest, _ := p.inputMethod.lineGeometry(1)
+	w, _ := longest.Size()
+	if q.width != w+inlineCodePad {
+		t.Fatalf("quote width is %g, want %g", q.width, w+inlineCodePad)
+	}
+	bg := a.Scheme().UI.SurfaceHover
+	want := color.RGBA{R: bg.R, G: bg.G, B: bg.B, A: bg.A}
+	pixels := tt.Image()
+	x := int(r.X + 8 + q.width - 2)
+	for line := range 3 {
+		y := int(r.Y + float32((p.state.LineTop(line)+p.state.LineTop(line+1))/2))
+		if got := pixels.RGBAAt(x, y); got != want {
+			t.Fatalf("right edge on line %d is %v, want %v", line, got, want)
+		}
+		if got := pixels.RGBAAt(x+4, y); got == want {
+			t.Fatalf("background extends past the longest line on line %d", line)
+		}
 	}
 }
 

@@ -123,6 +123,7 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Reset zoom to 100% | `⌘0` | `Ctrl+0` |
 | Bold / italic | `⌘B` / `⌘I` | `Ctrl+B` / `Ctrl+I` |
 | Inline code | `⌘E` | `Ctrl+E` |
+| Continue a quote on the next line | `Shift+Enter` | `Shift+Enter` |
 | Strikethrough | `⌘⇧S` | `Ctrl+Shift+S` |
 | Underline | `⌘U` | `Ctrl+U` |
 

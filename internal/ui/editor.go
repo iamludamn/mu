@@ -84,6 +84,9 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		if ev.Kind == ui.InputKeyDown && p.styleKey(ev.Key, ev.Mods) {
 			return true
 		}
+		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Shift && p.continueQuote() {
+			return true
+		}
 		if (ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyEnter || ev.Kind == ui.InputCommand && ev.Text == "newline") && p.writeKey("\n") {
 			return true
 		}

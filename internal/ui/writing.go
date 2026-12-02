@@ -27,6 +27,101 @@ func (p *page) inCode(line int) bool {
 	return false
 }
 
+func (p *page) continueQuote() bool {
+	s, b := p.state.Selection(), p.state.Buffer
+	text := b.Snapshot()
+	line := text.LineOf(s.Start())
+	if text.LineOf(s.End()) != line || p.inputMethod.marked != nil {
+		return false
+	}
+	p.markdown.Set(b.String())
+	depth := 0
+	var quote *parser.Block
+	for i := 1; i < p.markdown.Len(); i++ {
+		block := p.markdown.Block(i)
+		if text.LineOf(block.Start) > line {
+			break
+		}
+		if block.Kind == parser.Quote {
+			level := quoteDepth(p.markdown, block)
+			if level >= depth && quoteLastLine(text, text.LineOf(block.End), level) >= line {
+				quote, depth = block, level
+			}
+		}
+	}
+	if quote == nil {
+		return false
+	}
+	raw := text.Line(line)
+	marker, end := quoteMarker(raw, depth)
+	first := text.LineOf(quote.Start)
+	if line == first {
+		marker = quote.Start - text.LineStart(line)
+		end = quoteMarkerEnd(raw, marker)
+	}
+	if s.Start() < text.LineStart(line)+end {
+		return false
+	}
+	if marker < 0 {
+		raw = text.Line(first)
+		marker = quote.Start - text.LineStart(first)
+	}
+	// A quote started in a list item needs the item's indentation on later lines.
+	prefix := strings.Map(func(r rune) rune {
+		switch r {
+		case '>', ' ', '\t':
+			return r
+		default:
+			return ' '
+		}
+	}, raw[:marker])
+	p.state.Insert("\n" + prefix + "> ")
+	return true
+}
+
+func quoteDepth(doc *parser.Document, block *parser.Block) int {
+	depth := 1
+	for parent := block.Parent; parent > 0; parent = doc.Block(parent).Parent {
+		if doc.Block(parent).Kind == parser.Quote {
+			depth++
+		}
+	}
+	return depth
+}
+
+// The parser's source range can end before trailing marker-only lines.
+func quoteLastLine(text editor.Snapshot, last, depth int) int {
+	for last+1 < text.LineCount() {
+		raw := text.Line(last + 1)
+		start, end := quoteMarker(raw, depth)
+		if start < 0 || strings.TrimSpace(raw[end:]) != "" {
+			break
+		}
+		last++
+	}
+	return last
+}
+
+// On a lazy continuation, end still identifies the prefix that was present.
+func quoteMarker(raw string, depth int) (start, end int) {
+	for range depth {
+		start = len(raw) - len(strings.TrimLeft(raw[end:], " \t"))
+		if start == len(raw) || raw[start] != '>' {
+			return -1, end
+		}
+		end = quoteMarkerEnd(raw, start)
+	}
+	return start, end
+}
+
+func quoteMarkerEnd(raw string, start int) int {
+	end := start + 1
+	if end < len(raw) && (raw[end] == ' ' || raw[end] == '\t') {
+		end++
+	}
+	return end
+}
+
 func (p *page) writeKey(key string) bool {
 	s, b := p.state.Selection(), p.state.Buffer
 	if !s.Empty() || p.inputMethod.marked != nil {

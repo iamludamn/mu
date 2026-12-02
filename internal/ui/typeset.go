@@ -14,6 +14,8 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
+const inlineCodeScale = 0.875
+
 type typesetter struct {
 	page    *page
 	doc     *parser.Document
@@ -86,7 +88,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.state.SetInlays(t.inlays)
 	p.inputMethod.gutters = t.gutters
 	p.state.TextBackgrounds = t.tints
-	t.paint.ink, t.paint.border, t.paint.rail = scheme.UI.Text, scheme.UI.Border, scheme.UI.TextMuted
+	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
 	p.decoration = t.paint
 }
 
@@ -111,35 +113,34 @@ func (t *typesetter) paragraphSpacing() {
 }
 
 func (t *typesetter) quote(b *parser.Block, first, last int) {
-	depth := 0
-	for parent := b.Parent; parent > 0; parent = t.doc.Block(parent).Parent {
-		if t.doc.Block(parent).Kind == parser.Quote {
-			depth++
-		}
-	}
-	t.paint.rails = append(t.paint.rails, blockRule{first, last, depth})
+	depth := quoteDepth(t.doc, b)
+	last = quoteLastLine(t.text, last, depth)
 	for line := first; line <= last; line++ {
+		at := t.text.LineStart(line)
 		raw := t.text.Line(line)
-		j := 0
-		for n := 0; n <= depth; n++ {
-			for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
-				j++
+		start, end := quoteMarker(raw, depth)
+		if line == first {
+			start = b.Start - at
+			end = quoteMarkerEnd(raw, start)
+		}
+		if depth == 1 {
+			t.lines = append(t.lines, editor.LineStyle{
+				Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.BodySize * inlineCodeScale}, LineHeight: 1.4,
+			})
+			t.tints = append(t.tints, editor.TextBackground{
+				Start: at + max(0, start), End: t.text.LineEnd(line), Color: t.scheme.UI.SurfaceHover,
+			})
+		}
+		if start < 0 {
+			continue
+		}
+		s := t.key.caret
+		if !t.key.focused || s.Start() >= at+end || s.End() < at+start {
+			pad := float32(4)
+			if depth > 1 {
+				pad = 12
 			}
-			if j >= len(raw) || raw[j] != '>' {
-				break
-			}
-			if n == depth {
-				at := t.text.LineStart(line) + j
-				end := at + 1
-				if j+1 < len(raw) && raw[j+1] == ' ' {
-					end++
-				}
-				s := t.key.caret
-				if !t.key.focused || s.Start() >= end || s.End() < at {
-					t.marks = append(t.marks, editor.Replacement{Start: at, End: end, Width: 16, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
-				}
-			}
-			j++
+			t.marks = append(t.marks, editor.Replacement{Start: at + start, End: at + end, Width: pad, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
 		}
 	}
 }
@@ -434,7 +435,7 @@ func (t *typesetter) codeSpan(v parser.Inline, font ui.Font) bool {
 	if t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End {
 		return false
 	}
-	size := font.Size * 0.875
+	size := font.Size * inlineCodeScale
 	w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Font: theme.Mono, Size: size})
 	if w+8 > t.key.width-26 {
 		return false

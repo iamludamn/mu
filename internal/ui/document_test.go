@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestDocumentTypesetting(t *testing.T) {
 			t.Fatal("heading", i, p.state.LineStyles())
 		}
 	}
-	if len(p.decoration.marks) != 2 || !p.decoration.marks[1].under || len(p.decoration.boxes) != 1 || len(p.decoration.rails) != 1 || len(p.inputMethod.gutters) != 1 {
+	if len(p.decoration.marks) != 2 || !p.decoration.marks[1].under || len(p.decoration.boxes) != 1 || len(p.inputMethod.gutters) != 1 {
 		t.Fatal("missing document decorations", p.decoration, p.inputMethod.gutters)
 	}
 	labels := map[string]bool{}
@@ -64,6 +65,65 @@ func TestDocumentTypesetting(t *testing.T) {
 	}
 	if got, _ := app.files.Read("A.md"); got != raw {
 		t.Fatal("styles changed Markdown", got)
+	}
+}
+
+func TestQuoteStyleAndShiftReturn(t *testing.T) {
+	a, tt := writingTest(t, "> First line\n\n`Inline code`")
+	p := a.page
+	p.state.Select(len("> First line"), len("> First line"))
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Type("第二行")
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyEnter)
+	tt.Type("Fourth line")
+	want := "> First line\n> 第二行\n> \n> Fourth line\n\n`Inline code`"
+	if a.text != want {
+		t.Fatalf("Shift+Return produced %q, want %q", a.text, want)
+	}
+	for line := range 4 {
+		start := p.state.Buffer.Offset(editor.Pos{Line: line})
+		end := start + len(p.state.Buffer.Line(line))
+		if !slices.Contains(p.state.TextBackgrounds, editor.TextBackground{Start: start, End: end, Color: a.Scheme().UI.SurfaceHover}) {
+			t.Fatalf("line %d is missing the inline code background", line)
+		}
+		if !slices.ContainsFunc(p.state.LineStyles(), func(style editor.LineStyle) bool {
+			return style.Line == line && style.Font.Family == theme.Mono && style.Font.Size == theme.BodySize*inlineCodeScale
+		}) {
+			t.Fatalf("line %d is missing the inline code font", line)
+		}
+	}
+	if !slices.ContainsFunc(p.state.Replacements(), func(r editor.Replacement) bool {
+		return r.Label == "Inline code" && r.Content != nil
+	}) {
+		t.Fatal("inline code is missing its render element")
+	}
+	if err := a.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := a.files.Read("A.md"); err != nil || got != want {
+		t.Fatalf("saved Markdown is %q, error %v", got, err)
+	}
+}
+
+func TestQuoteShiftReturnUsesMarkdownContext(t *testing.T) {
+	for _, tc := range []struct{ before, after string }{
+		{"> > Nested", "> > Nested\n> > "},
+		{"- > Quoted list item", "- > Quoted list item\n  > "},
+		{"> - > Nested list quote", "> - > Nested list quote\n>   > "},
+		{"> First line\nLazy continuation", "> First line\nLazy continuation\n> "},
+		{"> ```\n> > in code", "> ```\n> > in code\n> "},
+		{"```\n> In code", "```\n> In code\n"},
+		{"- List", "- List\n"},
+	} {
+		t.Run(tc.before, func(t *testing.T) {
+			a, tt := writingTest(t, tc.before)
+			a.page.state.Select(len(tc.before), len(tc.before))
+			tt.Key(ui.Shift, ui.KeyEnter)
+			if a.text != tc.after {
+				t.Fatalf("got %q, want %q", a.text, tc.after)
+			}
+		})
 	}
 }
 

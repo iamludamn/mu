@@ -516,3 +516,18 @@ func TestImageAttachmentsStayInWorkspace(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestPreviewKeepsMarkdownAfterTitle(t *testing.T) {
+	for _, name := range []string{"Walk.md", "Untitled.md"} {
+		e := Entry{Path: name}
+		body := "## Field notes\n\n> North shore\n\n![Map](media/map.png)"
+		e.index("# Walk\n\n" + body)
+		if e.Title() != "Walk" || e.Preview != body {
+			t.Fatalf("%s: title %q, preview %q", name, e.Title(), e.Preview)
+		}
+		e.index("# Walk")
+		if e.Preview != "" {
+			t.Fatalf("%s repeated its title in the preview", name)
+		}
+	}
+}

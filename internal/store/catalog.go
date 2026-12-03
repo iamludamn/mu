@@ -19,6 +19,7 @@ type Entry struct {
 	Dir      bool
 	Modified time.Time
 	Excerpt  string
+	Preview  string
 	title    string
 	size     int64
 	text     string
@@ -61,6 +62,7 @@ func (e *Entry) index(body string) {
 	}
 	doc := parser.New(parser.GFM)
 	doc.Set(body)
+	previewStart := 0
 	var parts []string
 	for i := 1; i < doc.Len() && len(parts) < 4; i++ {
 		b := doc.Block(i)
@@ -84,14 +86,27 @@ func (e *Entry) index(body string) {
 		if fromFirstLine && e.title == "" && raw != "" {
 			first, rest, _ := strings.Cut(raw, "\n")
 			e.title = strings.Join(strings.Fields(first), " ")
+			if i == 1 {
+				previewStart = b.End
+				if rest != "" {
+					if newline := strings.IndexByte(body[b.Start:b.End], '\n'); newline >= 0 {
+						previewStart = b.Start + newline + 1
+					}
+				}
+			}
 			raw = rest
 		}
 		line := strings.Join(strings.Fields(raw), " ")
-		if line == "" || (!fromFirstLine && i == 1 && b.Kind == parser.Heading && line == e.Title()) {
+		if !fromFirstLine && i == 1 && b.Kind == parser.Heading && line == e.Title() {
+			previewStart = b.End
+			continue
+		}
+		if line == "" {
 			continue
 		}
 		parts = append(parts, line)
 	}
+	e.Preview = strings.Clone(strings.TrimSpace(body[previewStart:]))
 	e.Excerpt = strings.Join(parts, "\n\n")
 }
 

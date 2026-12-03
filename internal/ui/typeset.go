@@ -103,8 +103,9 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.state.SetReplacements(t.marks)
 	t.paragraphSpacing()
 	p.state.SetLineStyles(t.lines)
-	p.state.SetInlays(t.inlays)
 	p.inputMethod.gutters = t.gutters
+	t.centerQuotes()
+	p.state.SetInlays(t.inlays)
 	p.state.TextBackgrounds = t.tints
 	t.paint.ink, t.paint.border, t.paint.quoteColor = scheme.UI.Text, scheme.UI.Border, scheme.UI.SurfaceHover
 	p.decoration = t.paint

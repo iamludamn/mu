@@ -39,6 +39,14 @@ var (
 	Palettes = [...]*Palette{Paper, Stone, Slate, Classic}
 )
 
+// ClassicLibraryLight places white note cards on a cool gray library canvas.
+var ClassicLibraryLight = func() *ui.Theme {
+	t := *Classic.Light.UI
+	t.Background, t.Surface = ui.Hex("#F4F4F5"), ui.Hex("#FFFFFF")
+	t.Border, t.TextMuted = ui.Hex("#E4E4E4"), ui.Hex("#737375")
+	return &t
+}()
+
 func PaletteNamed(name string) *Palette {
 	for _, p := range Palettes {
 		if p.Name == name {

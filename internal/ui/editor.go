@@ -118,6 +118,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	}
 	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
 		contentWidth := max(1, min(theme.Measure, width-2*gutter))
+		p.inputMethod.width = contentWidth
 		k := pageLayout{
 			version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: contentWidth,
 			taskTarget: a.layout.target(20), focused: st.Focused(), theme: scheme.Editor,
@@ -129,7 +130,6 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 			p.typeset(c, k, scheme, a.follow)
 			p.ready, p.last = true, k
 		}
-		p.inputMethod.width = contentWidth
 		ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip().Draw(p.drawQuoteBackgrounds).Children(func() {
 			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
 			e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)

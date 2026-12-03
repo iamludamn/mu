@@ -40,12 +40,16 @@ func (d noteDates) group(at time.Time) string {
 }
 
 func (d noteDates) stamp(at time.Time) string {
+	if !at.Before(d.yesterday) && at.Before(d.today) {
+		return "Yesterday " + at.In(d.today.Location()).Format("15:04")
+	}
+	return d.menuStamp(at)
+}
+
+func (d noteDates) menuStamp(at time.Time) string {
 	local := at.In(d.today.Location())
 	if !at.Before(d.today) && at.Before(d.tomorrow) {
 		return local.Format("15:04")
-	}
-	if !at.Before(d.yesterday) && at.Before(d.today) {
-		return "Yesterday " + local.Format("15:04")
 	}
 	if local.Year() == d.today.Year() {
 		return local.Format("01-02")

@@ -61,6 +61,25 @@ func TestTimelineCalendarAndGrid(t *testing.T) {
 	}
 }
 
+func TestMenuStampCalendarBoundaries(t *testing.T) {
+	zone := time.FixedZone("UTC+8", 8*60*60)
+	day := time.Date(2026, 1, 2, 0, 0, 0, 0, zone)
+	dates := datesAt(day)
+	for _, tc := range []struct {
+		at   time.Time
+		want string
+	}{
+		{day.Add(8*time.Hour + 3*time.Minute), "08:03"},
+		{day.Add(-time.Minute), "01-01"},
+		{day.AddDate(0, 0, -2), "2025-12-31"},
+		{day.AddDate(1, 0, 0), "2027-01-02"},
+	} {
+		if got := dates.menuStamp(tc.at.UTC()); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.at, got, tc.want)
+		}
+	}
+}
+
 func TestQuickCreateAndChronology(t *testing.T) {
 	a, tt := writingTest(t, "Previous text")
 	a.order = store.ByModified
@@ -83,6 +102,7 @@ func TestQuickCreateAndChronology(t *testing.T) {
 		t.Fatal("empty card did not immediately enter writing")
 	}
 	tt.Type("# Afternoon by the River\n\nWait for the tide to turn.")
+	click("Switch notes")
 	click("New note")
 	if first == a.current || a.text != "" || a.catalog[first].Title() != "Afternoon by the River" {
 		t.Fatal("compose from editor", a.current, a.catalog[first].Title())
@@ -119,6 +139,7 @@ func TestQuickCreateAndChronology(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(a.files.Dir(), "A.md"), []byte("External edit"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	click("Switch notes")
 	click("New note")
 	if a.current != "A.md" || !errors.Is(a.state().Err, store.ErrConflict) || len(a.catalog) != 5 {
 		t.Fatal("starting a note abandoned a conflicted draft", a.current, a.state())

@@ -14,13 +14,14 @@ import (
 // Native text services count UTF-16 units. Keep their provisional document
 // separate so a save, including a background/close flush, only sees commits.
 type textInput struct {
-	state    *editor.State
-	stored   *editor.Buffer
-	marked   *ui.TextInputRange
-	original editor.Selection
-	width    float32
-	gutters  map[int]string
-	writeKey func(string) bool
+	state     *editor.State
+	stored    *editor.Buffer
+	marked    *ui.TextInputRange
+	original  editor.Selection
+	width     float32
+	gutters   map[int]string
+	quotePads map[int][]editor.Inlay
+	writeKey  func(string) bool
 
 	cached  *editor.Buffer
 	version uint64
@@ -178,6 +179,24 @@ func (in *textInput) UnmarkText() {
 // Project a visible source line with the same replacements as the editor.
 // Each UTF-16 hit-test position maps back to a byte in the source.
 func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
+	return in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], in.width-12)
+}
+
+func (in *textInput) lineFont(line int, styles []editor.LineStyle) ui.Font {
+	font := in.state.Font
+	font.LineHeight = in.state.LineHeight
+	i := sort.Search(len(styles), func(i int) bool { return styles[i].Line >= line })
+	if i < len(styles) && styles[i].Line == line {
+		style := styles[i]
+		font.Family = cmp.Or(style.Font.Family, font.Family)
+		font.Size = cmp.Or(style.Font.Size, font.Size)
+		font.Weight = cmp.Or(style.Font.Weight, font.Weight)
+		font.LineHeight = cmp.Or(style.LineHeight, font.LineHeight)
+	}
+	return font
+}
+
+func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacements []editor.Replacement, pads []editor.Inlay, wrapWidth float32) (*ui.TextLayout, []int) {
 	b := in.state.Buffer
 	start := b.Offset(editor.Pos{Line: line})
 	raw := b.Line(line)
@@ -191,18 +210,7 @@ func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 		in.syntax.Highlight(line, 5*time.Millisecond)
 		tokens, _ = in.syntax.Tokens(line, raw, nil)
 	}
-	font := in.state.Font
-	font.LineHeight = in.state.LineHeight
-	for _, style := range in.state.LineStyles() {
-		if style.Line != line {
-			continue
-		}
-		font.Family = cmp.Or(style.Font.Family, font.Family)
-		font.Size = cmp.Or(style.Font.Size, font.Size)
-		font.Weight = cmp.Or(style.Font.Weight, font.Weight)
-		font.LineHeight = cmp.Or(style.LineHeight, font.LineHeight)
-		break
-	}
+	font := in.lineFont(line, styles)
 	mapping := []int{start}
 	var spans []ui.Span
 	if prefix := in.gutters[line]; prefix != "" {
@@ -211,7 +219,7 @@ func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 			mapping = append(mapping, start)
 		}
 	}
-	literal := func(a, z int) {
+	textRun := func(a, z int) {
 		i := sort.Search(len(tokens), func(i int) bool { return start+tokens[i].End > a })
 		for a < z {
 			next := z
@@ -241,8 +249,25 @@ func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 			}
 		}
 	}
+	literal := func(a, z int) {
+		for len(pads) > 0 && pads[0].Offset <= z {
+			pad := pads[0]
+			pads = pads[1:]
+			if pad.Offset < a {
+				continue
+			}
+			textRun(a, pad.Offset)
+			spans = append(spans, ui.Span{Text: pad.Text})
+			for range pad.Text {
+				mapping = append(mapping, pad.Offset)
+			}
+			a = pad.Offset
+		}
+		textRun(a, z)
+	}
 	pos := start
-	for _, r := range in.state.Replacements() {
+	first := sort.Search(len(replacements), func(i int) bool { return replacements[i].End > start })
+	for _, r := range replacements[first:] {
 		if r.End <= start {
 			continue
 		}
@@ -270,7 +295,18 @@ func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
 	}
 	literal(pos, end)
 	// With scrollbars hidden, the editor wraps inside its 8-point left and 4-point right padding.
-	return ui.ShapeRichText(spans, font, max(1, in.width-12)), mapping
+	return ui.ShapeRichText(spans, font, max(1, wrapWidth)), mapping
+}
+
+// The editable boundary is after any display-only space at this offset.
+func (in *textInput) layoutIndex(line int, mapping []int, offset int) int {
+	i := sort.SearchInts(mapping, offset)
+	for _, pad := range in.quotePads[line] {
+		if pad.Offset == offset {
+			return min(len(mapping)-1, i+ui.UTF16Len(pad.Text))
+		}
+	}
+	return i
 }
 
 func (in *textInput) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRange, bool) {
@@ -282,9 +318,9 @@ func (in *textInput) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputR
 		return ui.Rect{}, r, false
 	}
 	lay, m := in.lineGeometry(line)
-	cr := lay.Caret(sort.SearchInts(m, a))
+	cr := lay.Caret(in.layoutIndex(line, m, a))
 	if z > a && z <= m[len(m)-1] {
-		last := lay.Caret(sort.SearchInts(m, z))
+		last := lay.Caret(in.layoutIndex(line, m, z))
 		if last.Y == cr.Y {
 			cr.W = max(1, last.X-cr.X)
 		} else {

@@ -62,9 +62,9 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	if app.home || app.current != "B.md" {
 		t.Fatal("note did not open")
 	}
-	for _, name := range []string{"Switch notes", "New note", "Back to library"} {
+	for _, name := range []string{"Switch notes", "Back to library"} {
 		r := bounds(name)
-		if r.W < 44 || r.H < 44 || r.X < 744/2 || r.Y < 24 {
+		if r.W < 44 || r.H < 44 || (r.X > 744/2) != (name == "Switch notes") || r.Y < 24 {
 			t.Fatalf("note navigation %s: %+v", name, r)
 		}
 	}
@@ -106,8 +106,12 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tt.Frame()
 	tap("A.md")
 	tap("Switch notes")
-	bounds("Today")
-	bounds("Previous 30 days")
+	if bounds("New note").Y >= bounds("A.md").Y || bounds("A.md").Y >= bounds("B.md").Y {
+		t.Fatal("expected new note followed by notes in descending edit time")
+	}
+	if _, ok := tt.Find("Previous 30 days"); ok {
+		t.Fatal("unexpected date grouping in note switcher")
+	}
 	tap("Switch notes")
 	if app.picker {
 		t.Fatal("switcher did not toggle closed")
@@ -121,6 +125,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 		t.Fatal("blank row did not open an empty note")
 	}
 	tt.Type("# First snow")
+	tap("Switch notes")
 	tap("New note")
 	if first == app.current || app.home || app.dialog.open || app.text != "" {
 		t.Fatal("editor compose button did not open a second note")
@@ -312,5 +317,28 @@ func TestSwipeFromWritingEdge(t *testing.T) {
 	}
 	if got, err := a.files.Read("A.md"); err != nil || got != want {
 		t.Fatal(got, err)
+	}
+}
+
+func TestTabletDismissKeyboardKeepsNoteOpen(t *testing.T) {
+	app, tt := writingTest(t, "Rain")
+	app.layout.touch = true
+	tt.SetSize(430, 744)
+	if err := tt.Click("Note body"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type(" on the roof")
+	want := app.text
+	if err := tt.Click("Dismiss keyboard"); err != nil {
+		t.Fatal(err)
+	}
+	if app.home || app.page.state.Focused() || app.picker || app.text != want {
+		t.Fatal("dismissing keyboard must finish editing in place")
+	}
+	if err := tt.Click("Note body"); err != nil {
+		t.Fatal(err)
+	}
+	if !app.page.state.Focused() {
+		t.Fatal("tap should resume editing")
 	}
 }

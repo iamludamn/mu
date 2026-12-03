@@ -43,28 +43,42 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 		first, last := t.text.LineOf(b.Start), t.text.LineOf(b.End)
 		switch b.Kind {
 		case parser.Heading:
+			hasText := t.doc.LineCount(i) > 0
+			var content string
+			var pos int
+			if hasText {
+				content, pos = t.doc.Line(i, 0)
+			}
+			setext := hasText && pos == b.Start && last+1 < t.text.LineCount()
+			// A newly indented, empty "- " looks like a setext underline
+			// until the writer types the first character of the child item.
+			if setext && b.Level == 2 && t.doc.Block(b.Parent).Kind == parser.Item && t.editingLine(last+1) &&
+				strings.TrimLeft(t.text.Line(last+1), " >\t") == "- " {
+				t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400})
+				continue
+			}
 			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 700}
 			for line := first; line <= last; line++ {
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
-			if t.doc.LineCount(i) > 0 {
-				content, pos := t.doc.Line(i, 0)
+			if hasText {
 				t.delimiter(b.Start, pos)
 				if first == last && strings.Trim(strings.TrimSpace(t.text.Slice(pos+len(content), t.text.LineEnd(first))), "#") == "" {
 					t.hide(pos+len(content), t.text.LineEnd(first))
 				}
 			}
-			if t.doc.LineCount(i) > 0 {
-				_, at := t.doc.Line(i, 0)
-				if at == b.Start && last+1 < t.text.LineCount() && onlyMarker(strings.TrimLeft(t.text.Line(last+1), " >\t"), "=-") {
-					t.foldLine(last + 1)
-				}
+			if setext && onlyMarker(strings.TrimLeft(t.text.Line(last+1), " >\t"), "=-") {
+				t.foldLine(last + 1)
 			}
 			t.inlines(t.doc.Inlines(i), font)
 		case parser.Paragraph:
 			t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400})
-		case parser.Item:
-			t.item(b)
+		case parser.List:
+			ordinal := b.Number
+			for child := i + 1; child < b.Next; child = t.doc.Block(child).Next {
+				t.item(child, t.doc.Block(child), ordinal)
+				ordinal++
+			}
 		case parser.Quote:
 			t.quote(b, first, last)
 		case parser.ThematicBreak:
@@ -217,7 +231,7 @@ func (t *typesetter) foldLine(line int) {
 	}
 }
 
-func (t *typesetter) item(b *parser.Block) {
+func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 	start := b.Start
 	end := t.text.LineEnd(t.text.LineOf(start))
 	s := t.text.Slice(start, end)
@@ -228,6 +242,7 @@ func (t *typesetter) item(b *parser.Block) {
 	if cut < 1 {
 		return
 	}
+	paddingEnd := len(s) - len(strings.TrimLeft(s[cut:], " \t"))
 	task := b.Task
 	if task == parser.NoTask {
 		switch strings.Trim(s[cut:], " \t") {
@@ -238,14 +253,14 @@ func (t *typesetter) item(b *parser.Block) {
 		}
 	}
 	if task == parser.NoTask {
-		stop := start + cut
-		for stop < end && (s[stop-start] == ' ' || s[stop-start] == '\t') {
-			stop++
-		}
+		stop := start + paddingEnd
 		if t.key.focused && t.key.caret.Start() < stop && t.key.caret.End() >= start {
 			return
 		}
 		mark := s[:cut]
+		if b.Ordered {
+			mark = strconv.Itoa(ordinal) + string(b.Marker)
+		}
 		depth := 0
 		for parent := b.Parent; parent > 0; parent = t.doc.Block(parent).Parent {
 			if t.doc.Block(parent).Kind == parser.Item {
@@ -259,6 +274,11 @@ func (t *typesetter) item(b *parser.Block) {
 			}
 		}
 		width := float32(24 + depth*12)
+		if len(mark) > 2 && b.Ordered {
+			w, _ := t.c.MeasureText(0, ui.Span{Text: mark, Font: theme.ProseFont, Size: theme.BodySize})
+			width = max(width, w+7)
+		}
+		t.itemContinuations(index, paddingEnd, width)
 		t.marks = append(t.marks, editor.Replacement{Start: start, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 			e.Row().Justify(ui.End).Padding(0, 7, 0, 0).Children(func() {
 				ui.Text(c, mark).SingleLine().Font(theme.ProseFont).FontSize(theme.BodySize).TextColor(c.Theme().TextMuted)
@@ -280,7 +300,10 @@ func (t *typesetter) item(b *parser.Block) {
 	if target > 20 {
 		t.lines = append(t.lines, editor.LineStyle{Line: t.text.LineOf(start), LineHeight: target / theme.BodySize})
 	}
-	t.marks = append(t.marks, editor.Replacement{Start: start, End: start + at + 3, Width: target, Interactive: true, Label: label,
+	labelStart := len(s) - len(strings.TrimLeft(s[at+3:], " \t"))
+	width := target + 4
+	t.itemContinuations(index, paddingEnd, width)
+	t.marks = append(t.marks, editor.Replacement{Start: start, End: start + labelStart, Width: width, Interactive: true, Label: label,
 		Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
 			e.Children(func() {
 				b := ui.ButtonBase(c).Fill().Center().KeepFocus().Role(ui.RoleCheckBox).Label(label).Checked(done).Cursor(ui.CursorPointer)
@@ -296,10 +319,52 @@ func (t *typesetter) item(b *parser.Block) {
 						value = " "
 					}
 					p.inputMethod.UnmarkText()
-					p.state.Buffer.Edit(editor.Edit{Start: r.End - 2, End: r.End - 1, Text: value})
+					check := r.Start + at + 1
+					p.state.Buffer.Edit(editor.Edit{Start: check, End: check + 1, Text: value})
 				})
 			})
 		}})
+}
+
+// Replace the source indentation on continuation lines with the same gutter
+// as their bullet or checkbox. Source spaces alone are narrower in prose fonts.
+func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
+	item := t.doc.Block(index)
+	first := t.text.LineOf(item.Start)
+	base := item.Start - t.text.LineStart(first)
+	raw := t.text.Line(first)
+	prefix := raw[:base] + strings.Map(func(r rune) rune {
+		if r == '\t' {
+			return r
+		}
+		return ' '
+	}, raw[base:base+markerBytes])
+	align := func(line int) {
+		if !strings.HasPrefix(t.text.Line(line), prefix) {
+			return
+		}
+		at := t.text.LineStart(line)
+		a, z := at+base, at+len(prefix)
+		s := t.key.caret
+		if t.key.focused && s.End() >= a && s.Start() < z {
+			return
+		}
+		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Width: width, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
+	}
+	for i := index + 1; i < item.Next; i = t.doc.Block(i).Next {
+		child := t.doc.Block(i)
+		if child.Kind != parser.Paragraph {
+			continue
+		}
+		last := t.text.LineOf(child.End)
+		for line := max(first+1, t.text.LineOf(child.Start)); line <= last; line++ {
+			align(line)
+		}
+	}
+	// The parser omits trailing blank lines, including the one just created.
+	for line := t.text.LineOf(item.End) + 1; line < t.text.LineCount() && t.text.Line(line) == prefix; line++ {
+		align(line)
+	}
 }
 
 func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {

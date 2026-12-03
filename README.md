@@ -31,6 +31,8 @@ Paper uses a fine sandpaper grain in the library and editor in both light and da
 - The library groups notes by their last edit, starting with today and yesterday. Switch between cards and a compact list, search filenames and text, filter by folder, or sort by filename.
 - The note title in the top-right corner opens recent notes. The pencil starts a new note in the same folder, and the home button returns to the library.
 - Headings, emphasis, quotes, links, tables, and line-numbered code blocks take shape on the page as you type. Type `[]` and a space to start a task, then click the checkbox to mark it complete. Enter continues a list or quote. Press Enter on an empty item to start a paragraph. Tables use compact serif type, a fine square grid, and columns sized to their contents. Click a cell to edit its Markdown row.
+- In a list, press **Shift+Enter** to add a detail under the current item. Press **Enter** on that line to start the next item. **Tab** nests the current item under the previous one, and **Shift+Tab** brings it back one level. Child items and their detail lines move together. You can also select several sibling items and move them together.
+- To turn a phrase into a link, copy an HTTP or HTTPS address, select the words on one line, and press **⌘V** / **Ctrl+V**. Undo restores the selected words.
 - The writing surface is at most 560 px wide, with 17 px body text, a 30 px line height, and 22 px between paragraphs. Quote backgrounds span the writing column. Text uses Satoshi where available and PingFang SC for Chinese on Apple devices. Other systems use their installed sans-serif faces, with Source Han Serif as a bundled fallback for Chinese. Code uses a monospace face. [Source Han Serif font license](internal/theme/fonts/SourceHanSerif-OFL.txt)
 - Choose a palette from the library or press `⌘K` / `Ctrl+K` and type its name. **Paper** (the default) pairs warm ivory with charcoal. **Stone** uses a limestone canvas (`#DAD6CD`) with dark brown ink. **Slate** uses a cool gray canvas (`#6B6F76`) with white ink. **Classic** uses neutral grays with blue accents. The sun or moon switches each palette to its light or dark variant. Mu remembers both choices for each workspace.
 - The library and the editor share the same canvas. Cards, grouped list rows, the search field, and menus use the palette’s secondary surface. The selected library view uses its contrasting ink color.
@@ -123,7 +125,8 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Reset zoom to 100% | `⌘0` | `Ctrl+0` |
 | Bold / italic | `⌘B` / `⌘I` | `Ctrl+B` / `Ctrl+I` |
 | Inline code | `⌘E` | `Ctrl+E` |
-| Continue a quote on the next line | `Shift+Enter` | `Shift+Enter` |
+| Continue a quote or the current list item on the next line | `Shift+Enter` | `Shift+Enter` |
+| Nest / lift list items | `Tab` / `Shift+Tab` | `Tab` / `Shift+Tab` |
 | Strikethrough | `⌘⇧S` | `Ctrl+Shift+S` |
 | Underline | `⌘U` | `Ctrl+U` |
 

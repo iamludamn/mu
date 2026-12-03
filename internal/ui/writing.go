@@ -12,19 +12,29 @@ import (
 
 var itemPrefix = regexp.MustCompile(`^((?:[ \t]*>[ \t]?)*)([ \t]*)(?:(?:([-+*])|([0-9]{1,9})([.)]))([ \t]+)(\[[ xX]\](?:[ \t]+|$))?)?`)
 
-func (p *page) inCode(line int) bool {
-	b := p.state.Buffer
-	p.markdown.Set(b.String())
+func (p *page) writingBlock(text editor.Snapshot, line int) *parser.Block {
+	p.markdown.Set(p.inputMethod.text())
+	var inner *parser.Block
 	for i := 1; i < p.markdown.Len(); i++ {
 		block := p.markdown.Block(i)
-		if b.Pos(block.Start).Line > line {
+		if text.LineOf(block.Start) > line {
 			break
 		}
-		if block.Kind == parser.CodeBlock && b.Pos(block.End).Line >= line {
-			return true
+		if text.LineOf(block.End) < line {
+			i = block.Next - 1
+			continue
+		}
+		switch block.Kind {
+		case parser.Item, parser.Quote, parser.CodeBlock, parser.Table:
+			inner = block
 		}
 	}
-	return false
+	return inner
+}
+
+func (p *page) inCode(line int) bool {
+	block := p.writingBlock(p.state.Buffer.Snapshot(), line)
+	return block != nil && block.Kind == parser.CodeBlock
 }
 
 func (p *page) continueQuote() bool {
@@ -122,9 +132,92 @@ func quoteMarkerEnd(raw string, start int) int {
 	return end
 }
 
+// An item's continuation carries its Markdown content indentation, excluding
+// the task checkbox. Its sibling carries a fresh marker and an unchecked box.
+type listLine struct {
+	line         int
+	contentStart int
+	continuation string
+	sibling      string
+}
+
+func nextListMarker(m []string) string {
+	mark := m[3]
+	if m[4] != "" {
+		n, _ := strconv.Atoi(m[4])
+		mark = strconv.Itoa(min(n+1, 999999999)) + m[5]
+	}
+	mark += m[6]
+	if m[7] != "" {
+		mark += "[ ] "
+	}
+	return mark
+}
+
+func (p *page) listAt(text editor.Snapshot, line int) (listLine, bool) {
+	// A freshly inserted continuation can consist entirely of its indent.
+	// The parser ends the item at the last line containing text in that case.
+	probe := line
+	for probe > 0 && text.Line(probe) != "" && strings.Trim(text.Line(probe), " >\t") == "" {
+		probe--
+	}
+	item := p.writingBlock(text, probe)
+	// A quote nested in a list has its own Shift+Enter behavior.
+	if item == nil || item.Kind != parser.Item {
+		return listLine{}, false
+	}
+	first := text.LineOf(item.Start)
+	raw := text.Line(first)
+	col := item.Start - text.LineStart(first)
+	m := itemPrefix.FindStringSubmatch(raw[col:])
+	if m == nil || m[3] == "" && m[4] == "" {
+		return listLine{}, false
+	}
+	// A list can start inside another item on the same line ("- - child").
+	outer := strings.Map(func(r rune) rune {
+		if r == '>' || r == '\t' {
+			return r
+		}
+		return ' '
+	}, raw[:col])
+	markWidth := len(m[3]) + len(m[4]) + len(m[5])
+	continuation := outer + strings.Repeat(" ", markWidth) + m[6]
+	if probe != line {
+		for n := probe + 1; n <= line; n++ {
+			if text.Line(n) != continuation {
+				return listLine{}, false
+			}
+		}
+	}
+	return listLine{first, col + len(m[0]), continuation, outer + nextListMarker(m)}, true
+}
+
+func (p *page) continueList() bool {
+	s := p.state.Selection()
+	text := p.state.Buffer.Snapshot()
+	line := text.LineOf(s.Start())
+	if p.inputMethod.marked != nil || len(p.state.Selections()) != 1 || text.LineOf(s.End()) != line {
+		return false
+	}
+	item, ok := p.listAt(text, line)
+	if !ok {
+		return false
+	}
+	content := item.contentStart
+	if line != item.line {
+		raw := text.Line(line)
+		content = len(raw) - len(strings.TrimLeft(raw, " >\t"))
+	}
+	if s.Start()-text.LineStart(line) < content {
+		return false
+	}
+	p.state.Insert("\n" + item.continuation)
+	return true
+}
+
 func (p *page) writeKey(key string) bool {
 	s, b := p.state.Selection(), p.state.Buffer
-	if !s.Empty() || p.inputMethod.marked != nil {
+	if !s.Empty() || p.inputMethod.marked != nil || len(p.state.Selections()) != 1 {
 		return false
 	}
 	pos := b.Pos(s.Head)
@@ -142,7 +235,24 @@ func (p *page) writeKey(key string) bool {
 		return false
 	}
 	m := itemPrefix.FindStringSubmatch(raw)
-	if m == nil || (m[1] == "" && m[3] == "" && m[4] == "") || s.Head < at+len(m[0]) || p.inCode(pos.Line) {
+	if m == nil || s.Head < at+len(m[0]) {
+		return false
+	}
+	if m[3] == "" && m[4] == "" {
+		if item, ok := p.listAt(b.Snapshot(), pos.Line); ok && item.line < pos.Line {
+			if raw == item.continuation {
+				p.state.Select(at, at+len(raw))
+				p.state.Insert(item.sibling)
+			} else {
+				p.state.Insert("\n" + item.sibling)
+			}
+			return true
+		}
+		if m[1] == "" {
+			return false
+		}
+	}
+	if p.inCode(pos.Line) {
 		return false
 	}
 	if strings.TrimSpace(raw[len(m[0]):]) == "" {
@@ -160,16 +270,7 @@ func (p *page) writeKey(key string) bool {
 		p.state.Select(at+len(kept), at+len(kept))
 		return true
 	}
-	mark := m[3]
-	if m[4] != "" {
-		n, _ := strconv.Atoi(m[4])
-		mark = strconv.Itoa(n+1) + m[5]
-	}
-	task := ""
-	if m[7] != "" {
-		task = "[ ] "
-	}
-	p.state.Insert("\n" + m[1] + m[2] + mark + m[6] + task)
+	p.state.Insert("\n" + m[1] + m[2] + nextListMarker(m))
 	return true
 }
 

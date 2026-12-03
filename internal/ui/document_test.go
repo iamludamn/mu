@@ -140,7 +140,7 @@ func TestQuoteShiftReturnUsesMarkdownContext(t *testing.T) {
 		{"> First line\nLazy continuation", "> First line\nLazy continuation\n> "},
 		{"> ```\n> > in code", "> ```\n> > in code\n> "},
 		{"```\n> In code", "```\n> In code\n"},
-		{"- List", "- List\n"},
+		{"- List", "- List\n  "},
 	} {
 		t.Run(tc.before, func(t *testing.T) {
 			a, tt := writingTest(t, tc.before)
@@ -182,6 +182,63 @@ func TestDocumentListEditing(t *testing.T) {
 	tt.Frame()
 	if a.text != "- [ ] Listen\n\n" {
 		t.Fatal("native exit", a.text)
+	}
+}
+
+func TestListContinuationAlignsWithFirstCharacter(t *testing.T) {
+	for _, body := range []string{
+		"- 河岸", "- [x] 河岸", "123. 河岸", "- 上游\n  - 河岸", "> - 河岸",
+	} {
+		t.Run(body, func(t *testing.T) {
+			a, tt := writingTest(t, body)
+			p := a.page
+			p.state.Select(len(body), len(body))
+			first := p.state.Buffer.Pos(len(body)).Line
+			xAt := func(line, at int) float32 {
+				layout, offsets := p.inputMethod.lineGeometry(line)
+				return layout.Caret(sort.SearchInts(offsets, at)).X
+			}
+			tt.Key(ui.Shift, ui.KeyEnter)
+			x := xAt(first, len(body)-len("河岸"))
+			for _, suffix := range []string{"", "细雨"} {
+				tt.Type(suffix)
+				start := p.state.Buffer.Len() - len(suffix)
+				if got := xAt(first+1, start); math.Abs(float64(x-got)) > 1 {
+					t.Errorf("text starts at %.1f, continuation at %.1f with %q", x, got, suffix)
+				}
+			}
+		})
+	}
+}
+
+func TestListNumberingAndEmptyChildWhileEditing(t *testing.T) {
+	const body = "8. 计划\n9. 勘景\n10. 记录"
+	a, tt := writingTest(t, body)
+	p := a.page
+	at := strings.Index(body, "\n10.")
+	p.state.Select(at, at)
+	tt.Key(0, ui.KeyTab)
+	var labels []string
+	for _, r := range p.state.Replacements() {
+		if r.Label != "" {
+			labels = append(labels, r.Label)
+		}
+	}
+	if !slices.Equal(labels, []string{"8.", "1.", "9."}) {
+		t.Fatalf("display numbers after nesting = %v", labels)
+	}
+	a, tt = writingTest(t, "- 计划")
+	p = a.page
+	p.state.Select(len("- 计划"), len("- 计划"))
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(0, ui.KeyTab)
+	if a.text != "- 计划\n  - " {
+		t.Fatal(a.text)
+	}
+	for _, style := range p.state.LineStyles() {
+		if style.Line == 0 && style.Font.Size == theme.HeadingSize[1] {
+			t.Fatal("the empty child turned its parent into a heading while typing")
+		}
 	}
 }
 

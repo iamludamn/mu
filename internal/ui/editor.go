@@ -65,9 +65,13 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	}
 	p := a.page
 	st := &p.state
+	services := c.Services()
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
 	st.OnInput = func(ev ui.InputEvent) bool {
+		if p.pasteLink(ev, services) {
+			return true
+		}
 		if a.layout.touch && ev.Kind == ui.InputZoom {
 			a.pinchZoom(ev.Scale)
 			return true
@@ -84,7 +88,10 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		if ev.Kind == ui.InputKeyDown && p.styleKey(ev.Key, ev.Mods) {
 			return true
 		}
-		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Shift && p.continueQuote() {
+		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyTab && (ev.Mods == 0 || ev.Mods == ui.Shift) && p.indentList(ev.Mods == ui.Shift) {
+			return true
+		}
+		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEnter && ev.Mods == ui.Shift && (p.continueList() || p.continueQuote()) {
 			return true
 		}
 		if (ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyEnter || ev.Kind == ui.InputCommand && ev.Text == "newline") && p.writeKey("\n") {

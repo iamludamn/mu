@@ -49,13 +49,19 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 			break
 		}
 	}
-	top := func(line int) float32 { return r.Y + float32(st.LineTop(line)-st.ScrollY()) }
+
+	text := st.Buffer.Snapshot()
 	x := r.X + 8
 	for _, b := range p.decoration.boxes {
 		if b.last < first || b.first > last {
 			continue
 		}
-		y, end := top(b.first), top(b.last+1)
+		firstRow, okFirst := st.Rect(text.LineStart(b.first))
+		lastRow, okLast := st.Rect(text.LineEnd(b.last))
+		if !okFirst || !okLast {
+			continue
+		}
+		y, end := r.Y+firstRow.Y, r.Y+lastRow.Y+lastRow.H
 		painter.Stroke(ui.Rect{X: x, Y: y, W: max(1, r.W-24), H: max(1, end-y)}, p.decoration.border, 6, 1)
 	}
 	for i := range p.decoration.marks {
@@ -74,10 +80,14 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 				}
 				s.rects[line] = rects
 			}
+			row, ok := st.Rect(text.LineStart(line))
+			if !ok {
+				continue
+			}
 			for _, rect := range rects {
-				y := top(line) + rect.Y + rect.H*0.54
+				y := r.Y + row.Y + rect.Y + rect.H*0.54
 				if s.under {
-					y = top(line) + rect.Y + rect.H*0.83
+					y = r.Y + row.Y + rect.Y + rect.H*0.83
 				}
 				painter.Line(x+rect.X, y, x+rect.X+rect.W, y, 1, p.decoration.ink)
 			}

@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"image/color"
+	"image"
 	"math"
 	"os"
 	"path/filepath"
@@ -106,28 +106,63 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 }
 
 func TestQuoteBackgroundFillsTheWritingColumn(t *testing.T) {
-	a, tt := writingTest(t, "> Short\n\nPlain text\n\n> A longer quotation on a separate line\n> Last")
+	const note = "> 岸边\n\n河水\n> 靠近河面可以听见水声\n> 鸟群刚醒"
+	a, tt := writingTest(t, note)
 	a.setAppearance(theme.Classic, false)
-	p := a.page
-	bg := a.Scheme().UI.SurfaceHover
-	want := color.RGBA{R: bg.R, G: bg.G, B: bg.B, A: bg.A}
+	caret := strings.Index(note, "河水")
+	a.page.state.Select(caret, caret)
 	for _, width := range []int{920, 440} {
 		tt.SetSize(width, 740)
 		tt.Frame()
-		r, ok := tt.Find("Note body")
-		if !ok || len(p.decoration.quotes) != 2 {
-			t.Fatal("missing editor or quote backgrounds")
+		body, ok := tt.Find("Note body")
+		if !ok {
+			t.Fatal("missing editor")
 		}
 		pixels := tt.Image()
-		x := int(r.X + r.W - 2)
-		for _, line := range []int{0, 4, 5} {
-			y := int(r.Y + float32((p.state.LineTop(line)+p.state.LineTop(line+1))/2))
-			if got := pixels.RGBAAt(x, y); got != want {
-				t.Fatalf("at width %d, quote line %d ends in %v, want %v", width, line, got, want)
+		// On the plain Classic canvas, this strip contains only the fill.
+		// Find each visible block from its pixels, independently of LineTop.
+		left, right := int(body.X)+8, int(body.X+body.W)
+		x := right - 10
+		base := pixels.RGBAAt(right+2, int(body.Y)+2)
+		var blocks []image.Rectangle
+		inBlock := false
+		for y := int(body.Y); y < int(body.Y+body.H); y++ {
+			shaded := pixels.RGBAAt(x, y) != base
+			if shaded && !inBlock {
+				blocks = append(blocks, image.Rect(left, y, right, y))
 			}
-			if got := pixels.RGBAAt(x+4, y); got == want {
-				t.Fatalf("at width %d, quote line %d extends past the writing column", width, line)
+			if shaded {
+				blocks[len(blocks)-1].Max.Y = y + 1
 			}
+			inBlock = shaded
+		}
+		if len(blocks) != 2 {
+			t.Fatalf("at width %d, expected two visible quote fills, got %v", width, blocks)
+		}
+		inkTint := a.page.decoration.quoteColor
+		if inkTint.A != ui.RGB(0, 0, 0).Alpha(.05).A {
+			t.Errorf("quote tint alpha = %d, want 5%%", inkTint.A)
+		}
+		for _, block := range blocks {
+			ink := darkInk(pixels, block)
+			if ink.Empty() {
+				t.Fatalf("no quote text inside %v", block)
+			}
+			// Allow for font ascent, descent and antialiasing when measuring
+			// the 12-point inset against the actual CJK glyphs.
+			top, bottom := ink.Min.Y-block.Min.Y, block.Max.Y-ink.Max.Y
+			if top < 10 || top > 18 || bottom < 10 || bottom > 18 {
+				t.Errorf("quote %v at width %d: top/bottom space %d/%d", block, width, top, bottom)
+			}
+			y := (block.Min.Y + block.Max.Y) / 2
+			fill := pixels.RGBAAt(x, y)
+			if pixels.RGBAAt(left+1, y) != fill || pixels.RGBAAt(right-2, y) != fill || pixels.RGBAAt(left-2, y) != base || pixels.RGBAAt(right+2, y) != base {
+				t.Errorf("at width %d, quote %v does not fill exactly the writing column", width, block)
+			}
+		}
+		between := image.Rect(left, blocks[0].Max.Y, right, blocks[1].Min.Y)
+		if darkInk(pixels, between).Empty() {
+			t.Fatal("expected plain paragraph between the quote backgrounds", between)
 		}
 	}
 }

@@ -18,6 +18,7 @@ const (
 	inlineCodeScale  = 0.875
 	inlineCodePad    = 4
 	inlineCodeRadius = 3
+	quotePaddingY    = 12
 )
 
 type typesetter struct {
@@ -103,12 +104,26 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.state.SetReplacements(t.marks)
 	t.paragraphSpacing()
 	p.state.SetLineStyles(t.lines)
+	var spacing []editor.Block
+	for _, quote := range t.paint.quotes {
+		spacing = append(spacing,
+			editor.Block{Line: quote.first, Above: true, Height: quotePaddingY, Content: quoteSpacer},
+			editor.Block{Line: quote.last, Height: quotePaddingY, Content: quoteSpacer},
+		)
+	}
+	p.state.SetBlocks(spacing)
 	p.inputMethod.gutters = t.gutters
 	t.centerQuotes()
 	p.state.SetInlays(t.inlays)
 	p.state.TextBackgrounds = t.tints
-	t.paint.ink, t.paint.border, t.paint.quoteColor = scheme.UI.Text, scheme.UI.Border, scheme.UI.SurfaceHover
+	t.paint.ink, t.paint.border, t.paint.quoteColor = scheme.UI.Text, scheme.UI.Border, scheme.UI.Text.Alpha(.05)
 	p.decoration = t.paint
+}
+
+// These spacers participate in scrolling and hit testing without adding
+// blank lines to the Markdown or increasing the height of each wrapped row.
+func quoteSpacer(_ *ui.Context, e ui.Element, b editor.Block) {
+	e.Height(b.Height)
 }
 
 func (t *typesetter) paragraphSpacing() {

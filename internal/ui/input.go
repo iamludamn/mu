@@ -298,41 +298,19 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 	return ui.ShapeRichText(spans, font, max(1, wrapWidth)), mapping
 }
 
-// The editable boundary is after any display-only space at this offset.
-func (in *textInput) layoutIndex(line int, mapping []int, offset int) int {
-	i := sort.SearchInts(mapping, offset)
-	for _, pad := range in.quotePads[line] {
-		if pad.Offset == offset {
-			return min(len(mapping)-1, i+ui.UTF16Len(pad.Text))
-		}
-	}
-	return i
-}
-
 func (in *textInput) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRange, bool) {
 	a, z := in.bytes(r)
-	line := in.state.Buffer.Pos(a).Line
-	y := float32(in.state.LineTop(line) - in.state.ScrollY())
+	cr, ok := in.state.Rect(a)
 	viewH := float32(in.state.ViewportHeight())
-	if viewH <= 0 || y > viewH {
+	if !ok || viewH <= 0 || cr.Y+cr.H < 0 || cr.Y > viewH {
 		return ui.Rect{}, r, false
 	}
-	lay, m := in.lineGeometry(line)
-	cr := lay.Caret(in.layoutIndex(line, m, a))
-	if z > a && z <= m[len(m)-1] {
-		last := lay.Caret(in.layoutIndex(line, m, z))
-		if last.Y == cr.Y {
+	if z > a {
+		if last, ok := in.state.Rect(z); ok && last.Y == cr.Y {
 			cr.W = max(1, last.X-cr.X)
 		} else {
 			z = a
 		}
-	} else {
-		z = a
-	}
-	cr.X += 8
-	cr.Y += y
-	if cr.Y+cr.H < 0 || cr.Y > viewH {
-		return ui.Rect{}, r, false
 	}
 	return cr, in.units(a, z), true
 }
@@ -342,6 +320,10 @@ func (in *textInput) IndexForPoint(point ui.Point) (int, bool) {
 	n := in.state.Buffer.LineCount()
 	line := max(0, sort.Search(n, func(i int) bool { return in.state.LineTop(i) > y })-1)
 	lay, m := in.lineGeometry(line)
-	pos := lay.IndexAt(ui.Point{X: point.X - 8, Y: float32(y - in.state.LineTop(line))})
+	start, ok := in.state.Rect(in.state.Buffer.Offset(editor.Pos{Line: line}))
+	if !ok {
+		return 0, false
+	}
+	pos := lay.IndexAt(ui.Point{X: point.X - 8, Y: point.Y - start.Y})
 	return in.units(m[min(pos, len(m)-1)], m[min(pos, len(m)-1)]).Start, true
 }

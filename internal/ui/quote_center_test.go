@@ -10,11 +10,7 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
-// Measure ink in the rendered editor independently of its text-input geometry.
-// The Classic light palette keeps the background and the glyphs distinct.
-func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom float64) image.Rectangle {
-	t.Helper()
-	band := image.Rect(int(body.X)+8, int(body.Y)+int(math.Ceil(top)), int(body.X+body.W), int(body.Y)+int(bottom))
+func darkInk(im *image.RGBA, band image.Rectangle) image.Rectangle {
 	var ink image.Rectangle
 	for y := band.Min.Y; y < band.Max.Y; y++ {
 		for x := band.Min.X; x < band.Max.X; x++ {
@@ -23,6 +19,15 @@ func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom float
 			}
 		}
 	}
+	return ink
+}
+
+// Measure ink in the rendered editor independently of its text-input geometry.
+// The Classic light palette keeps the background and the glyphs distinct.
+func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom float64) image.Rectangle {
+	t.Helper()
+	band := image.Rect(int(body.X)+8, int(body.Y)+int(math.Ceil(top)), int(body.X+body.W), int(body.Y)+int(bottom))
+	ink := darkInk(im, band)
 	if ink.Empty() {
 		t.Fatalf("no glyphs in quote row %v", band)
 	}
@@ -51,20 +56,27 @@ func TestCenteredQuoteTypingAndClick(t *testing.T) {
 	}
 	lineTop := p.state.LineTop
 	im := tt.Image()
-	for line := 0; line < 2; line++ {
-		checkQuoteInk(t, im, body, lineTop(line), lineTop(line+1))
+	var centerY [2]float32
+	for line := range centerY {
+		ink := checkQuoteInk(t, im, body, lineTop(line), lineTop(line+1))
+		centerY[line] = float32(ink.Min.Y+ink.Max.Y)/2 - body.Y
+	}
+	firstCaret := p.inputMethod.units(len("> 靠近"), len("> 靠近"))
+	firstRect, _, ok := p.inputMethod.BoundsForRange(firstCaret)
+	if !ok || math.Abs(float64(firstRect.Y+firstRect.H/2-centerY[0])) > 4 {
+		t.Errorf("first quote's native caret at %v (available %v), glyph center y %.1f", firstRect, ok, centerY[0])
 	}
 
 	center := (8 + body.W) / 2
-	y := float32((lineTop(1) + lineTop(2)) / 2)
+	y := centerY[1]
 	tt.ClickAt(body.X+center, body.Y+y)
 	caret := len(first + "\n> 河水")
 	if got := p.state.Cursor(); got != caret {
 		t.Errorf("click at the center placed caret at byte %d, want %d", got, caret)
 	}
 	cr, _, ok := p.inputMethod.BoundsForRange(p.inputMethod.units(caret, caret))
-	if !ok || math.Abs(float64(cr.X-center)) > 5 {
-		t.Errorf("native text input caret at %v (available %v), want x %.1f", cr, ok, center)
+	if !ok || math.Abs(float64(cr.X-center)) > 5 || math.Abs(float64(cr.Y+cr.H/2-y)) > 4 {
+		t.Errorf("native text input caret at %v (available %v), expected near (%.1f, %.1f)", cr, ok, center, y)
 	}
 	index, ok := p.inputMethod.IndexForPoint(ui.Point{X: center, Y: y})
 	if wantIndex := ui.UTF16Len(first + "\n> 河水"); !ok || index != wantIndex {
@@ -94,13 +106,14 @@ func TestCenteredQuoteSoftWrap(t *testing.T) {
 		if !ok {
 			t.Fatal("missing editor")
 		}
-		top := p.state.LineTop
-		rowHeight := top(1) - top(0)
-		if top(2)-top(1) < 1.9*rowHeight {
+		layout, _ := p.inputMethod.lineGeometry(1)
+		rows := layout.Lines()
+		if len(rows) < 2 {
 			t.Fatal("long quote did not wrap")
 		}
-		im := tt.Image()
-		last := checkQuoteInk(t, im, body, top(2)-rowHeight, top(2))
+		row := rows[len(rows)-1].Rect
+		y := p.state.LineTop(1) + float64(row.Y)
+		last := checkQuoteInk(t, tt.Image(), body, y, y+float64(row.H))
 		if last.Dx() > int(body.W*0.8) {
 			t.Fatal("fixture needs a distinctly shorter last row")
 		}

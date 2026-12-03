@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func sandpaperPixel(c color.RGBA, base ui.Color) bool {
@@ -63,5 +64,31 @@ func TestSandpaperOnLibraryAndTable(t *testing.T) {
 	}
 	if s, err := a.files.Read("A.md"); s != note || err != nil {
 		t.Fatal("appearance changed note", err)
+	}
+}
+
+func TestPaperGrainShowsThroughQuote(t *testing.T) {
+	a, tt := writingTest(t, "> 河岸\n\n正文")
+	for _, dark := range []bool{false, true} {
+		a.setAppearance(theme.Paper, dark)
+		tt.Frame()
+		body, ok := tt.Find("Note body")
+		if !ok {
+			t.Fatal("missing editor")
+		}
+		pixels := tt.Image()
+		y := int(body.Y + float32((a.page.state.LineTop(0)+a.page.state.LineTop(1))/2))
+		tints := map[color.RGBA]bool{}
+		for x := int(body.X) + 16; x < int(body.X)+56; x++ {
+			c := pixels.RGBAAt(x, y)
+			// The same tile position one repeat below is bare paper.
+			if c == pixels.RGBAAt(x, y+theme.PaperTileSize) {
+				t.Fatalf("unshaded quote at %d,%d, dark=%t", x, y, dark)
+			}
+			tints[c] = true
+		}
+		if len(tints) < 3 {
+			t.Fatalf("expected visible paper grain inside quote, got %d colors, dark=%t", len(tints), dark)
+		}
 	}
 }

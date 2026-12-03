@@ -45,6 +45,8 @@ Mu saves 500 ms after the last edit, and immediately when you switch notes, leav
 
 ## Cloud sync and MCP
 
+For managed hosting, deploy the [Cloudflare Worker](docs/cloudflare.md). It serves the same sync protocol and provides an OAuth-protected MCP endpoint. The Linux self-hosted backend is described below.
+
 Mu can sync one local folder with a self-hosted notebook. Each server instance serves one notebook, and anyone with its bearer token can read and change those notes.
 
 For a Linux host, the [self-hosting guide](docs/self-hosting.md) covers the systemd installer, a private Tailscale HTTPS endpoint, a public reverse proxy, and connecting an MCP client.
@@ -84,7 +86,25 @@ On iPad, you can set up a connection through Files. Save the following as `mu-sy
 }
 ```
 
-Put it in **Files → On My iPad → Mu**, next to the `notes` folder (use **Mu Dev** for a development build). Open or return to Mu. It saves the connection and stores the token in Keychain, then removes the setup file from its local folder and starts syncing. Transfer the file privately, and remove any copies left at the source. To switch an existing connection, disconnect it in Mu before supplying a new file.
+Put it in **Files → On My iPad → Mu**, next to the `notes` folder (use **Mu Dev** for a development build). Open or return to Mu. It saves the connection and stores the token in Keychain, then removes the setup file from its local folder and starts syncing. Transfer the file privately, and remove any copies left at the source. To connect to an unrelated notebook, disconnect in Mu before supplying a new file.
+
+#### Move a configured client to the same notebook at a new URL
+
+Upgrade Mu on each device before switching its configuration. Copy the notebook with its original workspace ID to the new endpoint and verify its manifest. Retire writes at the old endpoint during cutover so a device running an older build cannot create a second writable copy.
+
+For a migration, replace the top-level `server` field with the following object in the desktop `sync.json` or the iPad `mu-sync.json`. Keep the desktop `directory` or the iPad `token` alongside `migration`, and supply the token accepted by the new endpoint. Use the exact old URL from the client's existing configuration and the original `workspace` value from the authenticated `GET /v1/notes` response.
+
+```json
+{
+  "migration": {
+    "from": "https://old.example.com",
+    "to": "https://notes.example.com",
+    "workspace": "ORIGINAL_WORKSPACE_ID"
+  }
+}
+```
+
+Restart desktop Mu or bring the iPad app to the foreground. An iPad already connected to the specified source accepts the handoff directly. On the first sync Mu authenticates to the new endpoint, checks the workspace ID, and copies the original revisions and common text in one local transaction before reconciling changes. It reports a mismatch or independent destination history before changing notes. Offline edits and deletions follow the usual merge rules. Leave the migration settings in the desktop profile to keep checking the destination identity.
 
 For interactive setup, open **Cloud sync**, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps GUI-entered tokens in the system credential store when available. **Disconnect** stops syncing a saved connection and removes its token.
 

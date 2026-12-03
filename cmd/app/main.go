@@ -126,11 +126,9 @@ func run(dir string, useProfileFolder bool) error {
 				}
 			}),
 		})
-		app.StartCloud(stateFile, profile)
+		app.StartCloud(stateFile, profile, setupFile, save)
 		if setupFile != "" {
-			importSetup := func() { app.ImportCloudSetup(setupFile, save) }
-			importSetup()
-			mygo.App.OnDidBecomeActive(importSetup)
+			mygo.App.OnDidBecomeActive(func() { app.ImportCloudSetup(setupFile, save) })
 		}
 		if runtime.GOOS == "darwin" {
 			bindZoomMenu(mygo.App.Menu(), app.AdjustZoom)

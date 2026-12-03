@@ -32,23 +32,44 @@ func Revision(body string) string {
 }
 
 type Client struct {
-	Endpoint string
-	token    string
+	Endpoint  string
+	token     string
+	migration Migration
 }
 
-func NewClient(endpoint, token string) (*Client, error) {
+func (c *Client) Migration() Migration { return c.migration }
+
+func endpointURL(endpoint string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(endpoint))
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New("enter a server URL without credentials, query or fragment")
+		return "", errors.New("enter a server URL without credentials, query or fragment")
 	}
 	loopback := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
 	if u.Scheme != "https" && !(loopback && u.Scheme == "http") {
-		return nil, errors.New("use HTTPS for remote servers")
+		return "", errors.New("use HTTPS for remote servers")
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+func NewClient(endpoint, token string) (*Client, error) {
+	return NewMigratingClient(endpoint, token, Migration{})
+}
+
+func NewMigratingClient(endpoint, token string, migration Migration) (*Client, error) {
+	endpoint, err := endpointURL(endpoint)
+	if err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n") {
 		return nil, errors.New("enter a bearer token")
 	}
-	return &Client{strings.TrimRight(u.String(), "/"), token}, nil
+	if migration != (Migration{}) {
+		migration.From, err = endpointURL(migration.From)
+		if err != nil || migration.From == endpoint || strings.TrimSpace(migration.Workspace) == "" || strings.ContainsRune(migration.Workspace, 0) {
+			return nil, errors.New("migration requires a distinct previous server URL and the original workspace ID")
+		}
+	}
+	return &Client{Endpoint: endpoint, token: token, migration: migration}, nil
 }
 
 var transport = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

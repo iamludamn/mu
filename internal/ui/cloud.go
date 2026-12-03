@@ -19,6 +19,7 @@ var cloudIcon = glyph(`<path d="M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 
 
 type cloudSync struct {
 	url, profileURL, stateFile, status string
+	migration                          cloud.Migration
 	cancel                             context.CancelFunc
 	request                            chan struct{}
 	workers                            sync.WaitGroup
@@ -28,9 +29,15 @@ func (s *cloudSync) key(endpoint string) string {
 	return "cloud-" + cloud.Revision(filepath.Base(s.stateFile)+"\x00"+endpoint)
 }
 
-func (a *App) StartCloud(stateFile string, profile *cloud.Config) {
+func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile string, save func(store.Session) error) {
 	s := &a.cloud
 	s.stateFile = stateFile
+	if setupFile != "" {
+		a.ImportCloudSetup(setupFile, save)
+		if s.request != nil {
+			return
+		}
+	}
 	if profile != nil {
 		s.profileURL = profile.Server
 		client, err := profile.Client()
@@ -49,7 +56,7 @@ func (a *App) StartCloud(stateFile string, profile *cloud.Config) {
 	token, err := mygo.Secrets.Get(s.key(s.url))
 	if err == nil {
 		var client *cloud.Client
-		client, err = cloud.NewClient(s.url, string(token))
+		client, err = cloud.NewMigratingClient(s.url, string(token), s.migration)
 		if err == nil {
 			a.runCloud(client)
 			return
@@ -66,29 +73,30 @@ func (a *App) ImportCloudSetup(path string, save func(store.Session) error) {
 	if errors.Is(err, os.ErrNotExist) {
 		return
 	}
-	if s.url != "" {
-		// Retries can finish cleanup after a restart between saving and removal.
-		// A setup file for a different connection must stay untouched.
-		if err != nil || client.Endpoint != s.url {
-			return
-		}
-		saved, err := mygo.Secrets.Get(s.key(s.url))
-		if err != nil || !bytes.Equal(saved, []byte(token)) {
-			return
-		}
-	} else {
-		if err == nil {
+	if err == nil {
+		switch {
+		case s.url == "", s.url == client.Migration().From:
 			err = a.saveCloudSetup(client, token, save)
-		}
-		if err != nil {
-			s.status = "Cloud setup · " + err.Error()
-			a.notice = s.status
+		case s.url == client.Endpoint:
+			saved, readErr := mygo.Secrets.Get(s.key(s.url))
+			switch {
+			case readErr == nil && bytes.Equal(saved, []byte(token)) && s.migration == client.Migration():
+				// Resume cleanup after a restart between saving and removing.
+			case s.migration.From != "" && s.migration.From == client.Migration().From:
+				// The owner can correct the token or pinned ID of a pending cutover.
+				err = a.saveCloudSetup(client, token, save)
+			default:
+				return
+			}
+		default:
+			return // setup files may replace only their explicitly named source
 		}
 	}
-	if err == nil {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			a.notice = "Cloud setup saved. Delete mu-sync.json in Files to remove the token copy."
-		}
+	if err != nil {
+		s.status = "Cloud setup · " + err.Error()
+		a.notice = s.status
+	} else if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		a.notice = "Cloud setup saved. Delete mu-sync.json in Files to remove the token copy."
 	}
 	if a.wake != nil {
 		a.wake()
@@ -103,11 +111,13 @@ func (a *App) saveCloudSetup(client *cloud.Client, token string, save func(store
 		return err
 	}
 	session := a.Session()
+	migration := client.Migration()
 	session.CloudURL = client.Endpoint
+	session.CloudPreviousURL, session.CloudWorkspace = migration.From, migration.Workspace
 	if err := save(session); err != nil {
 		return err
 	}
-	a.cloud.url = client.Endpoint
+	a.cloud.url, a.cloud.migration = client.Endpoint, migration
 	a.runCloud(client)
 	return nil
 }
@@ -195,6 +205,7 @@ func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
 					s.cancel()
 				}
 				s.url, s.status, s.request, s.cancel = "", "", nil, nil
+				s.migration = cloud.Migration{}
 				d.input, d.token, d.message = "", "", ""
 			})
 		}
@@ -232,6 +243,7 @@ func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
 					d.message = "Credential storage is unavailable. Enter your token again after restarting Mu."
 				}
 				s.url, d.token = client.Endpoint, ""
+				s.migration = cloud.Migration{}
 				a.runCloud(client)
 			})
 		}

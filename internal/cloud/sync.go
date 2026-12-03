@@ -44,6 +44,9 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 	bucket := []byte(c.Endpoint + "\x00" + m.Workspace)
 	base := map[string]string{}
 	err = db.Update(func(tx *bolt.Tx) error {
+		if err := c.checkMigration(tx, m.Workspace, bucket); err != nil {
+			return err
+		}
 		b, err := tx.CreateBucketIfNotExists(bucket)
 		if err != nil {
 			return err

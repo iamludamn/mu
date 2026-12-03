@@ -105,32 +105,29 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 	}
 }
 
-func TestQuoteBackgroundFollowsLongestLine(t *testing.T) {
-	a, tt := writingTest(t, "> Short\n> The longest line in the quotation\n> Last\n\nPlain text")
+func TestQuoteBackgroundFillsTheWritingColumn(t *testing.T) {
+	a, tt := writingTest(t, "> Short\n\nPlain text\n\n> A longer quotation on a separate line\n> Last")
 	a.setAppearance(theme.Classic, false)
-	tt.Frame()
 	p := a.page
-	r, ok := tt.Find("Note body")
-	if !ok || len(p.decoration.quotes) != 1 {
-		t.Fatal("missing editor or quote background")
-	}
-	q := p.decoration.quotes[0]
-	longest, _ := p.inputMethod.lineGeometry(1)
-	w, _ := longest.Size()
-	if q.width != w+inlineCodePad {
-		t.Fatalf("quote width is %g, want %g", q.width, w+inlineCodePad)
-	}
 	bg := a.Scheme().UI.SurfaceHover
 	want := color.RGBA{R: bg.R, G: bg.G, B: bg.B, A: bg.A}
-	pixels := tt.Image()
-	x := int(r.X + 8 + q.width - 2)
-	for line := range 3 {
-		y := int(r.Y + float32((p.state.LineTop(line)+p.state.LineTop(line+1))/2))
-		if got := pixels.RGBAAt(x, y); got != want {
-			t.Fatalf("right edge on line %d is %v, want %v", line, got, want)
+	for _, width := range []int{920, 440} {
+		tt.SetSize(width, 740)
+		tt.Frame()
+		r, ok := tt.Find("Note body")
+		if !ok || len(p.decoration.quotes) != 2 {
+			t.Fatal("missing editor or quote backgrounds")
 		}
-		if got := pixels.RGBAAt(x+4, y); got == want {
-			t.Fatalf("background extends past the longest line on line %d", line)
+		pixels := tt.Image()
+		x := int(r.X + r.W - 2)
+		for _, line := range []int{0, 4, 5} {
+			y := int(r.Y + float32((p.state.LineTop(line)+p.state.LineTop(line+1))/2))
+			if got := pixels.RGBAAt(x, y); got != want {
+				t.Fatalf("at width %d, quote line %d ends in %v, want %v", width, line, got, want)
+			}
+			if got := pixels.RGBAAt(x+4, y); got == want {
+				t.Fatalf("at width %d, quote line %d extends past the writing column", width, line)
+			}
 		}
 	}
 }
@@ -253,7 +250,7 @@ func TestMarksFollowInlineFaces(t *testing.T) {
 	layout, mapping := p.inputMethod.lineGeometry(0)
 	x := layout.Caret(sort.SearchInts(mapping, strings.Index(raw, "tide"))).X
 	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Weight: 700}, {Text: " and tide."}}
-	expected := ui.ShapeRichText(spans, p.state.Font, 678).Caret(len("Here is MMMMM WWWWW and ")).X
+	expected := ui.ShapeRichText(spans, p.state.Font, theme.Measure-12).Caret(len("Here is MMMMM WWWWW and ")).X
 	if math.Abs(float64(x-expected)) > 1 {
 		t.Fatalf("strike starts at %g, formatted text starts at %g", x, expected)
 	}

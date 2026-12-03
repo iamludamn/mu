@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func TestTabletRotationAndTouchNavigation(t *testing.T) {
@@ -76,7 +77,8 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tt.Type("An unfinished sentence")
 	tt.SetSize(1133, 744)
 	body := bounds("Note body")
-	if body.W != 700 || body.X < 215 || body.X > 218 || body.H < 575 {
+	centeredX := float32(1133-theme.Measure) / 2
+	if body.W != theme.Measure || body.X < centeredX-1 || body.X > centeredX+1 || body.H < 575 {
 		t.Fatalf("landscape body %+v", body)
 	}
 	tap("Switch notes")

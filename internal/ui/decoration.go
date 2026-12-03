@@ -9,7 +9,6 @@ import (
 type blockRule struct{ first, last int }
 type quoteRule struct {
 	blockRule
-	width    float32
 	top, end float64
 }
 type textRule struct {
@@ -33,19 +32,9 @@ func (p *page) drawQuoteBackgrounds(painter *ui.Painter, r ui.Rect) {
 		if q.end <= 0 || q.top >= float64(r.H) {
 			continue
 		}
-		if q.width == 0 {
-			limit := max(1, r.W-12)
-			q.width = 2 * inlineCodePad
-			for line := q.first; line <= q.last && q.width < limit; line++ {
-				layout, _ := p.inputMethod.lineGeometry(line)
-				w, _ := layout.Size()
-				q.width = max(q.width, w+inlineCodePad)
-			}
-			q.width = min(q.width, limit)
-		}
 		painter.Fill(ui.Rect{
 			X: r.X + 8, Y: r.Y + float32(q.top) + 2,
-			W: q.width, H: max(0, float32(q.end-q.top)-4),
+			W: max(0, r.W-8), H: max(0, float32(q.end-q.top)-4),
 		}, p.decoration.quoteColor, inlineCodeRadius)
 	}
 }

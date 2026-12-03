@@ -106,11 +106,9 @@ func (t *typesetter) paragraphSpacing() {
 		if line == 0 || t.text.Line(line-1) != "" {
 			continue
 		}
-		gap := float32(16)
+		gap := float32(theme.ParagraphGap)
 		if b.Kind == parser.Heading {
-			gap = [...]float32{32, 28, 24, 20, 18, 16}[b.Level-1]
-		} else if b.Kind == parser.CodeBlock || b.Kind == parser.Table {
-			gap = 22
+			gap = [...]float32{32, 28, 22, 20, 18, 16}[b.Level-1]
 		}
 		t.lines = append(t.lines, editor.LineStyle{Line: line - 1, Font: ui.Font{Size: gap}, LineHeight: 1})
 	}

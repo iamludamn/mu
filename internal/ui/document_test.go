@@ -19,6 +19,12 @@ import (
 
 func writingTest(t *testing.T, body string) (*App, *ui.Tester) {
 	t.Helper()
+	app := writingApp(t, body)
+	return app, ui.NewTester(app.View, 920, 740)
+}
+
+func writingApp(t *testing.T, body string) *App {
+	t.Helper()
 	files, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +38,7 @@ func writingTest(t *testing.T, body string) (*App, *ui.Tester) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { app.Flush() })
-	return app, ui.NewTester(app.View, 920, 740)
+	return app
 }
 
 func TestDocumentTypesetting(t *testing.T) {
@@ -82,7 +88,7 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 	if a.text != want {
 		t.Fatalf("Shift+Return produced %q, want %q", a.text, want)
 	}
-	if quotes := p.decoration.quotes; len(quotes) != 1 || quotes[0].blockRule != (blockRule{0, 3}) {
+	if quotes := p.decoration.quotes; len(quotes) != 1 || quotes[0] != (blockRule{0, 3}) {
 		t.Fatalf("quote background does not span every line: %v", quotes)
 	}
 	for line := range 4 {

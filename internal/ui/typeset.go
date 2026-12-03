@@ -148,7 +148,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 	depth := quoteDepth(t.doc, b)
 	last = quoteLastLine(t.text, last, depth)
 	if depth == 1 {
-		t.paint.quotes = append(t.paint.quotes, quoteRule{blockRule: blockRule{first, last}})
+		t.paint.quotes = append(t.paint.quotes, blockRule{first, last})
 	}
 	for line := first; line <= last; line++ {
 		at := t.text.LineStart(line)

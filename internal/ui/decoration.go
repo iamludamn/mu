@@ -7,10 +7,6 @@ import (
 )
 
 type blockRule struct{ first, last int }
-type quoteRule struct {
-	blockRule
-	top, end float64
-}
 type textRule struct {
 	start, end int
 	under      bool
@@ -18,7 +14,7 @@ type textRule struct {
 }
 type documentPaint struct {
 	boxes                   []blockRule
-	quotes                  []quoteRule
+	quotes                  []blockRule
 	marks                   []textRule
 	ink, border, quoteColor ui.Color
 }
@@ -26,15 +22,14 @@ type documentPaint struct {
 func (p *page) drawQuoteBackgrounds(painter *ui.Painter, r ui.Rect) {
 	st := &p.state
 	scroll := st.ScrollY()
-	for i := range p.decoration.quotes {
-		q := &p.decoration.quotes[i]
-		q.top, q.end = st.LineTop(q.first)-scroll, st.LineTop(q.last+1)-scroll
-		if q.end <= 0 || q.top >= float64(r.H) {
+	for _, q := range p.decoration.quotes {
+		top, end := st.LineTop(q.first)-scroll, st.LineTop(q.last+1)-scroll
+		if end <= 0 || top >= float64(r.H) {
 			continue
 		}
 		painter.Fill(ui.Rect{
-			X: r.X + 8, Y: r.Y + float32(q.top) + 2,
-			W: max(0, r.W-8), H: max(0, float32(q.end-q.top)-4),
+			X: r.X + 8, Y: r.Y + float32(top) + 2,
+			W: max(0, r.W-8), H: max(0, float32(end-top)-4),
 		}, p.decoration.quoteColor, 0)
 	}
 }
@@ -42,14 +37,6 @@ func (p *page) drawQuoteBackgrounds(painter *ui.Painter, r ui.Rect) {
 func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 	st := &p.state
 	first, last := st.VisibleLines()
-	for _, q := range p.decoration.quotes {
-		if q.last >= first && q.first <= last && (q.top != st.LineTop(q.first)-st.ScrollY() || q.end != st.LineTop(q.last+1)-st.ScrollY()) {
-			// The editor can resolve wrapped row heights after its backdrop was drawn.
-			painter.AnimationFrame()
-			break
-		}
-	}
-
 	text := st.Buffer.Snapshot()
 	x := r.X + 8
 	for _, b := range p.decoration.boxes {

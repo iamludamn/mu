@@ -139,9 +139,17 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, width float32) {
 			p.typeset(c, k, scheme, a.follow)
 			p.ready, p.last = true, k
 		}
-		ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip().Draw(p.drawQuoteBackgrounds).Children(func() {
+		ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip().Children(func() {
 			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
 			e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
+			// The editor resolves soft wraps during its own paint, including on
+			// IME buffer swaps. Paint the quote tint next, below inline widgets.
+			if len(p.decoration.quotes) != 0 {
+				e.Children(func() {
+					ui.Box(c.Key("quote tint")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+						ZIndex(-1).IgnoreInput(true).Draw(p.drawQuoteBackgrounds)
+				})
+			}
 			if st.Focused() != k.focused {
 				c.Invalidate()
 			}

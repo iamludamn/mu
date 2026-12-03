@@ -27,13 +27,17 @@ func ReadSetup(path string) (*Client, string, error) {
 		return nil, "", err
 	}
 	var setup struct {
-		Server string `json:"server"`
-		Token  string `json:"token"`
+		connectionSettings
+		Token string `json:"token"`
 	}
 	if len(data) > maxSize || json.Unmarshal(data, &setup) != nil {
 		return nil, "", errors.New("mu-sync.json must contain a server and token")
 	}
-	client, err := NewClient(setup.Server, setup.Token)
+	server, migration, err := setup.target()
+	if err != nil {
+		return nil, "", err
+	}
+	client, err := NewMigratingClient(server, setup.Token, migration)
 	if err != nil {
 		return nil, "", err
 	}

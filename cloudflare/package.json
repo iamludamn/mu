@@ -1,0 +1,27 @@
+{
+  "name": "mu-cloud",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@cfworker/json-schema": "4.1.7",
+    "@cloudflare/workers-oauth-provider": "1.4.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "diff": "9.0.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261104.0-beta",
+    "wrangler": "4.158.0"
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.1"
+    }
+  }
+}

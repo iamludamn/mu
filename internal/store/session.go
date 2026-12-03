@@ -12,14 +12,16 @@ import (
 )
 
 type Session struct {
-	CloudURL string `json:"cloudURL,omitempty"`
-	Current  string `json:"current"`
-	Order    Order  `json:"order"`
-	Dark     bool   `json:"dark"`
-	Palette  string `json:"palette,omitempty"`
-	Home     bool   `json:"home,omitempty"`
-	List     bool   `json:"list,omitempty"`
-	ZoomStep int    `json:"zoomStep,omitempty"`
+	CloudURL         string `json:"cloudURL,omitempty"`
+	CloudPreviousURL string `json:"cloudPreviousURL,omitempty"`
+	CloudWorkspace   string `json:"cloudWorkspace,omitempty"`
+	Current          string `json:"current"`
+	Order            Order  `json:"order"`
+	Dark             bool   `json:"dark"`
+	Palette          string `json:"palette,omitempty"`
+	Home             bool   `json:"home,omitempty"`
+	List             bool   `json:"list,omitempty"`
+	ZoomStep         int    `json:"zoomStep,omitempty"`
 }
 
 type SessionFile struct{ path string }

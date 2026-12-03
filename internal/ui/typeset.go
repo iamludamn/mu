@@ -452,9 +452,8 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 				t.hide(v.End-run, v.End)
 			}
 		case parser.Image:
-			if t.picture(v, in[k+1:v.Next]) {
-				k = v.Next - 1
-			}
+			t.picture(v, in[k+1:v.Next])
+			k = v.Next - 1
 		case parser.Link:
 			if v.Next <= k+1 {
 				continue

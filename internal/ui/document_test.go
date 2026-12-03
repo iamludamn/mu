@@ -458,7 +458,7 @@ func TestStrikethroughKeepsCompleteRunes(t *testing.T) {
 }
 
 func TestLocalDocumentImageAndFootnote(t *testing.T) {
-	raw := "# Image\n\n![Shoreline](Shoreline.svg)\n\nSee the footnote[^1].\n\n[^1]: South of the bridge.\n"
+	raw := "# Image\n\n  ![Shoreline](Shoreline.svg)  \n\nInline ![**shore**](Shoreline.svg) here.\n\nSee the footnote[^1].\n\n[^1]: South of the bridge.\n"
 	a, tt := writingTest(t, raw)
 	err := os.WriteFile(filepath.Join(a.files.Dir(), "Shoreline.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#445566"/></svg>`), 0600)
 	if err != nil {
@@ -466,14 +466,28 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 	}
 	a.Refresh()
 	tt.Frame()
-	var width float32
+	inline := strings.Index(raw, "![**shore**]")
 	for _, r := range a.page.state.Replacements() {
-		if r.Label == "Shoreline" {
-			width = r.Width
+		if r.Start >= inline && r.Start < inline+len("![**shore**](Shoreline.svg)") {
+			t.Fatalf("inline image source was replaced: %+v", r)
 		}
 	}
-	if width != 120 {
-		t.Fatalf("image width %v", width)
+	for _, width := range []int{920, 460} {
+		tt.SetSize(width, 740)
+		body, _ := tt.Find("Note body")
+		im := tt.Image()
+		var bounds image.Rectangle
+		for y := int(body.Y); y < int(body.Y+body.H); y++ {
+			for x := int(body.X); x < int(body.X+body.W); x++ {
+				pixel := im.RGBAAt(x, y)
+				if pixel.R == 0x44 && pixel.G == 0x55 && pixel.B == 0x66 {
+					bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+				}
+			}
+		}
+		if bounds.Dx() != 120 || bounds.Dy() != 60 || math.Abs(float64(bounds.Min.X+bounds.Max.X)-float64(2*body.X+body.W)) > 2 {
+			t.Fatalf("image %v not centered at its original size in %+v", bounds, body)
+		}
 	}
 	if err := tt.Click("Footnote 1"); err != nil {
 		t.Fatal(err)

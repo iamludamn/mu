@@ -12,13 +12,18 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
-func (t *typesetter) picture(v parser.Inline, children []parser.Inline) bool {
-	if t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End {
-		return false
+func (t *typesetter) picture(v parser.Inline, children []parser.Inline) {
+	line := t.text.LineOf(v.Start)
+	if strings.TrimSpace(t.text.Line(line)) != t.text.Slice(v.Start, v.End) {
+		return
+	}
+	start, end := t.text.LineStart(line), t.text.LineEnd(line)
+	if t.key.focused && t.key.caret.End() >= start && t.key.caret.Start() <= end {
+		return
 	}
 	u, err := url.Parse(v.Dest)
 	if err != nil {
-		return false
+		return
 	}
 	remote := (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil
 	p := t.page
@@ -28,7 +33,7 @@ func (t *typesetter) picture(v parser.Inline, children []parser.Inline) bool {
 	pic, known := p.assets[v.Dest]
 	if !remote {
 		if u.IsAbs() || u.Host != "" || path.IsAbs(u.Path) || p.imageFile == nil {
-			return false
+			return
 		}
 		if !known {
 			data, err := p.imageFile(u.Path)
@@ -42,29 +47,25 @@ func (t *typesetter) picture(v parser.Inline, children []parser.Inline) bool {
 			p.assets[v.Dest] = pic
 		}
 		if pic == nil {
-			return false
+			return
 		}
 	}
 	label := inlineText(children)
 	if label == "" {
 		label = path.Base(u.Path)
 	}
-	line := t.text.LineOf(v.Start)
-	standalone := strings.TrimSpace(t.text.Line(line)) == t.text.Slice(v.Start, v.End)
 	w, h := ui.ImageSize(pic)
 	if w <= 0 || h <= 0 {
 		w, h = 300, 120
 	}
 	maxW, maxH := min(t.key.width-28, float32(700)), float32(320)
-	if !standalone {
-		maxW, maxH = min(maxW, 90), 24
-	}
 	scale := min(float32(1), maxW/w, maxH/h)
 	w, h = max(1, w*scale), max(1, h*scale)
-	if standalone {
-		t.lines = append(t.lines, editor.LineStyle{Line: line, LineHeight: max(theme.BodySize*theme.Leading, h+8) / theme.BodySize})
-	}
-	t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w, Label: label, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+	t.lines = append(t.lines, editor.LineStyle{Line: line, LineHeight: max(theme.BodySize*theme.Leading, h+8) / theme.BodySize})
+	// The editor starts text 8 pt inside the writing column. Reserve the
+	// same inset on the right and center the image in the entire row.
+	rowWidth := max(1, t.key.width-16)
+	t.marks = append(t.marks, editor.Replacement{Start: start, End: end, Width: rowWidth, Label: label, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 		src := pic
 		if remote && src == nil {
 			next, _ := netimage.Load(c, v.Dest, netimage.Options{MaxSide: 1600, NoFade: true})
@@ -75,7 +76,7 @@ func (t *typesetter) picture(v parser.Inline, children []parser.Inline) bool {
 				c.Invalidate()
 			}
 		}
-		e.Justify(ui.Center).Children(func() {
+		e.Center().Children(func() {
 			if src != nil {
 				ui.Image(c, src).Size(w, h).Fit(ui.Contain).Role(ui.RoleImage).Label(label)
 			} else {
@@ -83,5 +84,4 @@ func (t *typesetter) picture(v parser.Inline, children []parser.Inline) bool {
 			}
 		})
 	}})
-	return true
 }

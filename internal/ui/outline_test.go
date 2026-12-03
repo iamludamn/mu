@@ -87,15 +87,24 @@ func TestTouchOutlineJumpKeepsKeyboardDismissed(t *testing.T) {
 
 func TestHoverOutlineLeavesPageInPlace(t *testing.T) {
 	a, tt := writingTest(t, "# Walk\n\n## Bridge\n")
+	tt.SetSize(900, 800)
 	mark, ok := tt.Find("Document outline")
 	if !ok {
 		t.Fatal("missing markers")
+	}
+	back, ok := tt.Find("Back to library")
+	if !ok || mark.Y+mark.H/2 != (800+2*back.Y+back.H)/2 {
+		t.Fatalf("outline not centered between navigation and window bottom: mark=%+v back=%+v", mark, back)
 	}
 	body, _ := tt.Find("Note body")
 	tt.Move(mark.X+mark.W/2, mark.Y+6)
 	panel, ok := tt.Find("Outline headings")
 	if !ok {
 		t.Fatal("hover did not show headings")
+	}
+	expandedMark, _ := tt.Find("Document outline")
+	if expandedMark != mark || panel.Y+panel.H/2 != mark.Y+mark.H/2 {
+		t.Fatalf("opening outline moved its center: before=%+v after=%+v panel=%+v", mark, expandedMark, panel)
 	}
 	tt.Move(panel.X+10, panel.Y+12)
 	if _, ok := tt.Find("Outline headings"); !ok {

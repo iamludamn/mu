@@ -73,6 +73,9 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 			t.Fatalf("%q on writing surface", name)
 		}
 	}
+	if _, ok := tt.Find("Document outline"); ok {
+		t.Fatal("empty note has outline marks")
+	}
 	tap("Note body")
 	tt.Type("An unfinished sentence")
 	tt.SetSize(1133, 744)

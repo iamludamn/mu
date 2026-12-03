@@ -54,9 +54,14 @@ func TestDocumentTableGrid(t *testing.T) {
 					t.Fatalf("%s dark=%t: shaded cell %v, want page color %v", palette.Name, dark, px, canvas)
 				}
 			}
-			line := scheme.UI.Background.Mix(scheme.UI.Text, .4)
+			line := scheme.UI.Background.Mix(scheme.UI.Text, .20)
 			if px := im.RGBAAt(x, int(body.Y)-1); px != (color.RGBA{R: line.R, G: line.G, B: line.B, A: 255}) {
 				t.Fatalf("%s dark=%t: horizontal rule %v, want %v", palette.Name, dark, px, line)
+			}
+			columnX := int(header.X+header.W) - 1
+			rowY := int(header.Y) + 3
+			if px := im.RGBAAt(columnX, rowY); px != im.RGBAAt(x, int(body.Y)-1) || im.RGBAAt(columnX-1, rowY) == px || im.RGBAAt(columnX+1, rowY) == px {
+				t.Fatalf("%s dark=%t: column divider must be one pixel wide and match the horizontal rule", palette.Name, dark)
 			}
 		}
 	}

@@ -51,7 +51,7 @@ func TestDocumentTypesetting(t *testing.T) {
 			t.Fatal("heading", i, p.state.LineStyles())
 		}
 	}
-	if len(p.decoration.marks) != 2 || !p.decoration.marks[1].under || len(p.decoration.boxes) != 1 || len(p.inputMethod.gutters) != 1 {
+	if len(p.decoration.marks) != 2 || !p.decoration.marks[1].under || len(p.decoration.boxes) != 1 || len(p.decoration.quotes) != 1 || len(p.inputMethod.gutters) != 1 {
 		t.Fatal("missing document decorations", p.decoration, p.inputMethod.gutters)
 	}
 	labels := map[string]bool{}

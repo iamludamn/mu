@@ -16,15 +16,18 @@ import (
 )
 
 type page struct {
-	state       editor.State
-	input       ui.Handle
-	markdown    *parser.Document
-	inputMethod *textInput
-	ready       bool
-	last        pageLayout
-	decoration  documentPaint
-	assets      map[string]ui.ImageSource
-	imageFile   func(string) ([]byte, error)
+	state                editor.State
+	input                ui.Handle
+	markdown             *parser.Document
+	inputMethod          *textInput
+	outlineOpen          bool
+	suppressOutlineHover bool
+	headings             []documentHeading
+	ready                bool
+	last                 pageLayout
+	decoration           documentPaint
+	assets               map[string]ui.ImageSource
+	imageFile            func(string) ([]byte, error)
 }
 
 type pageLayout struct {
@@ -48,6 +51,7 @@ func newPage(body string) *page {
 	}}
 	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey}
 	p.markdown.Set(buffer.String())
+	p.indexHeadings()
 	if p.markdown.Len() > 1 {
 		if b := p.markdown.Block(1); b.Kind == parser.Heading && p.markdown.LineCount(1) > 0 {
 			_, start := p.markdown.Line(1, 0)
@@ -57,8 +61,7 @@ func newPage(body string) *page {
 	return p
 }
 
-func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
-	width := a.layout.width
+func (a *App) workspace(c *ui.Context, scheme theme.Scheme, width float32) {
 	gutter := float32(30)
 	if width < 600 {
 		gutter = 18
@@ -68,6 +71,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	services := c.Services()
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
+	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	st.OnInput = func(ev ui.InputEvent) bool {
 		if p.pasteLink(ev, services) {
 			return true
@@ -116,8 +120,12 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 	if width < 600 || a.layout.height < 540 {
 		top, bottom = 16, 24
 	}
-	ui.Column(c.Key(a.current)).Fill().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
-		contentWidth := max(1, min(theme.Measure, width-2*gutter))
+	left := gutter
+	if a.layout.touch && len(p.headings) > 0 {
+		left = max(left, a.outlineEdge()+a.layout.target(44))
+	}
+	ui.Column(c.Key(a.current)).Width(width).FillHeight().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, left).Children(func() {
+		contentWidth := max(1, min(theme.Measure, width-left-gutter))
 		p.inputMethod.width = contentWidth
 		k := pageLayout{
 			version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: contentWidth,
@@ -126,6 +134,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme) {
 		if !p.ready || k != p.last {
 			if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {
 				p.markdown.Set(st.Buffer.String())
+				p.indexHeadings()
 			}
 			p.typeset(c, k, scheme, a.follow)
 			p.ready, p.last = true, k

@@ -30,6 +30,7 @@ Paper uses a fine sandpaper grain in the library and editor in both light and da
 - Click the **+** tile or the blank first row to start writing. The first line becomes the display title. On disk, Mu uses `Untitled.md`, `Untitled 2.md`, and so on until you rename the file.
 - The library groups notes by their last edit, starting with today and yesterday. Cards show a miniature Markdown preview below the title and edit date. Switch between cards and a compact list, search filenames and text, filter by folder, or sort by filename.
 - The back arrow returns to the library. Click the title at the top right to create a note in the same folder or switch to a recently edited note.
+- Short marks in the left writing margin show the document outline. Hover over the marks on desktop or tap them on a touch screen to see the headings. Choose a heading to scroll there while keeping your selection.
 - Headings, emphasis, quotes, links, tables, and line-numbered code blocks take shape on the page as you type. Type `[]` and a space to start a task, then click the checkbox to mark it complete. Enter continues a list or quote. Press Enter on an empty item to start a paragraph. Tables use compact serif type, a fine square grid, and columns sized to their contents. Click a cell to edit its Markdown row.
 - In a list, press **Shift+Enter** to add a detail under the current item. Press **Enter** on that line to start the next item. **Tab** nests the current item under the previous one, and **Shift+Tab** brings it back one level. Child items and their detail lines move together. You can also select several sibling items and move them together.
 - To turn a phrase into a link, copy an HTTP or HTTPS address, select the words on one line, and press **⌘V** / **Ctrl+V**. Undo restores the selected words.
@@ -137,6 +138,7 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Action | macOS / iPad keyboard | Windows / Linux |
 | --- | --- | --- |
 | Open the command palette | `⌘K` | `Ctrl+K` |
+| Open the document outline | `⌘⇧O` | `Ctrl+Shift+O` |
 | Create a note | `⌘N` | `Ctrl+N` |
 | Save now | `⌘S` | `Ctrl+S` |
 | Return to the library | `⌘\` | `Ctrl+\` |
@@ -183,3 +185,11 @@ go vet ./...
 go test ./...
 go build -o bin/mdnote ./cmd/app
 ```
+
+### Automatically update the development Mac
+
+From the Linux development checkout, run `scripts/mac-sync install` once. The installer adds local Git hooks and enables the `mu-mac-sync` systemd user timer. It uses the configured `origin` for pushes and the SSH host alias `mac` for the Apple silicon build. The Mac needs Git access to this repository, Go, Xcode command line tools, and write access to `/Applications`.
+
+Each task-branch commit queues a normal push to the same branch on `origin`. The latest queued revision is tested, built, signed and installed as `/Applications/Mu.app`. Open windows keep their session until the next launch. Offline updates retry every two minutes while the Linux user service is running. Uncommitted changes, detached HEAD, `main` and `master` are excluded.
+
+Use `journalctl --user -u mu-mac-sync.service -n 40` for recent activity. To queue the current task-branch commit manually, run `scripts/mac-sync enqueue`. Run the installer again after editing the automation scripts.

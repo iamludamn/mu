@@ -156,6 +156,11 @@ func TestQuoteBackgroundFillsTheWritingColumn(t *testing.T) {
 			}
 			y := (block.Min.Y + block.Max.Y) / 2
 			fill := pixels.RGBAAt(x, y)
+			for _, edge := range []int{block.Min.Y, block.Max.Y - 1} {
+				if pixels.RGBAAt(left, edge) != pixels.RGBAAt(x, edge) || pixels.RGBAAt(right-1, edge) != pixels.RGBAAt(x, edge) {
+					t.Errorf("at width %d, quote %v has rounded corners at y=%d", width, block, edge)
+				}
+			}
 			if pixels.RGBAAt(left+1, y) != fill || pixels.RGBAAt(right-2, y) != fill || pixels.RGBAAt(left-2, y) != base || pixels.RGBAAt(right+2, y) != base {
 				t.Errorf("at width %d, quote %v does not fill exactly the writing column", width, block)
 			}

@@ -35,7 +35,7 @@ func (p *page) drawQuoteBackgrounds(painter *ui.Painter, r ui.Rect) {
 		painter.Fill(ui.Rect{
 			X: r.X + 8, Y: r.Y + float32(q.top) + 2,
 			W: max(0, r.W-8), H: max(0, float32(q.end-q.top)-4),
-		}, p.decoration.quoteColor, inlineCodeRadius)
+		}, p.decoration.quoteColor, 0)
 	}
 }
 

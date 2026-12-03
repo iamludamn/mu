@@ -104,14 +104,17 @@ func (a *App) documentOutline(c *ui.Context) {
 
 func (a *App) outlineTitles(c *ui.Context, active int, width float32, closeOutline func()) {
 	p, t := a.page, c.Theme()
-	rowH := a.layout.target(32)
+	rowH := a.layout.target(24)
 	headerH := float32(0)
 	if a.layout.touch {
 		headerH = a.layout.target(48)
-		rowH = headerH
 	}
-	height := min(headerH+10+float32(max(1, len(p.headings)))*rowH, min(360, max(rowH, a.layout.height-76)))
-	ui.Column(c.Key("outline-titles")).Label("Outline headings").Width(width).Height(height).Padding(4).Radius(6).Background(t.Background).Border(1, t.Border).Children(func() {
+	surface, border := t.Background, t.Border
+	if t == theme.Paper.Light.UI {
+		surface, border = ui.Hex("#FAF8F4"), ui.Hex("#DFDCD4")
+	}
+	maxRowsHeight := max(rowH, a.layout.height-76-headerH-14)
+	ui.Column(c.Key("outline-titles")).Label("Outline headings").Width(width).Padding(6, 4).Radius(6).Background(surface).Border(1, border).Children(func() {
 		if a.layout.touch {
 			ui.Row(c).Height(headerH).Shrink(0).Padding(0, 4, 0, 10).Children(func() {
 				ui.Text(c, "Outline").FontWeight(650).Grow(1)
@@ -126,14 +129,46 @@ func (a *App) outlineTitles(c *ui.Context, active int, width float32, closeOutli
 		for _, h := range p.headings {
 			base = min(base, h.level)
 		}
-		ui.List(c, nil, len(p.headings), func(i int) {
+		row := func(i int) {
 			h := p.headings[i]
-			quietButton(c.Key(h.line), h.title).Height(rowH).FillWidth().Justify(ui.Start).Padding(0, 8, 0, 8+float32(h.level-base)*10).Tooltip(h.title).AccessSelected(i == active).Children(func() {
-				label := ui.Text(c, h.title).FontSize(13).SingleLine().MinWidth(0).TextColor(t.TextMuted)
-				if i == active {
-					label.TextColor(t.Text).FontWeight(650)
+			size, lineH, weight := float32(13), float32(19), 400
+			top, bottom, gap := float32(2.5), float32(2.5), float32(0)
+			switch h.level {
+			case 1:
+				size, lineH, weight = 15, 21, 600
+				top, bottom = 5, 6
+			case 2:
+				size, weight = 13.5, 550
+				if i > 0 {
+					gap = 8
+					if p.headings[i-1].level == 1 {
+						gap = 2
+					}
 				}
+			}
+			left := 8 + float32(max(0, h.level-max(2, base)))*6
+			button := ui.ButtonBase(c.Key(h.line)).Label(h.title).Cursor(ui.CursorPointer).AccessSelected(i == active).
+				FillWidth().MinHeight(rowH).Justify(ui.Start).Margin(gap, 0, 0, 0).Padding(top, 8, bottom, left)
+			ink := t.TextMuted
+			if button.Hovered() || i == active {
+				ink = t.Text
+			}
+			if i == active {
+				weight = 650
+			}
+			button.Children(func() {
+				ui.Text(c, h.title).FillWidth().MinWidth(0).FontSize(size).LineHeight(lineH / size).FontWeight(weight).TextColor(ink)
 			}).OnClick(func() { p.state.ScrollTo(h.line); closeOutline() })
-		}).Grow(1).MinHeight(0).Scrollbars(false)
+		}
+		// When even single-line rows exceed the viewport, keep the list virtualized.
+		if float32(len(p.headings))*rowH > maxRowsHeight {
+			ui.List(c, nil, len(p.headings), row).Height(maxRowsHeight).Scrollbars(false)
+		} else {
+			ui.Scroll(c).MaxHeight(maxRowsHeight).Scrollbars(false).Children(func() {
+				for i := range p.headings {
+					row(i)
+				}
+			})
+		}
 	})
 }

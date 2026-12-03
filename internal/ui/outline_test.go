@@ -116,3 +116,15 @@ func TestHoverOutlineLeavesPageInPlace(t *testing.T) {
 		t.Fatal("hover should close without reflow")
 	}
 }
+
+func TestOutlineWrapsLongTitlesAndSeparatesChapters(t *testing.T) {
+	long := "墙上那只始终停在七点零六分的钟"
+	_, tt := writingTest(t, "# 渡口的钟\n\n## 去程\n\n### 候船室\n\n#### "+long+"\n\n#### 水声\n\n## 回程\n")
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	wrapped, ok := tt.Find(long)
+	short, _ := tt.Find("水声")
+	chapter, _ := tt.Find("回程")
+	if !ok || wrapped.H <= short.H || short.Y < wrapped.Y+wrapped.H || chapter.Y < short.Y+short.H+8 {
+		t.Fatalf("outline rows: wrapped=%+v short=%+v chapter=%+v", wrapped, short, chapter)
+	}
+}

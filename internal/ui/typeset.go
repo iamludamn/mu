@@ -63,9 +63,16 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
 			if hasText {
-				t.delimiter(b.Start, pos)
-				if first == last && strings.Trim(strings.TrimSpace(t.text.Slice(pos+len(content), t.text.LineEnd(first))), "#") == "" {
-					t.hide(pos+len(content), t.text.LineEnd(first))
+				t.delimiter(b.Start, min(pos, b.Start+b.Level+1))
+				if first == last && pos > b.Start {
+					// Only closing hashes and their one separator are markup.
+					// Other spaces need their glyph advances for the caret.
+					end := pos + len(content)
+					suffix := strings.TrimRight(t.text.Slice(end, t.text.LineEnd(first)), " \t")
+					hashes := strings.TrimLeft(suffix, " \t")
+					if onlyMarker(hashes, "#") {
+						t.hide(end+max(0, len(suffix)-len(hashes)-1), end+len(suffix))
+					}
 				}
 			}
 			if setext && onlyMarker(strings.TrimLeft(t.text.Line(last+1), " >\t"), "=-") {
@@ -258,7 +265,6 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 	if cut < 1 {
 		return
 	}
-	paddingEnd := len(s) - len(strings.TrimLeft(s[cut:], " \t"))
 	task := b.Task
 	if task == parser.NoTask {
 		switch strings.Trim(s[cut:], " \t") {
@@ -269,7 +275,7 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 		}
 	}
 	if task == parser.NoTask {
-		stop := start + paddingEnd
+		stop := start + cut + 1
 		if t.key.focused && t.key.caret.Start() < stop && t.key.caret.End() >= start {
 			return
 		}
@@ -294,7 +300,7 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 			w, _ := t.c.MeasureText(0, ui.Span{Text: mark, Font: theme.ProseFont, Size: theme.BodySize})
 			width = max(width, w+7)
 		}
-		t.itemContinuations(index, paddingEnd, width)
+		t.itemContinuations(index, cut+1, width)
 		t.marks = append(t.marks, editor.Replacement{Start: start, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 			e.Row().Justify(ui.End).Padding(0, 7, 0, 0).Children(func() {
 				ui.Text(c, mark).SingleLine().Font(theme.ProseFont).FontSize(theme.BodySize).TextColor(c.Theme().TextMuted)
@@ -316,8 +322,12 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 	if target > 20 {
 		t.lines = append(t.lines, editor.LineStyle{Line: t.text.LineOf(start), LineHeight: target / theme.BodySize})
 	}
-	labelStart := len(s) - len(strings.TrimLeft(s[at+3:], " \t"))
+	labelStart := at + 3
+	if labelStart < len(s) && (s[labelStart] == ' ' || s[labelStart] == '\t') {
+		labelStart++
+	}
 	width := target + 4
+	paddingEnd := len(s) - len(strings.TrimLeft(s[cut:], " \t"))
 	t.itemContinuations(index, paddingEnd, width)
 	t.marks = append(t.marks, editor.Replacement{Start: start, End: start + labelStart, Width: width, Interactive: true, Label: label,
 		Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
@@ -367,8 +377,11 @@ func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
 		}
 		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Width: width, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
 	}
+	lastLine := t.text.LineOf(item.End)
+	endsInList := false
 	for i := index + 1; i < item.Next; i = t.doc.Block(i).Next {
 		child := t.doc.Block(i)
+		endsInList = child.Kind == parser.List && t.text.LineOf(child.End) == lastLine
 		if child.Kind != parser.Paragraph {
 			continue
 		}
@@ -378,7 +391,12 @@ func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
 		}
 	}
 	// The parser omits trailing blank lines, including the one just created.
-	for line := t.text.LineOf(item.End) + 1; line < t.text.LineCount() && t.text.Line(line) == prefix; line++ {
+	// Let the nested list supply its own gutter on deeper continuations.
+	for line := lastLine + 1; line < t.text.LineCount(); line++ {
+		extra, matches := strings.CutPrefix(t.text.Line(line), prefix)
+		if !matches || (endsInList && extra != "") || strings.Trim(extra, " \t") != "" {
+			break
+		}
 		align(line)
 	}
 }

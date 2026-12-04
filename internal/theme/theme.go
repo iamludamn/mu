@@ -8,7 +8,7 @@ import (
 const (
 	Measure      = 560
 	BodySize     = 17
-	Leading      = 27.0 / BodySize
+	Leading      = 30.0 / BodySize
 	ParagraphGap = 16
 	CodeSize     = 13
 	CodeLeading  = 21.0 / CodeSize

@@ -39,11 +39,18 @@ type typesetter struct {
 
 func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
 	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, c: c, scheme: scheme, follow: follow, gutters: map[int]string{}}
+	var spacing []editor.Block
 	for i := 1; i < t.doc.Len(); i++ {
 		b := t.doc.Block(i)
 		first, last := t.text.LineOf(b.Start), t.text.LineOf(b.End)
 		switch b.Kind {
 		case parser.Heading:
+			if b.Level == 3 {
+				if first > 0 && t.text.Line(first-1) != "" {
+					spacing = append(spacing, editor.Block{Line: first, Above: true, Height: 18, Content: documentSpacer})
+				}
+				spacing = append(spacing, editor.Block{Line: first, Height: 5, Content: documentSpacer})
+			}
 			hasText := t.doc.LineCount(i) > 0
 			var content string
 			var pos int
@@ -84,7 +91,11 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 		case parser.List:
 			ordinal := b.Number
 			for child := i + 1; child < b.Next; child = t.doc.Block(child).Next {
-				t.item(child, t.doc.Block(child), ordinal)
+				item := t.doc.Block(child)
+				if child != i+1 {
+					spacing = append(spacing, editor.Block{Line: t.text.LineOf(item.Start), Above: true, Height: 8, Content: documentSpacer})
+				}
+				t.item(child, item, ordinal)
 				ordinal++
 			}
 		case parser.Quote:
@@ -111,11 +122,10 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 	p.state.SetReplacements(t.marks)
 	t.paragraphSpacing()
 	p.state.SetLineStyles(t.lines)
-	var spacing []editor.Block
 	for _, quote := range t.paint.quotes {
 		spacing = append(spacing,
-			editor.Block{Line: quote.first, Above: true, Height: quotePaddingY, Content: quoteSpacer},
-			editor.Block{Line: quote.last, Height: quotePaddingY, Content: quoteSpacer},
+			editor.Block{Line: quote.first, Above: true, Height: quotePaddingY, Content: documentSpacer},
+			editor.Block{Line: quote.last, Height: quotePaddingY, Content: documentSpacer},
 		)
 	}
 	p.state.SetBlocks(spacing)
@@ -129,7 +139,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 
 // These spacers participate in scrolling and hit testing without adding
 // blank lines to the Markdown or increasing the height of each wrapped row.
-func quoteSpacer(_ *ui.Context, e ui.Element, b editor.Block) {
+func documentSpacer(_ *ui.Context, e ui.Element, b editor.Block) {
 	e.Height(b.Height)
 }
 

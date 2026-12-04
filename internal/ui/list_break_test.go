@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -75,5 +76,31 @@ func TestListContinuationBoundaries(t *testing.T) {
 	}
 	if !p.writeKey("\n") || p.state.Buffer.String() != "- 河\n- " {
 		t.Fatal("Enter on the empty continuation should start the next item")
+	}
+}
+
+func TestReturnPreservesEmptyFirstListItem(t *testing.T) {
+	for _, tc := range []struct{ before, after, label string }{
+		{"- ", "- \n- ", "•"},
+		{"1. ", "1. \n2. ", "1."},
+		{"段落\n\n+ ", "段落\n\n+ \n+ ", "•"},
+		{"> 9) ", "> 9) \n> 10) ", "9)"},
+		{"- 父项\n  - ", "- 父项\n\n  - \n  - ", "◦"},
+	} {
+		t.Run(tc.before, func(t *testing.T) {
+			a, tt := writingTest(t, tc.before)
+			a.page.state.Select(len(tc.before), len(tc.before))
+			tt.Key(0, ui.KeyEnter)
+			tt.Type("下一项")
+			if want := tc.after + "下一项"; a.text != want {
+				t.Fatalf("Return produced %q, want %q", a.text, want)
+			}
+			for _, mark := range a.page.state.Replacements() {
+				if mark.Label == tc.label && mark.Start < len(tc.before) {
+					return
+				}
+			}
+			t.Fatal("first list marker is missing from the rendered note")
+		})
 	}
 }

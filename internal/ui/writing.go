@@ -252,10 +252,26 @@ func (p *page) writeKey(key string) bool {
 			return false
 		}
 	}
-	if p.inCode(pos.Line) {
+	block := p.writingBlock(b.Snapshot(), pos.Line)
+	if block != nil && block.Kind == parser.CodeBlock {
 		return false
 	}
+	next := "\n" + m[1] + m[2] + nextListMarker(m)
 	if strings.TrimSpace(raw[len(m[0]):]) == "" {
+		if (m[3] != "" || m[4] != "") && m[7] == "" {
+			if block == nil || block.Kind != parser.Item || b.Pos(block.Start).Line != pos.Line {
+				// A bare dash after prose can parse as a setext underline.
+				// Separate the new list from its paragraph before continuing it.
+				p.state.Select(at, s.Head)
+				p.state.Insert(m[1] + "\n" + raw[:s.Head-at] + next)
+				return true
+			}
+			if block == p.markdown.Block(block.Parent+1) {
+				// Keep the first item; Return on a later empty item exits.
+				p.state.Insert(next)
+				return true
+			}
+		}
 		kept := m[1]
 		if m[3] == "" && m[4] == "" {
 			kept = strings.TrimRight(kept, " \t")
@@ -270,7 +286,7 @@ func (p *page) writeKey(key string) bool {
 		p.state.Select(at+len(kept), at+len(kept))
 		return true
 	}
-	p.state.Insert("\n" + m[1] + m[2] + nextListMarker(m))
+	p.state.Insert(next)
 	return true
 }
 

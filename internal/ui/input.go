@@ -14,15 +14,16 @@ import (
 // Native text services count UTF-16 units. Keep their provisional document
 // separate so a save, including a background/close flush, only sees commits.
 type textInput struct {
-	state     *editor.State
-	stored    *editor.Buffer
-	marked    *ui.TextInputRange
-	original  editor.Selection
-	viewport  *compositionViewport
-	width     float32
-	gutters   map[int]string
-	quotePads map[int][]editor.Inlay
-	writeKey  func(string) bool
+	state      *editor.State
+	stored     *editor.Buffer
+	marked     *ui.TextInputRange
+	original   editor.Selection
+	viewport   *compositionViewport
+	width      float32
+	gutters    map[int]string
+	quotePads  map[int][]editor.Inlay
+	writeKey   func(string) bool
+	onKeySound func(keySoundKind)
 
 	cached  *editor.Buffer
 	version uint64
@@ -122,6 +123,9 @@ func (in *textInput) SetMarkedText(r *ui.TextInputRange, s string, selected ui.T
 		in.cancel()
 		return
 	}
+	if s != "" && in.onKeySound != nil {
+		in.onKeySound(keyNormal)
+	}
 	if in.marked == nil {
 		in.original = in.state.Selection()
 		buffer := editor.NewBuffer(in.text())
@@ -148,6 +152,9 @@ func (in *textInput) cancel() {
 }
 
 func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
+	if s != "" && in.onKeySound != nil {
+		in.onKeySound(keySoundForText(s))
+	}
 	a, z := in.target(r)
 	if r == nil && in.marked == nil && in.writeKey != nil && (s == " " || s == "\n") && in.writeKey(s) {
 		return

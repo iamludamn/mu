@@ -114,8 +114,25 @@ func (t *typesetter) table(i int) {
 								Scrollbars(false).
 								Font(row.font.Family).FontSize(tableSize).FontWeight(row.font.Weight).
 								LineHeight(tableLeading).Border(1, c.Theme().Focus)
-							in.OnChange(func() { p.writeCell(field, field.text) }).
-								OnTextKey(func(k ui.TextKey) bool { return p.cellKey(field, k) }).
+							in.OnChange(func() {
+								p.writeCell(field, field.text)
+								if p.onKeySound != nil {
+									p.onKeySound(keyNormal)
+								}
+							}).
+								OnTextKey(func(k ui.TextKey) bool {
+									if p.onKeySound != nil && (k.Mods == 0 || k.Mods == ui.Shift) {
+										switch k.Key {
+										case ui.KeyEnter:
+											p.onKeySound(keyEnter)
+										case ui.KeyTab, ui.KeySpace:
+											p.onKeySound(keySpace)
+										case ui.KeyBackspace, ui.KeyDelete:
+											p.onKeySound(keyBackspace)
+										}
+									}
+									return p.cellKey(field, k)
+								}).
 								ContextMenu(func(m *ui.Menu) {
 									p.tableMenu(m, pos, len(align))
 									m.Separator()

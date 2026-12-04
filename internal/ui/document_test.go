@@ -557,8 +557,8 @@ func TestPaletteSwitchAndRestore(t *testing.T) {
 		{theme.Paper, "#F3F1EC", "#252420"},
 	} {
 		click("Back to library")
-		click("Color palette")
-		if err := tt.ChooseMenuItem(tc.palette.Name); err != nil {
+		click("Settings")
+		if err := tt.ChooseMenuItem("Color palette", tc.palette.Name); err != nil {
 			t.Fatal(err)
 		}
 		click("A.md")

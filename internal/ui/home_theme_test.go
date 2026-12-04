@@ -63,8 +63,8 @@ func TestLibraryPaletteSurfaces(t *testing.T) {
 			click("Switch to dark mode")
 		}
 		for _, palette := range theme.Palettes {
-			click("Color palette")
-			if err := tt.ChooseMenuItem(palette.Name); err != nil {
+			click("Settings")
+			if err := tt.ChooseMenuItem("Color palette", palette.Name); err != nil {
 				t.Fatal(err)
 			}
 			s := palette.Light
@@ -78,7 +78,6 @@ func TestLibraryPaletteSurfaces(t *testing.T) {
 				tt.Move(1, 1)
 				face("Note library", s.UI.Background)
 				face("Search notes", s.UI.Surface)
-				face("Color palette", s.UI.Surface)
 				face(view, s.UI.Accent)
 				face("A.md", s.UI.Surface)
 				if app.list {

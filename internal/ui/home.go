@@ -27,7 +27,7 @@ func (a *App) homepage(c *ui.Context) {
 				if a.cloud.stateFile != "" {
 					a.tool(c, cloudIcon, "Cloud sync").OnClick(func() { a.form(cloudSettings, "") })
 				}
-				a.paletteButton(c)
+				a.settingsButton(c)
 				image, label := moonIcon, "Switch to dark mode"
 				if a.dark {
 					image, label = sunIcon, "Switch to light mode"
@@ -70,20 +70,23 @@ func (a *App) homepage(c *ui.Context) {
 	})
 }
 
-func (a *App) paletteButton(c *ui.Context) {
+func (a *App) settingsButton(c *ui.Context) {
 	t := c.Theme()
-	b := buttonWithFill(c, "Color palette", t.Surface).Tooltip("Color palette").
-		Height(a.layout.target(26)).Padding(0, 8).Gap(6).Border(1, t.Border)
-	b.Children(func() {
-		ui.Box(c).Size(12, 12).Shrink(0).Radius(6).Background(t.Background).Border(1, t.TextMuted)
-		ui.Text(c, a.palette.Name).FontSize(12).TextColor(t.Text)
-		icon(c, chevronIcon, 10, t.TextMuted)
-	}).PopoverMenuButton(func(m *ui.Menu) {
-		for _, palette := range theme.Palettes {
-			if m.Item(palette.Name).Checked(a.palette == palette).Chosen() {
-				a.setAppearance(palette, a.dark)
+	a.tool(c, settingsIcon, "Settings").PopoverMenuButton(func(m *ui.Menu) {
+		m.Submenu("Color palette", func(sub *ui.Menu) {
+			for _, palette := range theme.Palettes {
+				if sub.Item(palette.Name).Checked(a.palette == palette).Chosen() {
+					a.setAppearance(palette, a.dark)
+				}
 			}
-		}
+		})
+		m.Submenu("Keyboard sound", func(sub *ui.Menu) {
+			for _, name := range keySoundNames {
+				if sub.Item(name).Checked(a.keySound == name).Chosen() {
+					a.setKeySound(name)
+				}
+			}
+		})
 	}, endMenu(t))
 }
 

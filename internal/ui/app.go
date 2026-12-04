@@ -37,6 +37,8 @@ type App struct {
 	lastWrite               time.Time
 	home, list, dark        bool
 	palette                 *theme.Palette
+	keySound                string
+	sound                   keySoundEngine
 	zoomStep                int
 	pinchScale              float32
 	picker                  bool
@@ -55,7 +57,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	a := &App{
 		cloud: cloudSync{url: saved.CloudURL, migration: cloud.Migration{From: saved.CloudPreviousURL, Workspace: saved.CloudWorkspace}},
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
-		palette: theme.PaletteNamed(saved.Palette), dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
+		palette: theme.PaletteNamed(saved.Palette), keySound: keySoundNamed(saved.KeySound), dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: runtime.GOOS == "ios"},
 	}
 	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
@@ -80,6 +82,9 @@ func (a *App) Session() store.Session {
 	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, Dark: a.dark, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
 	if a.palette != theme.Paper {
 		s.Palette = a.palette.Name
+	}
+	if a.keySound != keySoundOff {
+		s.KeySound = a.keySound
 	}
 	return s
 }

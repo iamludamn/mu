@@ -32,6 +32,7 @@ type page struct {
 	decoration           documentPaint
 	assets               map[string]ui.ImageSource
 	imageFile            func(string) ([]byte, error)
+	onKeySound           func(keySoundKind)
 }
 
 type pageLayout struct {
@@ -77,7 +78,10 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
 	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
+	p.onKeySound = a.playKeySound
+	p.inputMethod.onKeySound = a.playKeySound
 	st.OnInput = func(ev ui.InputEvent) bool {
+		a.playInputSound(ev)
 		if ev.Kind == ui.InputPointerDown && p.cell != nil {
 			p.cell = nil
 			p.ready = false

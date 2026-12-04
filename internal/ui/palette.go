@@ -63,6 +63,12 @@ func (a *App) filterCommands() {
 			add(label, "", label, sunIcon, func() { a.setAppearance(p, a.dark) })
 		}
 	}
+	for _, name := range keySoundNames {
+		if name != a.keySound {
+			label := "Keyboard sound: " + name
+			add(label, "", label+" 键盘声 音效", settingsIcon, func() { a.setKeySound(name) })
+		}
+	}
 	if !a.home {
 		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, a.insertTable)
 		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)

@@ -20,6 +20,7 @@ type page struct {
 	pathCopiedUntil      time.Time
 	cell                 *cellInput
 	slash                slashMenu
+	cue                  styleCue
 	refocusBody          bool
 	state                editor.State
 	input                ui.Handle
@@ -187,6 +188,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 			}
 			p.syncSlash()
 			a.slashOverlay(c, contentWidth)
+			p.styleCueOverlay(c)
 		})
 		if a.layout.touch && !a.dialog.open && !a.picker {
 			a.backEdge(c, gutter)

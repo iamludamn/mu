@@ -627,3 +627,24 @@ func TestCopyCurrentNotePathForExternalEditing(t *testing.T) {
 		t.Fatal(a.text)
 	}
 }
+
+func TestStyleKeyShowsTransientCue(t *testing.T) {
+	_, tt := writingTest(t, "")
+	tt.Key(commandKey(), ui.KeyB)
+	if _, ok := tt.Find("Style status: Bold"); !ok {
+		t.Fatal("Cmd+B did not show Bold cue")
+	}
+	tt.Type("重点")
+	tt.Key(commandKey(), ui.KeyB)
+	if _, ok := tt.Find("Style status: Bold off"); !ok {
+		t.Fatal("second Cmd+B did not show Bold off cue")
+	}
+	tt.Key(commandKey(), ui.KeyI)
+	if _, ok := tt.Find("Style status: Italic"); !ok {
+		t.Fatal("Cmd+I did not show Italic cue")
+	}
+	tt.Key(commandKey(), ui.KeyE)
+	if _, ok := tt.Find("Style status: Code"); !ok {
+		t.Fatal("Cmd+E did not show Code cue")
+	}
+}

@@ -4,10 +4,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 var itemPrefix = regexp.MustCompile(`^((?:[ \t]*>[ \t]?)*)([ \t]*)(?:(?:([-+*])|([0-9]{1,9})([.)]))([ \t]+)(\[[ xX]\](?:[ \t]+|$))?)?`)
@@ -290,19 +292,70 @@ func (p *page) writeKey(key string) bool {
 	return true
 }
 
+const styleCueDuration = 1100 * time.Millisecond
+
+type styleCue struct {
+	label  string
+	glyph  string
+	active bool
+	until  time.Time
+}
+
+func (p *page) showStyleCue(label, glyph string, active bool) {
+	p.cue = styleCue{label: label, glyph: glyph, active: active, until: time.Now().Add(styleCueDuration)}
+}
+
+func (p *page) styleCueOverlay(c *ui.Context) {
+	remaining := time.Until(p.cue.until)
+	if remaining <= 0 || p.cue.label == "" {
+		return
+	}
+	c.After(remaining)
+	t := c.Theme()
+	text := p.cue.label
+	dotColor := t.Accent
+	labelColor := t.Text
+	if !p.cue.active {
+		text += " off"
+		dotColor = t.TextMuted.Alpha(0.45)
+		labelColor = t.TextMuted
+	}
+	ui.Row(c.Key("style-cue")).Absolute().Left(0).Right(0).Bottom(16).Justify(ui.Center).
+		ZIndex(15).IgnoreInput(true).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(4, 11).Radius(99).
+			Background(t.Surface).Border(1, t.Border).Label("Style status: " + text).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(dotColor)
+			g := ui.Text(c, p.cue.glyph).FontSize(11).TextColor(labelColor)
+			switch p.cue.glyph {
+			case "B":
+				g.FontWeight(700)
+			case "I":
+				g.Italic()
+			case "U":
+				g.Underline()
+			case "<>":
+				g.Font(theme.Mono)
+			case "S":
+				g.Strikethrough()
+			}
+			ui.Text(c, text).FontSize(11.5).TextColor(labelColor)
+		})
+	})
+}
+
 func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
-	open, close := "", ""
+	open, close, label, glyph := "", "", "", ""
 	switch {
 	case mods == commandKey() && key == ui.KeyB:
-		open, close = "**", "**"
+		open, close, label, glyph = "**", "**", "Bold", "B"
 	case mods == commandKey() && key == ui.KeyI:
-		open, close = "*", "*"
+		open, close, label, glyph = "*", "*", "Italic", "I"
 	case mods == commandKey() && key == ui.KeyU:
-		open, close = "<u>", "</u>"
+		open, close, label, glyph = "<u>", "</u>", "Underline", "U"
 	case mods == commandKey() && key == ui.KeyE:
-		open, close = "`", "`"
+		open, close, label, glyph = "`", "`", "Code", "<>"
 	case mods == commandKey()|ui.Shift && key == ui.KeyS:
-		open, close = "~~", "~~"
+		open, close, label, glyph = "~~", "~~", "Strikethrough", "S"
 	default:
 		return false
 	}
@@ -315,10 +368,12 @@ func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
 		text := b.Slice(a, z)
 		b.Edit(editor.Edit{Start: a - len(open), End: z + len(close), Text: text})
 		st.Select(a-len(open), z-len(open))
+		p.showStyleCue(label, glyph, false)
 		return true
 	}
 	if a == z && z+len(close) <= b.Len() && b.Slice(z, z+len(close)) == close {
 		st.Select(z+len(close), z+len(close))
+		p.showStyleCue(label, glyph, false)
 		return true
 	}
 	raw := b.Slice(a, z)
@@ -334,5 +389,6 @@ func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
 	}
 	st.Insert(open + raw + close)
 	st.Select(a+len(open), z+len(open))
+	p.showStyleCue(label, glyph, true)
 	return true
 }

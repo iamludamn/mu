@@ -90,8 +90,12 @@ func (t *typesetter) table(i int) {
 		textHeight := float32(tableSize * tableLeading)
 		for j, cell := range row.cells {
 			w := max(1, float32(math.Floor(float64(widths[j]-inset))))
-			if cell.width > w {
+			if len(cell.spans) > 0 {
 				_, h := ui.ShapeRichText(cell.spans, row.font, w).Size()
+				textHeight = max(textHeight, h)
+			}
+			if field := p.cell; field != nil && field.cellPosition == (cellPosition{rows[0].line, n, j}) {
+				_, h := ui.ShapeRichText([]ui.Span{{Text: field.text}}, row.font, w).Size()
 				textHeight = max(textHeight, h)
 			}
 		}
@@ -105,7 +109,9 @@ func (t *typesetter) table(i int) {
 						pos := cellPosition{rows[0].line, n, j}
 						if field := p.cell; field != nil && field.cellPosition == pos {
 							in := ui.TextAreaBase(c.Key(j), &field.text).Label("Edit table cell").
-								Width(widths[j]).MinWidth(0).FillHeight().Padding(tablePadY, padX).
+								Width(widths[j]).MinWidth(0).FillHeight().
+								Padding(tablePadY-1, padX, tablePadY-1, max(0, padX-1)).
+								Scrollbars(false).
 								Font(row.font.Family).FontSize(tableSize).FontWeight(row.font.Weight).
 								LineHeight(tableLeading).Border(1, c.Theme().Focus)
 							in.OnChange(func() { p.writeCell(field, field.text) }).

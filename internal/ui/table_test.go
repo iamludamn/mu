@@ -187,3 +187,60 @@ func TestEditShortTableRowAndCompose(t *testing.T) {
 		t.Fatal(app.text)
 	}
 }
+
+func TestEditTableCellDoesNotJitterOrScrollDuringCompose(t *testing.T) {
+	const src = "# Glossary\n\n| 术语（Term） | 说明 |\n| --- | --- |\n| DSHWork（DW） | 箴理科技基于 DSH 构建 |\n| Cordis | DSH 底层的插件与依赖注入内核框架，负责插件生命周期管理、服务注入与事件通信，上游核心能力与企业扩展能力均运行在同一宿主进程中。 |\n"
+	_, tt := writingTest(t, src)
+	if err := tt.Click("箴理科技基于 DSH 构建"); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := tt.Find("Edit table cell")
+	if !ok {
+		t.Fatal("missing cell editor")
+	}
+	// Sample the untouched left prefix ("箴理") inside the edited cell across
+	// IME composition steps and commits; it must not bounce vertically.
+	samplePrefix := func() []byte {
+		cur, ok := tt.Find("Edit table cell")
+		if !ok {
+			t.Fatal("missing cell editor")
+		}
+		if cur != r {
+			t.Fatalf("cell editor rect changed from %+v to %+v", r, cur)
+		}
+		im := tt.Image()
+		x0, x1 := int(cur.X)+6, int(cur.X)+50
+		y0, y1 := int(cur.Y)+2, int(cur.Y+cur.H)-2
+		out := make([]byte, 0, (x1-x0)*(y1-y0)*4)
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				px := im.RGBAAt(x, y)
+				out = append(out, px.R, px.G, px.B, px.A)
+			}
+		}
+		return out
+	}
+	tt.Key(0, ui.KeyEnd)
+	base := samplePrefix()
+	steps := []func(){
+		func() { tt.Compose("d", 1) },
+		func() { tt.Type("的") },
+		func() { tt.Compose("q", 1) },
+		func() { tt.Compose("qi", 2) },
+		func() { tt.Compose("qi'y", 4) },
+		func() { tt.Type("企业") },
+	}
+	for i, step := range steps {
+		step()
+		got := samplePrefix()
+		diff := 0
+		for j := range base {
+			if base[j] != got[j] {
+				diff++
+			}
+		}
+		if diff > 0 {
+			t.Fatalf("step %d shifted cell text (%d differing channel bytes)", i, diff)
+		}
+	}
+}

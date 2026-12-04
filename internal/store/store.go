@@ -111,6 +111,18 @@ func (s *Store) entryInfo(name string) (fs.FileInfo, error) {
 	return info, err
 }
 
+// NotePath returns the absolute native path of an existing note in this workspace.
+func (s *Store) NotePath(name string) (string, error) {
+	info, err := s.entryInfo(name)
+	if err != nil {
+		return "", err
+	}
+	if info.IsDir() {
+		return "", ErrNote
+	}
+	return filepath.Join(s.Dir(), filepath.FromSlash(name)), nil
+}
+
 func (s *Store) Read(name string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

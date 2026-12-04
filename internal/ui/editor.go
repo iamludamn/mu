@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/url"
 	"path"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -16,6 +17,7 @@ import (
 )
 
 type page struct {
+	pathCopiedUntil      time.Time
 	cell                 *cellInput
 	refocusBody          bool
 	state                editor.State

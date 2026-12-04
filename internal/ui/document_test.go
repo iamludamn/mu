@@ -593,3 +593,37 @@ func TestPaletteSwitchAndRestore(t *testing.T) {
 		t.Fatal("appearance changed the Markdown", err)
 	}
 }
+
+func TestCopyCurrentNotePathForExternalEditing(t *testing.T) {
+	a, tt := writingTest(t, "# Same title")
+	const rel = "资料/访谈 #1.md"
+	if err := os.Mkdir(filepath.Join(a.files.Dir(), "资料"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.files.Create(rel, "# Same title"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.open(rel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	a.page.state.Select(len(a.text), len(a.text))
+	tt.Type(" 新内容")
+	if err := tt.Click("Copy file path"); err != nil {
+		t.Fatal(err)
+	}
+	name := tt.Clipboard()
+	if want := filepath.Join(a.files.Dir(), filepath.FromSlash(rel)); name != want {
+		t.Fatalf("copied %q, want %q", name, want)
+	}
+	if b, err := os.ReadFile(name); err != nil || string(b) != "# Same title 新内容" {
+		t.Fatalf("read using copied path: %q, %v", b, err)
+	}
+	if err := os.WriteFile(name, []byte("Agent edit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	a.Refresh()
+	if a.text != "Agent edit" {
+		t.Fatal(a.text)
+	}
+}

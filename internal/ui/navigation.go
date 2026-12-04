@@ -42,6 +42,23 @@ func (a *App) noteNav(c *ui.Context) {
 				a.readingFocus.Focus(c)
 			})
 		}
+		page := a.page
+		image := linkIcon
+		if remaining := time.Until(page.pathCopiedUntil); remaining > 0 {
+			image = checkIcon
+			c.After(remaining)
+		}
+		services := c.Services()
+		a.tool(c.Key("copy-note-path"), image, "Copy file path").KeepFocus().OnClick(func() {
+			name, err := a.files.NotePath(a.current)
+			if err != nil {
+				a.report(err)
+				return
+			}
+			a.report(a.finishEditing())
+			services.WriteClipboard(name)
+			page.pathCopiedUntil = time.Now().Add(1500 * time.Millisecond)
+		})
 		entry, ok := a.catalog[a.current]
 		if !ok {
 			entry = store.Entry{Path: a.current}

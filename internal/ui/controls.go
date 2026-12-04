@@ -15,6 +15,7 @@ func glyph(shape string) *ui.SVG {
 var (
 	wordmark     = ui.MustParseSVG(assets.Wordmark)
 	plusIcon     = glyph(`<path d="M12 4v16M4 12h16"/>`)
+	linkIcon     = glyph(`<path d="M10 13a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7M14 11a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7"/>`)
 	checkIcon    = glyph(`<path d="m4 12 5 5L20 6"/>`)
 	backIcon     = glyph(`<path d="m15 5-7 7 7 7"/>`)
 	homeIcon     = glyph(`<path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9"/>`)

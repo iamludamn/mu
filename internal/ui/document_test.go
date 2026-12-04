@@ -403,7 +403,7 @@ func TestCommandsAndCompositionOnRenderedContent(t *testing.T) {
 	if p.inputMethod.marked != nil {
 		t.Fatal("table click left composition active")
 	}
-	p.inputMethod.ReplaceText(nil, "C")
+	tt.Type("C")
 	tt.Frame()
 	if !strings.Contains(a.text, "CB") || !strings.HasPrefix(a.text, "niOpening") {
 		t.Fatal(a.text)

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/egoist/mygo/ui"
@@ -17,7 +18,6 @@ const (
 
 type tableCell struct {
 	label string
-	at    int
 	spans []ui.Span
 	width float32
 }
@@ -54,7 +54,7 @@ func (t *typesetter) table(i int) {
 			w, _ := t.c.MeasureText(0, spans...)
 			col := len(row.cells)
 			widths[col] = max(widths[col], float32(math.Ceil(float64(w)))+inset)
-			row.cells = append(row.cells, tableCell{inlineText(in), t.doc.Block(j).Start, spans, w})
+			row.cells = append(row.cells, tableCell{inlineText(in), spans, w})
 		}
 		rows = append(rows, row)
 	}
@@ -72,12 +72,19 @@ func (t *typesetter) table(i int) {
 	}
 	rule := t.scheme.UI.Background.Mix(t.scheme.UI.Text, 0.20)
 	p := t.page
+	// A note can open with its caret at the very start of a table.
+	// Keep that first row clickable, while retaining source editing when
+	// the body caret is moved into a Markdown row with the keyboard.
+	sourceRow := func(line int) bool {
+		return p.cell == nil && t.editingLine(line) &&
+			(!t.key.caret.Empty() || t.key.caret.Head != t.text.LineStart(line))
+	}
 	for n, row := range rows {
-		if t.editingLine(row.line) {
+		if sourceRow(row.line) {
 			continue
 		}
 		var top float32
-		if n == 0 || t.editingLine(rows[n-1].line) || t.editingLine(row.line-1) {
+		if n == 0 || sourceRow(rows[n-1].line) || sourceRow(row.line-1) {
 			top = 1
 		}
 		textHeight := float32(tableSize * tableLeading)
@@ -95,13 +102,36 @@ func (t *typesetter) table(i int) {
 			Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rule).Children(func() {
 					for j, cell := range row.cells {
+						pos := cellPosition{rows[0].line, n, j}
+						if field := p.cell; field != nil && field.cellPosition == pos {
+							in := ui.TextAreaBase(c.Key(j), &field.text).Label("Edit table cell").
+								Width(widths[j]).MinWidth(0).FillHeight().Padding(tablePadY, padX).
+								Font(row.font.Family).FontSize(tableSize).FontWeight(row.font.Weight).
+								LineHeight(tableLeading).Border(1, c.Theme().Focus)
+							in.OnChange(func() { p.writeCell(field, field.text) }).
+								OnTextKey(func(k ui.TextKey) bool { return p.cellKey(field, k) }).
+								ContextMenu(func(m *ui.Menu) {
+									p.tableMenu(m, pos, len(align))
+									m.Separator()
+									m.EditItems()
+								})
+							if field.focus {
+								in.Focus().SetTextSelection(0, 0)
+								field.focus = false
+							}
+							continue
+						}
+						label := cell.label
+						if label == "" {
+							label = fmt.Sprintf("Row %d, column %d", n+1, j+1)
+						}
 						btn := ui.ButtonBase(c).KeepFocus().Column().AlignItems(ui.Stretch).Justify(ui.Start).
 							Width(widths[j]).MinWidth(0).Padding(tablePadY, padX).BorderWidth(0, 1, 0, 0).BorderColor(rule).
-							Clip().Role(ui.RoleCell).Label(cell.label).Cursor(ui.CursorText)
+							Clip().Role(ui.RoleCell).Label(label).Cursor(ui.CursorText)
 						if n == 0 {
 							btn.Role(ui.RoleColumnHeader)
 						}
-						btn.Children(func() {
+						btn.ContextMenu(func(m *ui.Menu) { p.tableMenu(m, pos, len(align)) }).Children(func() {
 							s := ui.RichText(c, cell.spans...).Font(row.font.Family).FontSize(row.font.Size).
 								FontWeight(row.font.Weight).LineHeight(tableLeading).FillWidth()
 							switch align[j] {
@@ -111,9 +141,7 @@ func (t *typesetter) table(i int) {
 								s.TextAlign(ui.End)
 							}
 						}).OnClick(func() {
-							p.inputMethod.UnmarkText()
-							p.state.Select(cell.at, cell.at)
-							p.input.Focus(c)
+							p.editCell(pos)
 						})
 					}
 				})

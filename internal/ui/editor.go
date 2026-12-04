@@ -16,6 +16,8 @@ import (
 )
 
 type page struct {
+	cell                 *cellInput
+	refocusBody          bool
 	state                editor.State
 	input                ui.Handle
 	markdown             *parser.Document
@@ -74,6 +76,10 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 	st.Theme = scheme.Editor
 	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	st.OnInput = func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputPointerDown && p.cell != nil {
+			p.cell = nil
+			p.ready = false
+		}
 		if p.pasteLink(ev, services) {
 			return true
 		}
@@ -155,7 +161,8 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 			if st.Focused() != k.focused {
 				c.Invalidate()
 			}
-			if a.focusEditor && !a.dialog.open {
+			if (a.focusEditor || p.refocusBody) && !a.dialog.open {
+				p.refocusBody = false
 				e.Focus()
 				a.focusEditor = false
 			}

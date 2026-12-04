@@ -64,6 +64,7 @@ func (a *App) filterCommands() {
 		}
 	}
 	if !a.home {
+		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, a.insertTable)
 		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
 	}
 	slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })

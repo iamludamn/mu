@@ -101,3 +101,89 @@ func TestTableInlineFaces(t *testing.T) {
 	}
 	t.Fatal("missing table body")
 }
+
+func TestInsertTableAndEditAcrossCells(t *testing.T) {
+	app, tt := writingTest(t, "正文\n")
+	tt.Key(commandKey(), ui.KeyK)
+	tt.Type("表格")
+	tt.Key(0, ui.KeyEnter)
+	if app.page.cell == nil {
+		t.Fatal("insert command did not open a cell")
+	}
+	tt.Type("项目")
+	tt.Key(0, ui.KeyTab)
+	tt.Type("状态")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("开发|中")
+	tt.Key(ui.Shift, ui.KeyTab)
+	tt.Type("记录")
+	tt.Key(0, ui.KeyTab)
+	tt.Key(0, ui.KeyTab)
+	tt.Type("下一项")
+	tt.Key(0, ui.KeyEscape)
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	body, err := app.files.Read("A.md")
+	if err != nil || !strings.Contains(body, "| 项目 | 状态 |\n| --- | --- |\n| 记录 | 开发\\|中 |\n| 下一项 |  |") || !strings.Contains(body, "正文") {
+		t.Fatalf("saved table %q (%v)", body, err)
+	}
+}
+
+func TestTableColumnMenuAndShortRows(t *testing.T) {
+	const src = "# 标题\n\n| A | B | C |\n| :--- | ---: | --- |\n| One |\n\n尾声"
+	app, tt := writingTest(t, src)
+	if err := tt.RightClick("B"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Insert column right"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("新列")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("数据")
+	if !strings.Contains(app.text, "| A | B | 新列 | C |\n| :--- | ---: | --- | --- |\n| One |  | 数据 |  |") {
+		t.Fatal(app.text)
+	}
+}
+
+func TestEditShortTableRowAndCompose(t *testing.T) {
+	const src = "# 表格\n\n| A | B | C |\n| :--- | ---: | --- |\n| One |\n\n尾声"
+	app, tt := writingTest(t, src)
+	if err := tt.Click("Row 2, column 2"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyTab)
+	if app.text != src {
+		t.Fatal("navigation changed a short row", app.text)
+	}
+	tt.Compose("zhi", 3)
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if app.text != src {
+		t.Fatal("saved uncommitted composition", app.text)
+	}
+	tt.Type("值")
+	if !strings.Contains(app.text, "| One |  | 值 |") {
+		t.Fatal(app.text)
+	}
+	if err := tt.RightClick("One"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Delete column"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(app.text, "| B | C |\n| ---: | --- |\n|  | 值 |") {
+		t.Fatal(app.text)
+	}
+	if err := tt.RightClick("值"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Delete row"); err != nil {
+		t.Fatal(err)
+	}
+	if app.text != "# 表格\n\n| B | C |\n| ---: | --- |\n\n尾声" {
+		t.Fatal(app.text)
+	}
+}

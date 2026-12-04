@@ -141,6 +141,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 			p.ready, p.last = true, k
 		}
 		ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip().Children(func() {
+			p.inputMethod.restoreViewport()
 			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
 			e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
 			// The editor resolves soft wraps during its own paint, including on
@@ -200,11 +201,17 @@ func (a *App) follow(dest string, services ui.Services) {
 					_, at = p.markdown.Line(i, 0)
 				}
 				p.state.Select(at, at)
-				p.state.ScrollTo(p.state.Buffer.Pos(b.Start).Line)
+				p.scrollTo(p.state.Buffer.Pos(b.Start).Line)
 				return
 			}
 		}
 	}
+}
+
+func (p *page) scrollTo(line int) {
+	// An explicit navigation takes precedence over a just-committed IME view.
+	p.inputMethod.viewport = nil
+	p.state.ScrollTo(line)
 }
 
 func (p *page) backspaceMarker() bool {

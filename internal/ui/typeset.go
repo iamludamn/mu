@@ -422,7 +422,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 								OnClick(func() {
 									p.inputMethod.UnmarkText()
 									p.state.Select(pos, pos)
-									p.state.ScrollTo(p.state.Buffer.Pos(pos).Line)
+									p.scrollTo(p.state.Buffer.Pos(pos).Line)
 									p.input.Focus(c)
 								})
 						})

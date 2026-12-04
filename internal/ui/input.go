@@ -18,6 +18,7 @@ type textInput struct {
 	stored    *editor.Buffer
 	marked    *ui.TextInputRange
 	original  editor.Selection
+	viewport  *compositionViewport
 	width     float32
 	gutters   map[int]string
 	quotePads map[int][]editor.Inlay
@@ -27,6 +28,36 @@ type textInput struct {
 	version uint64
 	source  string
 	syntax  editor.Highlighter
+}
+
+// A buffer switch discards measured wraps. Keep the visible source lines and
+// the partial first row instead of restoring a pixel offset into estimates.
+type compositionViewport struct {
+	first, last int
+	offset      float64
+}
+
+func (in *textInput) switchBuffer(buffer *editor.Buffer) {
+	if in.viewport == nil && in.state.ViewportHeight() > 0 {
+		first, last := in.state.VisibleLines()
+		in.viewport = &compositionViewport{first, last, in.state.ScrollY() - in.state.LineTop(first)}
+	}
+	in.state.Buffer = buffer
+}
+
+func (in *textInput) restoreViewport() {
+	v := in.viewport
+	if v == nil {
+		return
+	}
+	in.viewport = nil
+	st := in.state
+	text := st.Buffer.Snapshot()
+	// Resolve the visible wraps before SetScrollY clamps to the document height.
+	for line := v.first; line <= min(v.last, text.LineCount()-1); line++ {
+		st.Rect(text.LineStart(line))
+	}
+	st.SetScrollY(st.LineTop(v.first) + v.offset)
 }
 
 func (in *textInput) text() string {
@@ -93,10 +124,9 @@ func (in *textInput) SetMarkedText(r *ui.TextInputRange, s string, selected ui.T
 	}
 	if in.marked == nil {
 		in.original = in.state.Selection()
-		y := in.state.ScrollY()
-		in.state.Buffer = editor.NewBuffer(in.text())
-		in.state.Buffer.SetLanguage(in.stored.Language())
-		in.state.SetScrollY(y)
+		buffer := editor.NewBuffer(in.text())
+		buffer.SetLanguage(in.stored.Language())
+		in.switchBuffer(buffer)
 	}
 	in.state.Buffer.Edit(editor.Edit{Start: a, End: z, Text: s})
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
@@ -112,10 +142,9 @@ func (in *textInput) cancel() {
 	if in.marked == nil {
 		return
 	}
-	y := in.state.ScrollY()
-	in.state.Buffer, in.marked = in.stored, nil
+	in.switchBuffer(in.stored)
+	in.marked = nil
 	in.state.Select(in.original.Anchor, in.original.Head)
-	in.state.SetScrollY(y)
 }
 
 func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
@@ -149,8 +178,8 @@ func (in *textInput) UnmarkText() {
 	}
 	sel := in.state.Selection()
 	before, after := in.stored.String(), in.text()
-	y := in.state.ScrollY()
-	in.state.Buffer, in.marked = in.stored, nil
+	in.switchBuffer(in.stored)
+	in.marked = nil
 	// Apply only the replacement to the original buffer. Its undo history,
 	// untouched line endings and the original Markdown stay intact.
 	i := 0
@@ -173,7 +202,6 @@ func (in *textInput) UnmarkText() {
 		in.stored.Edit(editor.Edit{Start: i, End: a, Text: after[i:z]})
 	}
 	in.state.Select(sel.Anchor, sel.Head)
-	in.state.SetScrollY(y)
 }
 
 // Project a visible source line with the same replacements as the editor.

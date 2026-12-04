@@ -158,7 +158,7 @@ func (a *App) outlineTitles(c *ui.Context, active int, width float32, closeOutli
 			}
 			button.Children(func() {
 				ui.Text(c, h.title).FillWidth().MinWidth(0).FontSize(size).LineHeight(lineH / size).FontWeight(weight).TextColor(ink)
-			}).OnClick(func() { p.state.ScrollTo(h.line); closeOutline() })
+			}).OnClick(func() { p.scrollTo(h.line); closeOutline() })
 		}
 		// When even single-line rows exceed the viewport, keep the list virtualized.
 		if float32(len(p.headings))*rowH > maxRowsHeight {

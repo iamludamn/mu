@@ -24,6 +24,7 @@ type textInput struct {
 	quotePads  map[int][]editor.Inlay
 	writeKey   func(string) bool
 	onKeySound func(keySoundKind)
+	onSlash    func()
 
 	cached  *editor.Buffer
 	version uint64
@@ -171,6 +172,9 @@ func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
 	}
 	if s != "" {
 		in.state.Insert(s)
+		if strings.HasSuffix(s, "/") && in.onSlash != nil {
+			in.onSlash()
+		}
 		return
 	}
 	if a != z {

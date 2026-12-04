@@ -19,6 +19,7 @@ import (
 type page struct {
 	pathCopiedUntil      time.Time
 	cell                 *cellInput
+	slash                slashMenu
 	refocusBody          bool
 	state                editor.State
 	input                ui.Handle
@@ -80,11 +81,23 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	p.onKeySound = a.playKeySound
 	p.inputMethod.onKeySound = a.playKeySound
+	p.inputMethod.onSlash = p.triggerSlash
 	st.OnInput = func(ev ui.InputEvent) bool {
 		a.playInputSound(ev)
-		if ev.Kind == ui.InputPointerDown && p.cell != nil {
-			p.cell = nil
-			p.ready = false
+		if ev.Kind == ui.InputPointerDown {
+			p.closeSlash()
+			if p.cell != nil {
+				p.cell = nil
+				p.ready = false
+			}
+		}
+		if a.slashKey(ev) {
+			return true
+		}
+		if ev.Kind == ui.InputText && ev.Text == "/" {
+			st.Insert("/")
+			p.triggerSlash()
+			return true
 		}
 		if p.pasteLink(ev, services) {
 			return true
@@ -172,6 +185,8 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 				e.Focus()
 				a.focusEditor = false
 			}
+			p.syncSlash()
+			a.slashOverlay(c, contentWidth)
 		})
 		if a.layout.touch && !a.dialog.open && !a.picker {
 			a.backEdge(c, gutter)

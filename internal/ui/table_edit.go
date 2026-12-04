@@ -308,28 +308,5 @@ func (p *page) cellKey(field *cellInput, k ui.TextKey) bool {
 }
 
 func (a *App) insertTable() {
-	p := a.page
-	p.inputMethod.UnmarkText()
-	st := &p.state
-	if cell := p.cell; cell != nil {
-		if g, _, _, ok := p.gridAt(cell.cellPosition); ok {
-			end := g.rows[len(g.rows)-1].end
-			st.Select(end, end)
-		}
-	}
-	s := st.Selection()
-	b := st.Buffer.Snapshot()
-	// Insert as a separate block even when the caret is inside a paragraph.
-	start := ""
-	if s.Start() > 0 {
-		start = "\n\n"
-		if b.LineStart(b.LineOf(s.Start())) == s.Start() {
-			start = "\n"
-		}
-	}
-	text := start + "|  |  |\n| --- | --- |\n|  |  |\n\n"
-	st.Insert(text)
-	line := st.Buffer.Pos(s.Start() + len(start)).Line
-	a.focusEditor = false
-	p.editCell(cellPosition{header: line})
+	a.insertTableSize(2, 2, -1, -1)
 }

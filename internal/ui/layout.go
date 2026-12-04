@@ -22,6 +22,16 @@ func (v viewport) target(desktop float32) float32 {
 	return desktop
 }
 
+func (v viewport) noteMeasure() float32 {
+	if v.touch {
+		return theme.Measure
+	}
+	// Keep compact windows close to the edges. Beyond that, each margin
+	// takes a fifth of the added width and the text gets the other three.
+	margin := max(18, (v.width-360)/5)
+	return max(1, v.width-2*margin)
+}
+
 func (a *App) View(c *ui.Context) {
 	zoom := zoomFactors[actualSizeIndex+a.zoomStep]
 	c.SetZoom(zoom)
@@ -34,6 +44,7 @@ func (a *App) View(c *ui.Context) {
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()
 	a.layout.width, a.layout.height = w-left-right, h-top-bottom
+	measure := a.layout.noteMeasure()
 	state := a.state()
 	if !a.dialog.open {
 		a.shortcuts(c)
@@ -48,8 +59,8 @@ func (a *App) View(c *ui.Context) {
 					p.ImageRegion(tile, part, ui.Rect{X: r.X + x, Y: r.Y + y, W: part.W, H: part.H}, ui.ImageOptions{})
 				}
 			}
-			if !a.home && r.W >= theme.Measure+200 {
-				margin := (r.W - theme.Measure - 96) / 2
+			if !a.home && r.W >= measure+200 {
+				margin := (r.W - measure - 96) / 2
 				color := scheme.UI.Text.Alpha(0.065)
 				if a.dark {
 					color = ui.RGB(0, 0, 0).Alpha(0.22)
@@ -67,8 +78,8 @@ func (a *App) View(c *ui.Context) {
 			a.noteNav(c)
 			a.messages(c, state)
 			ui.Row(c).Fill().MinHeight(0).Children(func() {
-				a.workspace(c, scheme, a.layout.width)
-				a.documentOutline(c)
+				a.workspace(c, scheme, measure)
+				a.documentOutline(c, measure)
 			})
 		}
 	})

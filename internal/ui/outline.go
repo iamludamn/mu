@@ -33,7 +33,7 @@ func (a *App) outlineEdge() float32 {
 	return 24 / zoomFactors[actualSizeIndex+a.zoomStep]
 }
 
-func (a *App) documentOutline(c *ui.Context) {
+func (a *App) documentOutline(c *ui.Context, measure float32) {
 	p, t := a.page, c.Theme()
 	closeOutline := func() { p.outlineOpen = false; p.suppressOutlineHover = true }
 	if !a.dialog.open {
@@ -52,7 +52,7 @@ func (a *App) documentOutline(c *ui.Context) {
 		return
 	}
 	hit := a.layout.target(24)
-	left := max(float32(0), (a.layout.width-theme.Measure)/2-hit-16)
+	left := max(float32(0), (a.layout.width-measure)/2-hit-16)
 	if a.layout.touch {
 		left = max(a.outlineEdge(), left)
 	}

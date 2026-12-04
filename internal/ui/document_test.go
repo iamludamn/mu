@@ -41,6 +41,30 @@ func writingApp(t *testing.T, body string) *App {
 	return app
 }
 
+func TestOpenNoteReflowsOnDesktopResize(t *testing.T) {
+	source := "# 渡口\n\n" + strings.Repeat("早晨沿河走了一段路，雨水顺着木椅的纹路流下。", 10) + "\n下一段"
+	app, tt := writingTest(t, source)
+	measure := func(width int) (float32, float64) {
+		t.Helper()
+		tt.SetSize(width, 800)
+		body, ok := tt.Find("Note body")
+		if !ok || math.Abs(float64(2*body.X+body.W-float32(width))) > 1 {
+			t.Fatalf("window %d: body %+v", width, body)
+		}
+		rail, ok := tt.Find("Document outline")
+		if !ok || rail.X+rail.W > body.X {
+			t.Fatalf("window %d: outline %+v, body %+v", width, rail, body)
+		}
+		return body.W, app.page.state.LineTop(3) - app.page.state.LineTop(2)
+	}
+	narrow, tall := measure(720)
+	wide, short := measure(1200)
+	again, height := measure(720)
+	if wide <= narrow || short >= tall || again != narrow || height != tall {
+		t.Fatalf("column width / paragraph height: %.1f/%.1f → %.1f/%.1f → %.1f/%.1f", narrow, tall, wide, short, again, height)
+	}
+}
+
 func TestDocumentTypesetting(t *testing.T) {
 	raw := "# One\n\n## Two\n\n### Three\n\n#### Four\n\n##### Five\n\n###### Six\n\n~~Riverbank~~ <u>Old dock</u> and `hello`\n\n> Quote\n> Second line\n\n---\n\n```go\nfunc main() {}\n```\n"
 	app, tt := writingTest(t, raw)
@@ -353,7 +377,7 @@ func TestMarksFollowInlineFaces(t *testing.T) {
 	layout, mapping := p.inputMethod.lineGeometry(0)
 	x := layout.Caret(sort.SearchInts(mapping, strings.Index(raw, "tide"))).X
 	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Weight: 700}, {Text: " and tide."}}
-	expected := ui.ShapeRichText(spans, p.state.Font, theme.Measure-12).Caret(len("Here is MMMMM WWWWW and ")).X
+	expected := ui.ShapeRichText(spans, p.state.Font, p.inputMethod.width-12).Caret(len("Here is MMMMM WWWWW and ")).X
 	if math.Abs(float64(x-expected)) > 1 {
 		t.Fatalf("strike starts at %g, formatted text starts at %g", x, expected)
 	}

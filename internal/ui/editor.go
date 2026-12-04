@@ -61,7 +61,8 @@ func newPage(body string) *page {
 	return p
 }
 
-func (a *App) workspace(c *ui.Context, scheme theme.Scheme, width float32) {
+func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
+	width := a.layout.width
 	gutter := float32(30)
 	if width < 600 {
 		gutter = 18
@@ -125,7 +126,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, width float32) {
 		left = max(left, a.outlineEdge()+a.layout.target(44))
 	}
 	ui.Column(c.Key(a.current)).Width(width).FillHeight().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, left).Children(func() {
-		contentWidth := max(1, min(theme.Measure, width-left-gutter))
+		contentWidth := max(1, min(measure, width-left-gutter))
 		p.inputMethod.width = contentWidth
 		k := pageLayout{
 			version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: contentWidth,

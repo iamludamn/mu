@@ -34,7 +34,6 @@ type typesetter struct {
 	inlays  []editor.Inlay
 	gutters map[int]string
 	paint   documentPaint
-	tints   []editor.TextBackground
 }
 
 func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
@@ -139,8 +138,8 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 	p.inputMethod.gutters = t.gutters
 	t.centerQuotes()
 	p.state.SetInlays(t.inlays)
-	p.state.TextBackgrounds = t.tints
-	t.paint.ink, t.paint.border, t.paint.quoteColor = scheme.UI.Text, scheme.UI.Border, scheme.UI.Text.Alpha(.05)
+	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
+	t.paint.quoteColor, t.paint.codeColor = scheme.UI.Text.Alpha(.05), scheme.UI.SurfaceHover
 	p.decoration = t.paint
 }
 
@@ -529,10 +528,13 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			if v.Kind == parser.Code {
 				raw := t.text.Slice(v.Start, v.End)
 				run = len(raw) - len(strings.TrimLeft(raw, "`"))
-				if t.codeSpan(v, font) {
+				if t.codeSpan(v, font, run) {
 					continue
 				}
-				t.tints = append(t.tints, editor.TextBackground{Start: v.Start + run, End: v.End - run, Color: t.scheme.UI.SurfaceHover})
+				_, height := ui.ShapeText(v.Text, inlineCodeFont(font), 0).Size()
+				t.paint.codeBackgrounds = append(t.paint.codeBackgrounds, codeBackground{
+					start: v.Start + run, end: v.End - run, height: height,
+				})
 			}
 			if v.End-v.Start >= 2*run {
 				t.hide(v.Start, v.Start+run)
@@ -600,20 +602,36 @@ func (t *typesetter) literalEscapes(raw string, at int) {
 	}
 }
 
-func (t *typesetter) codeSpan(v parser.Inline, font ui.Font) bool {
-	if t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End {
+func inlineCodeFont(font ui.Font) ui.Font {
+	return ui.Font{Family: theme.Mono, Size: font.Size * inlineCodeScale}
+}
+
+func (t *typesetter) codeSpan(v parser.Inline, font ui.Font, run int) bool {
+	s := t.key.caret
+	if t.key.focused && s.End() >= v.Start && s.Start() <= v.End &&
+		(!s.Empty() || v.Start < s.Head && s.Head < v.End) {
 		return false
 	}
-	size := font.Size * inlineCodeScale
-	w, _ := ui.ShapeText(v.Text, ui.Font{Family: theme.Mono, Size: size}, 0).Size()
+	code := inlineCodeFont(font)
+	w, _ := ui.ShapeText(v.Text, code, 0).Size()
 	if w+2*inlineCodePad > t.key.width-26 {
 		return false
 	}
-	t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 2*inlineCodePad, Label: v.Text, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-		e.Center().Children(func() {
-			ui.Text(c, v.Text).SingleLine().Font(theme.Mono).FontSize(size).Padding(0, inlineCodePad).Radius(inlineCodeRadius).Background(c.Theme().SurfaceHover)
-		})
-	}})
+	p := t.page
+	t.paint.codePills = append(t.paint.codePills, codePill{start: v.Start, end: v.End})
+	t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 2*inlineCodePad, Label: v.Text, Interactive: true,
+		Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
+			e.Center().Children(func() {
+				ui.Text(c, v.Text).SingleLine().Font(code.Family).FontSize(code.Size).
+					Padding(0, inlineCodePad).Radius(inlineCodeRadius).Background(c.Theme().SurfaceHover).
+					KeepFocus().Cursor(ui.CursorText).OnClick(func() {
+					at := r.End - run
+					p.state.Select(at, at)
+					p.input.Focus(c)
+					c.Invalidate()
+				})
+			})
+		}})
 	return true
 }
 

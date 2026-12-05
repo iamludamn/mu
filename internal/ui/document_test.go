@@ -931,3 +931,68 @@ func TestReadingColumnBlockEdges(t *testing.T) {
 		}
 	}
 }
+
+func TestInlineCodeAtCaretBoundary(t *testing.T) {
+	a, tt := writingTest(t, "")
+	const source = "只通过`overplay`和`patch`"
+	page := a.page
+	st := &page.state
+	tt.Type(strings.TrimSuffix(source, "`"))
+	tt.Type("`")
+	if st.Buffer.String() != source || st.Cursor() != len(source) {
+		t.Fatalf("typed source %q at %d", st.Buffer.String(), st.Cursor())
+	}
+
+	font := inlineCodeFont(st.Font)
+	for _, label := range []string{"overplay", "patch"} {
+		width, _ := ui.ShapeText(label, font, 0).Size()
+		if !slices.ContainsFunc(st.Replacements(), func(r editor.Replacement) bool {
+			return r.Label == label && r.Content != nil && r.Width == width+2*inlineCodePad
+		}) {
+			t.Errorf("missing padded monospace pill for %q", label)
+		}
+	}
+	if len(page.decoration.codeBackgrounds) != 0 {
+		t.Fatal("editing background painted with caret outside the code span")
+	}
+
+	start := strings.LastIndex(source, "`patch")
+	end := len(source)
+	assertEditing := func(at int) {
+		t.Helper()
+		if st.Cursor() != at {
+			t.Fatalf("cursor = %d, want %d", st.Cursor(), at)
+		}
+		_, height := ui.ShapeText("patch", font, 0).Size()
+		want := codeBackground{start: start + 1, end: end - 1, height: height}
+		if backgrounds := page.decoration.codeBackgrounds; !slices.Equal(backgrounds, []codeBackground{want}) || len(st.TextBackgrounds) != 0 {
+			t.Fatalf("editing backgrounds = %+v, want compact code background %+v", backgrounds, want)
+		}
+	}
+
+	tt.Key(0, ui.KeyLeft)
+	assertEditing(end - 1)
+	st.Select(start, start)
+	tt.Frame()
+	tt.Key(0, ui.KeyRight)
+	assertEditing(start + 1)
+
+	st.Select(end, end)
+	tt.Frame()
+	if err := tt.Click("patch"); err != nil {
+		t.Fatal(err)
+	}
+	assertEditing(end - 1)
+	tt.Type("!")
+	if got := st.Buffer.String(); got != source[:end-1]+"!`" {
+		t.Fatalf("typed inside pill: %q", got)
+	}
+
+	st.Run(editor.Undo)
+	st.Select(end, end)
+	tt.Frame()
+	tt.Key(0, ui.KeyBackspace)
+	if got := st.Buffer.String(); got != source[:end-1] || st.Cursor() != end-1 {
+		t.Fatalf("backspace removed more than the closing backtick: %q at %d", got, st.Cursor())
+	}
+}

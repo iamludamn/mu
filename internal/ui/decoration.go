@@ -18,14 +18,24 @@ type textRule struct {
 	under      bool
 	rects      map[int][]ui.Rect
 }
-type documentPaint struct {
-	boxes                   []blockRule
-	quotes                  []blockRule
-	marks                   []textRule
-	ink, border, quoteColor ui.Color
+type codePill struct{ start, end int }
+
+type codeBackground struct {
+	start, end int
+	height     float32
 }
 
-func (p *page) drawQuoteBackgrounds(painter *ui.Painter, r ui.Rect) {
+type documentPaint struct {
+	boxes                 []blockRule
+	quotes                []blockRule
+	marks                 []textRule
+	codePills             []codePill
+	codeBackgrounds       []codeBackground
+	ink, border           ui.Color
+	quoteColor, codeColor ui.Color
+}
+
+func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 	st := &p.state
 	scroll := st.ScrollY()
 	for _, q := range p.decoration.quotes {
@@ -37,6 +47,30 @@ func (p *page) drawQuoteBackgrounds(painter *ui.Painter, r ui.Rect) {
 			X: r.X + readingColumnLeft, Y: r.Y + float32(top) + 2,
 			W: readingColumnWidth(r.W), H: max(0, float32(end-top)-4),
 		}, p.decoration.quoteColor, 0)
+	}
+	first, last := st.VisibleLines()
+	text := st.Buffer.Snapshot()
+	for _, code := range p.decoration.codeBackgrounds {
+		line := text.LineOf(code.start)
+		if line < first || line > last {
+			continue
+		}
+		row, ok := st.Rect(text.LineStart(line))
+		if !ok {
+			continue
+		}
+		layout, mapping := p.inputMethod.lineGeometry(line)
+		lo, hi := sort.SearchInts(mapping, code.start), sort.SearchInts(mapping, code.end)
+		if lo >= hi {
+			continue
+		}
+		for _, rect := range layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi}) {
+			height := min(code.height, rect.H)
+			painter.Fill(ui.Rect{
+				X: r.X + readingColumnLeft + rect.X, Y: r.Y + row.Y + rect.Y + (rect.H-height)/2,
+				W: rect.W, H: height,
+			}, p.decoration.codeColor, inlineCodeRadius)
+		}
 	}
 }
 

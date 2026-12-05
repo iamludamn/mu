@@ -138,7 +138,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 			return true
 		}
 		backspace := ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyBackspace || ev.Kind == ui.InputCommand && ev.Text == "delete"
-		if backspace && p.backspaceMarker() {
+		if p.editCodePillBoundary(ev, backspace) || backspace && p.backspaceMarker() {
 			return true
 		}
 		if ev.Kind == ui.InputKeyDown && ev.Mods == commandKey() && ev.Key == ui.KeyK {
@@ -170,11 +170,11 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
 			e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
 			// The editor resolves soft wraps during its own paint, including on
-			// IME buffer swaps. Paint the quote tint next, below inline widgets.
-			if len(p.decoration.quotes) != 0 {
+			// IME buffer swaps. Paint the backgrounds below text and widgets.
+			if len(p.decoration.quotes) != 0 || len(p.decoration.codeBackgrounds) != 0 {
 				e.Children(func() {
-					ui.Box(c.Key("quote tint")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-						ZIndex(-1).IgnoreInput(true).Draw(p.drawQuoteBackgrounds)
+					ui.Box(c.Key("document backgrounds")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+						ZIndex(-1).IgnoreInput(true).Draw(p.drawDocumentBackgrounds)
 				})
 			}
 			if st.Focused() != focused {
@@ -261,6 +261,40 @@ func (p *page) scrollTo(line int) {
 	// An explicit navigation takes precedence over a just-committed IME view.
 	p.inputMethod.viewport = nil
 	p.state.ScrollTo(line)
+}
+
+// The editor treats a replacement as one character. Enter inline code at
+// its source boundary, or delete just the adjacent backtick.
+func (p *page) editCodePillBoundary(ev ui.InputEvent, backspace bool) bool {
+	key := ui.KeyUnknown
+	if ev.Kind == ui.InputKeyDown && ev.Mods == 0 {
+		key = ev.Key
+	}
+	if !backspace && key != ui.KeyLeft && key != ui.KeyRight && key != ui.KeyDelete {
+		return false
+	}
+	st := &p.state
+	s := st.Selection()
+	if !s.Empty() || p.last.version != st.Buffer.Version() || p.last.buffer != st.Buffer {
+		return false
+	}
+	for _, pill := range p.decoration.codePills {
+		switch {
+		case s.Head == pill.end && backspace:
+			st.Select(pill.end-1, pill.end)
+			return st.Run(editor.Backspace)
+		case s.Head == pill.end && key == ui.KeyLeft:
+			st.Select(pill.end-1, pill.end-1)
+			return true
+		case s.Head == pill.start && key == ui.KeyRight:
+			st.Select(pill.start+1, pill.start+1)
+			return true
+		case s.Head == pill.start && key == ui.KeyDelete:
+			st.Select(pill.start, pill.start+1)
+			return st.Run(editor.Delete)
+		}
+	}
+	return false
 }
 
 func (p *page) backspaceMarker() bool {

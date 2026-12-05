@@ -947,6 +947,31 @@ func TestInlineCodeAtCaretBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertEditing(end - 1)
+	body, ok := tt.Find("Note body")
+	left, leftOK := st.Rect(start + 1)
+	right, rightOK := st.Rect(end - 1)
+	if !ok || !leftOK || !rightOK {
+		t.Fatal("missing edited code bounds")
+	}
+	_, height := ui.ShapeText("patch", font, 0).Size()
+	top := body.Y + left.Y + (left.H-height)/2
+	pixels := tt.Image()
+	ink, fill := 0, 0
+	surface := theme.Classic.UI.SurfaceHover
+	for y := int(math.Ceil(float64(top))) + 1; y < int(top+height)-1; y++ {
+		for x := int(body.X+left.X) + 1; x < int(body.X+right.X)-1; x++ {
+			pixel := pixels.RGBAAt(x, y)
+			if pixel.R < 140 && pixel.G < 140 && pixel.B < 140 {
+				ink++
+			}
+			if pixel.R == surface.R && pixel.G == surface.G && pixel.B == surface.B {
+				fill++
+			}
+		}
+	}
+	if ink == 0 || fill == 0 {
+		t.Fatalf("edited inline code should paint text over its tint: ink=%d, tint=%d", ink, fill)
+	}
 	tt.Type("!")
 	if got := st.Buffer.String(); got != source[:end-1]+"!`" {
 		t.Fatalf("typed inside pill: %q", got)

@@ -154,18 +154,15 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 		}
 		p.inputMethod.layoutDocument()
 		focused := p.last.focused
-		ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip().Children(func() {
+		backdrop := ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip()
+		if len(p.decoration.quotes) != 0 || len(p.decoration.codeBackgrounds) != 0 {
+			// The editor paints its text and caret before its own children.
+			backdrop.Draw(p.drawDocumentBackgrounds)
+		}
+		backdrop.Children(func() {
 			p.inputMethod.restoreViewport()
 			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
 			e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
-			// The editor resolves soft wraps during its own paint, including on
-			// IME buffer swaps. Paint the backgrounds below text and widgets.
-			if len(p.decoration.quotes) != 0 || len(p.decoration.codeBackgrounds) != 0 {
-				e.Children(func() {
-					ui.Box(c.Key("document backgrounds")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-						ZIndex(-1).IgnoreInput(true).Draw(p.drawDocumentBackgrounds)
-				})
-			}
 			if st.Focused() != focused {
 				c.Invalidate()
 			}

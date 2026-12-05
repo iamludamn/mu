@@ -19,7 +19,7 @@ const (
 
 var (
 	UIFont    = platformFont("system-ui", "system-ui, Inter, Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif")
-	ProseFont = UIFont
+	ProseFont = proseLatin + ", " + proseHan + ", system-ui, sans-serif"
 	TableFont = ProseFont
 	Mono      = platformFont("monospace", "SF Mono, Menlo, Consolas, PingFang SC, Noto Sans Mono CJK SC, monospace")
 )

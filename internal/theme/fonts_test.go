@@ -9,14 +9,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestProseRendersWithSystemAndBundledFallbacks(t *testing.T) {
+func TestProseRendersBundledFaces(t *testing.T) {
 	if err := PrepareFonts(); err != nil {
 		t.Fatal(err)
 	}
 	for _, sample := range []struct{ text, family string }{
-		{"Ag", ProseFont},
-		{"\u6c34\u4f4d", ProseFont}, // "water level" in Simplified Chinese
-		{"\u6c38\u95e8\u9aa8\u76f4", "Source Han Serif CN"},
+		{"OS", ProseFont},
+		{"构建频率", ProseFont},
 	} {
 		regular := glyphMask(sample.text, sample.family, 400, false)
 		bold := glyphMask(sample.text, sample.family, 700, false)
@@ -38,7 +37,10 @@ func TestDefaultFontStacks(t *testing.T) {
 		t.Run(stack.name, func(t *testing.T) {
 			weights := []int{400}
 			if runtime.GOOS == "darwin" {
-				weights = []int{400, 600, 700}
+				weights = []int{400, 700}
+				if stack.family != ProseFont {
+					weights = []int{400, 600, 700}
+				}
 			}
 			for _, sample := range []struct{ text, alternate string }{
 				{"Ag", "Wy"},

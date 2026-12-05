@@ -71,13 +71,9 @@ func TestDocumentTypesetting(t *testing.T) {
 	p := app.page
 	tt.Key(commandKey(), ui.KeyEnd)
 	for i, want := range theme.HeadingSize {
-		weight := 600
-		if i == 0 {
-			weight = 700
-		}
 		found := false
 		for _, s := range p.state.LineStyles() {
-			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == weight && s.Font.Family == theme.ProseFont && s.LineHeight == theme.HeadingHeight[i]/want {
+			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == 700 && s.Font.Family == theme.ProseFont && s.LineHeight == theme.HeadingHeight[i]/want {
 				found = true
 			}
 		}

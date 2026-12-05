@@ -138,6 +138,7 @@ func (t *typesetter) table(i int) {
 									m.Separator()
 									m.EditItems()
 								})
+							p.applyCellStyles(field, in)
 							if field.focus {
 								in.Focus().SetTextSelection(0, 0)
 								field.focus = false

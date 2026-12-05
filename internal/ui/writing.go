@@ -343,40 +343,32 @@ func (p *page) styleCueOverlay(c *ui.Context) {
 	})
 }
 
-func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
-	open, close, label, glyph := "", "", "", ""
+type inlineStyle struct {
+	open, close, label, glyph string
+}
+
+func styleShortcut(key ui.Key, mods ui.Modifiers) inlineStyle {
 	switch {
 	case mods == commandKey() && key == ui.KeyB:
-		open, close, label, glyph = "**", "**", "Bold", "B"
+		return inlineStyle{"**", "**", "Bold", "B"}
 	case mods == commandKey() && key == ui.KeyI:
-		open, close, label, glyph = "*", "*", "Italic", "I"
+		return inlineStyle{"*", "*", "Italic", "I"}
 	case mods == commandKey() && key == ui.KeyU:
-		open, close, label, glyph = "<u>", "</u>", "Underline", "U"
+		return inlineStyle{"<u>", "</u>", "Underline", "U"}
 	case mods == commandKey() && key == ui.KeyE:
-		open, close, label, glyph = "`", "`", "Code", "<>"
+		return inlineStyle{"`", "`", "Code", "<>"}
 	case mods == commandKey()|ui.Shift && key == ui.KeyS:
-		open, close, label, glyph = "~~", "~~", "Strikethrough", "S"
+		return inlineStyle{"~~", "~~", "Strikethrough", "S"}
 	default:
-		return false
+		return inlineStyle{}
 	}
-	p.inputMethod.UnmarkText()
-	st := &p.state
-	b := st.Buffer
-	s := st.Selection()
-	a, z := s.Start(), s.End()
-	if a >= len(open) && z+len(close) <= b.Len() && b.Slice(a-len(open), a) == open && b.Slice(z, z+len(close)) == close {
-		text := b.Slice(a, z)
-		b.Edit(editor.Edit{Start: a - len(open), End: z + len(close), Text: text})
-		st.Select(a-len(open), z-len(open))
-		p.showStyleCue(label, glyph, false)
-		return true
-	}
-	if a == z && z+len(close) <= b.Len() && b.Slice(z, z+len(close)) == close {
-		st.Select(z+len(close), z+len(close))
-		p.showStyleCue(label, glyph, false)
-		return true
-	}
-	raw := b.Slice(a, z)
+}
+
+// toggle returns a byte-based edit and the resulting selection. Stepping past
+// a closer only moves the caret, so it returns an empty edit.
+func (style inlineStyle) toggle(slice func(int, int) string, size, a, z int) (edit editor.Edit, start, end int, active bool) {
+	raw := slice(a, z)
+	open, close := style.open, style.close
 	if open == "`" && strings.Contains(raw, "`") {
 		for strings.Contains(raw, open) {
 			open += "`"
@@ -387,8 +379,30 @@ func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
 			close = " " + close
 		}
 	}
-	st.Insert(open + raw + close)
-	st.Select(a+len(open), z+len(open))
-	p.showStyleCue(label, glyph, true)
+	if a >= len(open) && z+len(close) <= size && slice(a-len(open), a) == open && slice(z, z+len(close)) == close {
+		return editor.Edit{Start: a - len(open), End: z + len(close), Text: raw}, a - len(open), z - len(open), false
+	}
+	if a == z && z+len(close) <= size && slice(z, z+len(close)) == close {
+		return editor.Edit{}, z + len(close), z + len(close), false
+	}
+	return editor.Edit{Start: a, End: z, Text: open + raw + close}, a + len(open), z + len(open), true
+}
+
+func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
+	style := styleShortcut(key, mods)
+	if style.label == "" {
+		return false
+	}
+	p.inputMethod.UnmarkText()
+	st := &p.state
+	s := st.Selection()
+	edit, a, z, active := style.toggle(st.Buffer.Slice, st.Buffer.Len(), s.Start(), s.End())
+	if active {
+		st.Insert(edit.Text)
+	} else if edit != (editor.Edit{}) {
+		st.Buffer.Edit(edit)
+	}
+	st.Select(a, z)
+	p.showStyleCue(style.label, style.glyph, active)
 	return true
 }

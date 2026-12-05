@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -20,6 +21,7 @@ type cellInput struct {
 	prefix, suffix string
 	focus          bool
 	version        uint64
+	styles         []inlineStyle
 }
 
 type gridRow struct {
@@ -254,7 +256,32 @@ func (p *page) tableMenu(m *ui.Menu, pos cellPosition, cols int) {
 	}
 }
 
+func (p *page) applyCellStyles(field *cellInput, in ui.Element) {
+	for _, style := range field.styles {
+		raw := field.text
+		runes := []rune(raw)
+		start, end := in.TextSelection()
+		a, z := len(string(runes[:start])), len(string(runes[:end]))
+		edit, a, z, active := style.toggle(func(start, end int) string { return raw[start:end] }, len(raw), a, z)
+		if edit != (editor.Edit{}) {
+			in.ReplaceText(utf8.RuneCountInString(raw[:edit.Start]), utf8.RuneCountInString(raw[:edit.End]), edit.Text)
+		}
+		in.SetTextSelection(utf8.RuneCountInString(field.text[:a]), utf8.RuneCountInString(field.text[:z]))
+		p.showStyleCue(style.label, style.glyph, active)
+	}
+	if len(field.styles) > 0 {
+		p.writeCell(field, field.text)
+		field.styles = field.styles[:0]
+	}
+}
+
 func (p *page) cellKey(field *cellInput, k ui.TextKey) bool {
+	if style := styleShortcut(k.Key, k.Mods); style.label != "" {
+		// TextKey exposes the current text. The rebuilt element exposes the
+		// selection and can replace it as a step of the cell's undo history.
+		field.styles = append(field.styles, style)
+		return true
+	}
 	if k.Mods != 0 && k.Mods != ui.Shift {
 		return false
 	}

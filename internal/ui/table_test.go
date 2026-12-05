@@ -244,3 +244,69 @@ func TestEditTableCellDoesNotJitterOrScrollDuringCompose(t *testing.T) {
 		}
 	}
 }
+
+func TestTableCellBoldCaretAndSave(t *testing.T) {
+	const src = "| Notes |\n| --- |\n|  |\n"
+	app, tt := writingTest(t, src)
+	if err := tt.Click("Row 2, column 1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(commandKey(), ui.KeyB)
+	if _, ok := tt.Find("Style status: Bold"); !ok {
+		t.Fatal("missing Bold cue")
+	}
+	tt.Type("重点")
+	tt.Key(commandKey(), ui.KeyB)
+	if _, ok := tt.Find("Style status: Bold off"); !ok {
+		t.Fatal("missing Bold off cue")
+	}
+	tt.Type("结束")
+	tt.Key(commandKey(), ui.KeyS)
+	want := strings.Replace(src, "|  |", "| **重点**结束 |", 1)
+	if body, err := app.files.Read("A.md"); err != nil || body != want {
+		t.Fatalf("saved %q (%v), want %q", body, err, want)
+	}
+	tt.Key(commandKey(), ui.KeyK)
+	if !app.dialog.open {
+		t.Fatal("Cmd+K did not open the palette from the cell")
+	}
+}
+
+func TestTableCellToggleSelectedStyle(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  ui.Key
+		mods ui.Modifiers
+		raw  string
+		want string
+	}{
+		{"bold", ui.KeyB, 0, "重点", "**重点**"},
+		{"italic", ui.KeyI, 0, "重点", "*重点*"},
+		{"underline", ui.KeyU, 0, "重点", "<u>重点</u>"},
+		{"code", ui.KeyE, 0, "重点", "`重点`"},
+		{"code with backticks", ui.KeyE, 0, "`重点`", "`` `重点` ``"},
+		{"strikethrough", ui.KeyS, ui.Shift, "重点", "~~重点~~"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const src = "| Notes |\n| --- |\n|  |\n"
+			app, tt := writingTest(t, src)
+			if err := tt.Click("Row 2, column 1"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type(tc.raw)
+			tt.Key(commandKey(), ui.KeyA)
+			tt.Key(commandKey()|tc.mods, tc.key)
+			if got := app.page.cell.text; got != tc.want {
+				t.Fatalf("wrapped %q, want %q", got, tc.want)
+			}
+			tt.Key(commandKey()|tc.mods, tc.key)
+			if got := app.page.cell.text; got != tc.raw {
+				t.Fatalf("unwrapped %q, want %q", got, tc.raw)
+			}
+			tt.Key(commandKey(), ui.KeyZ)
+			if got := app.page.cell.text; got != tc.want {
+				t.Fatalf("undo restored %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

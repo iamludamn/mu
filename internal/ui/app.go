@@ -125,7 +125,15 @@ func (a *App) rebuildLibrary() {
 	a.grid.columns = 0
 }
 
-func (a *App) finishEditing() error {
+// FinishEditing commits composition, saves the draft and finalizes its filename.
+func (a *App) FinishEditing() error {
+	if err := a.flushEditing(); err != nil {
+		return err
+	}
+	return a.nameUntitled()
+}
+
+func (a *App) flushEditing() error {
 	if a.page != nil {
 		a.page.inputMethod.UnmarkText()
 	}
@@ -133,7 +141,7 @@ func (a *App) finishEditing() error {
 }
 
 func (a *App) showHome() {
-	if err := a.finishEditing(); err != nil {
+	if err := a.FinishEditing(); err != nil {
 		a.report(err)
 		return
 	}
@@ -145,7 +153,7 @@ func (a *App) showHome() {
 }
 
 func (a *App) newNote() {
-	if err := a.finishEditing(); err != nil {
+	if err := a.FinishEditing(); err != nil {
 		a.report(err)
 		return
 	}
@@ -156,7 +164,7 @@ func (a *App) newNote() {
 	}
 	a.catalog[entry.Path] = entry
 	a.titleCounts[entry.Title()]++
-	a.bind(entry.Path, "")
+	a.bind(entry.Path, store.NewNoteBody)
 	a.home, a.picker, a.focusEditor = false, false, true
 	a.notice, a.query = "", ""
 	if a.folder != "" && !within(entry.Path, a.folder) {
@@ -182,8 +190,12 @@ func (a *App) chooseFirst() {
 
 func (a *App) open(name string) error {
 	if name != a.current || a.home {
-		if err := a.finishEditing(); err != nil {
+		previous := a.current
+		if err := a.FinishEditing(); err != nil {
 			return err
+		}
+		if name == previous {
+			name = a.current
 		}
 		body, err := a.files.Read(name)
 		if err != nil {
@@ -230,9 +242,47 @@ func (a *App) edited() {
 		return
 	}
 	a.indexCurrent()
-	if a.home {
-		a.rebuildLibrary()
+	if a.home || a.picker || store.IsUntitled(a.current) {
+		a.rebuildNoteLists()
 	}
+}
+
+func (a *App) rebuildNoteLists() {
+	a.rebuildLibrary()
+	if a.picker {
+		a.recent = a.notes("", "", store.ByModified)
+	}
+}
+
+func (a *App) nameUntitled() error {
+	old := a.current
+	if !store.IsUntitled(old) {
+		return nil
+	}
+	title := store.FirstHeadingTitle(a.text)
+	if title == "" {
+		return nil
+	}
+	if err := a.Flush(); err != nil {
+		return err
+	}
+	name, err := a.files.RenameUntitled(old, title)
+	if err != nil || name == old {
+		return err
+	}
+
+	entry := a.catalog[old]
+	delete(a.catalog, old)
+	a.countTitle(entry.Title(), -1)
+	entry.Path = name
+	a.catalog[name] = entry
+	a.catalog.Update(name, a.text, entry.Modified)
+	a.countTitle(a.catalog[name].Title(), 1)
+	a.current = name
+	a.draft = a.files.Draft(name, a.text, a.wake)
+	a.lastWrite = time.Time{}
+	a.rebuildNoteLists()
+	return nil
 }
 
 func (a *App) indexCurrent() {
@@ -242,11 +292,15 @@ func (a *App) indexCurrent() {
 	}
 	a.catalog.Update(a.current, a.text, e.Modified)
 	if title := a.catalog[a.current].Title(); title != e.Title() {
-		a.titleCounts[e.Title()]--
-		if a.titleCounts[e.Title()] == 0 {
-			delete(a.titleCounts, e.Title())
-		}
-		a.titleCounts[title]++
+		a.countTitle(e.Title(), -1)
+		a.countTitle(title, 1)
+	}
+}
+
+func (a *App) countTitle(title string, change int) {
+	a.titleCounts[title] += change
+	if a.titleCounts[title] == 0 {
+		delete(a.titleCounts, title)
 	}
 }
 

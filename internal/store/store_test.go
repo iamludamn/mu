@@ -60,7 +60,7 @@ func TestUntitledFilesAndFirstLineTitles(t *testing.T) {
 		r := <-results
 		must(t, r.err)
 		names[r.entry.Path] = true
-		if r.entry.Modified.IsZero() || read(t, s, r.entry.Path) != "" {
+		if r.entry.Modified.IsZero() || read(t, s, r.entry.Path) != NewNoteBody {
 			t.Fatal(r.entry)
 		}
 	}
@@ -74,7 +74,7 @@ func TestUntitledFilesAndFirstLineTitles(t *testing.T) {
 	}
 	const name = "Drafts/Untitled 2.md"
 	const source = "\r\n\r\n**River** notes\r\nReeds by the ferry.\r\n"
-	_, err = s.Save(name, "", source)
+	_, err = s.Save(name, NewNoteBody, source)
 	must(t, err)
 	catalog, err := s.Scan(nil)
 	must(t, err)
@@ -516,6 +516,52 @@ func TestPreviewKeepsMarkdownAfterTitle(t *testing.T) {
 		e.index("# Walk")
 		if e.Preview != "" {
 			t.Fatalf("%s repeated its title in the preview", name)
+		}
+	}
+}
+
+func TestRenameUntitled(t *testing.T) {
+	for _, tc := range []struct{ old, title, existing, want string }{
+		{"Untitled.md", "河岸日志", "", "河岸日志.md"},
+		{"Drafts/Untitled 2.md", "River notes", "Drafts/River notes.md", "Drafts/River notes 2.md"},
+		{"未命名笔记.md", " .A/\\:*?\"<>|\x01B.. ", "", "AB.md"},
+		{"Untitled.md", " .. ", "", "Untitled.md"},
+		{"Untitled.md", "", "", "Untitled.md"},
+		{"Untitled.md", "CoN.txt", "", "Untitled.md"},
+		{"Untitled.md", "LPT9", "", "Untitled.md"},
+		{"Untitled.md", "COM1", "", "Untitled.md"},
+		{"Named.md", "Changed", "", "Named.md"},
+		{"Untitled.md", strings.Repeat("河", 60), "", strings.Repeat("河", 40) + ".md"},
+		{"Untitled.md", strings.Repeat("a", 100), "", strings.Repeat("a", 80) + ".md"},
+	} {
+		t.Run(tc.old+"/"+tc.title, func(t *testing.T) {
+			s := workspace(t)
+			must(t, s.Mkdir("Drafts"))
+			must(t, s.Create(tc.old, "draft"))
+			if tc.existing != "" {
+				must(t, s.Create(tc.existing, "existing"))
+			}
+			got, err := s.RenameUntitled(tc.old, tc.title)
+			must(t, err)
+			if got != tc.want || read(t, s, got) != "draft" {
+				t.Fatalf("renamed to %q, want %q", got, tc.want)
+			}
+			if tc.existing != "" && read(t, s, tc.existing) != "existing" {
+				t.Fatal("overwrote existing note")
+			}
+			if got != tc.old {
+				if _, err := s.Read(tc.old); !errors.Is(err, fs.ErrNotExist) {
+					t.Fatalf("old path: %v", err)
+				}
+			}
+		})
+	}
+	if got := FirstHeadingTitle("# **河岸**   [日志](https://example.com)\n## Body"); got != "河岸 日志" {
+		t.Fatalf("plain heading: %q", got)
+	}
+	for _, body := range []string{"# ", "# ###", "## Other", "\n# Later", "Setext\n======", "> # Quote"} {
+		if got := FirstHeadingTitle(body); got != "" {
+			t.Fatalf("title for %q: %q", body, got)
 		}
 	}
 }

@@ -124,16 +124,16 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tt.SetInsets(24, 0, 328, 0)
 	tap("New note")
 	first := app.current
-	if first == "" || app.text != "" || app.dialog.open || app.home {
+	if first == "" || app.text != store.NewNoteBody || app.dialog.open || app.home {
 		t.Fatal("blank row did not open an empty note")
 	}
-	tt.Type("# First snow")
+	tt.Type("First snow")
 	tap("Switch notes")
 	tap("New note")
-	if first == app.current || app.home || app.dialog.open || app.text != "" {
+	if "First snow.md" == app.current || app.home || app.dialog.open || app.text != store.NewNoteBody {
 		t.Fatal("editor compose button did not open a second note")
 	}
-	if body, err := files.Read(first); err != nil || body != "# First snow" {
+	if body, err := files.Read("First snow.md"); err != nil || body != "# First snow" {
 		t.Fatal("new note focus or previous note save failed", body, err)
 	}
 	tap("Back to library")
@@ -252,7 +252,7 @@ func TestHomeSearchAndFileActions(t *testing.T) {
 	}
 	click("New note")
 	tt.Type("New draft")
-	if filepath.Dir(a.current) != "Field" || a.home || a.text != "New draft" || a.catalog[a.current].Title() != "New draft" {
+	if filepath.Dir(a.current) != "Field" || a.home || a.text != "# New draft" || a.catalog[a.current].Title() != "New draft" {
 		t.Fatal(a.current)
 	}
 	click("Back to library")

@@ -54,6 +54,14 @@ func (a *App) View(c *ui.Context) {
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()
 	a.layout.width, a.layout.height = w-left-right, h-top-bottom
+	a.edited()
+	if p := a.page; !a.home && !a.dialog.open && p != nil && store.IsUntitled(a.current) && p.inputMethod.marked == nil {
+		pastTitle := p.state.Buffer.Pos(p.state.Selection().Head).Line > 0
+		if pastTitle && !p.pastTitle {
+			a.report(a.nameUntitled())
+		}
+		p.pastTitle = pastTitle
+	}
 	state := a.state()
 	if !a.dialog.open {
 		a.shortcuts(c)

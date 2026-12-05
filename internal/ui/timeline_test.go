@@ -98,13 +98,14 @@ func TestQuickCreateAndChronology(t *testing.T) {
 	}
 	click("New note")
 	first := a.current
-	if _, focused := tt.TextCaret(); !focused || a.home || a.dialog.open || a.text != "" || first == "A.md" {
+	if _, focused := tt.TextCaret(); !focused || a.home || a.dialog.open || a.text != store.NewNoteBody || first == "A.md" {
 		t.Fatal("empty card did not immediately enter writing")
 	}
-	tt.Type("# Afternoon by the River\n\nWait for the tide to turn.")
+	tt.Type("Afternoon by the River\n\nWait for the tide to turn.")
+	first = "Afternoon by the River.md"
 	click("Switch notes")
 	click("New note")
-	if first == a.current || a.text != "" || a.catalog[first].Title() != "Afternoon by the River" {
+	if first == a.current || a.text != store.NewNoteBody || a.catalog[first].Title() != "Afternoon by the River" {
 		t.Fatal("compose from editor", a.current, a.catalog[first].Title())
 	}
 	if body, err := a.files.Read(first); err != nil || body != "# Afternoon by the River\n\nWait for the tide to turn." {
@@ -115,7 +116,7 @@ func TestQuickCreateAndChronology(t *testing.T) {
 	tt.Key(commandKey(), ui.KeyK)
 	tt.Type("new")
 	tt.Key(0, ui.KeyEnter)
-	if a.text != "" || a.home || a.dialog.open || len(a.catalog) != 5 {
+	if a.text != store.NewNoteBody || a.home || a.dialog.open || len(a.catalog) != 5 {
 		t.Fatal("keyboard and palette should use one-step creation", a.current, a.text, len(a.catalog))
 	}
 	click("Back to library")

@@ -67,12 +67,15 @@ func (a *App) noteNav(c *ui.Context, width, sheetLeft, sheetTop, safeRight float
 		}
 		services := c.Services()
 		toolButton(c.Key("copy-note-path"), image, "Copy file path", buttonSize, 15*scale).KeepFocus().OnClick(func() {
+			if err := a.FinishEditing(); err != nil {
+				a.report(err)
+				return
+			}
 			name, err := a.files.NotePath(a.current)
 			if err != nil {
 				a.report(err)
 				return
 			}
-			a.report(a.finishEditing())
 			services.WriteClipboard(name)
 			page.pathCopiedUntil = time.Now().Add(1500 * time.Millisecond)
 		})

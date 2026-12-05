@@ -4,6 +4,8 @@ import (
 	"sort"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 const readingColumnLeft = 8
@@ -58,6 +60,14 @@ func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 			W: readingColumnWidth(r.W), H: max(0, end-top-4),
 		}, p.decoration.quoteColor, 0)
 	}
+	if p.showsTitlePlaceholder() {
+		if caret, ok := st.Rect(len(store.NewNoteBody)); ok {
+			painter.RichText(r.X+caret.X+2, r.Y+caret.Y, max(1, r.W-caret.X-2), ui.Span{
+				Text: "Title", Font: theme.ProseFont, Size: theme.HeadingSize[0], Weight: 700,
+				Color: p.decoration.ink.Alpha(.32),
+			})
+		}
+	}
 	first, last := st.VisibleLines()
 	for _, code := range p.decoration.codeBackgrounds {
 		line := text.LineOf(code.start)
@@ -81,6 +91,11 @@ func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 			}, p.decoration.codeColor, inlineCodeRadius)
 		}
 	}
+}
+
+func (p *page) showsTitlePlaceholder() bool {
+	snapshot := p.state.Buffer.Snapshot()
+	return p.inputMethod.marked == nil && snapshot.LineCount() == 1 && snapshot.Line(0) == store.NewNoteBody
 }
 
 func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {

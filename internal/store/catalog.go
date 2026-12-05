@@ -33,6 +33,38 @@ func (e Entry) Title() string {
 	return strings.TrimSuffix(name, path.Ext(name))
 }
 
+func IsUntitled(name string) bool {
+	base := path.Base(name)
+	return isNote(base) && isUntitled(strings.TrimSuffix(base, path.Ext(base)))
+}
+
+// FirstHeadingTitle extracts plain text from an ATX H1 on the first line.
+func FirstHeadingTitle(body string) string {
+	line, _, _ := strings.Cut(body, "\n")
+	if !strings.HasPrefix(line, "# ") && !strings.HasPrefix(line, "#\t") {
+		return ""
+	}
+	doc := parser.New(parser.GFM)
+	doc.Set(line)
+	if doc.Len() < 2 || doc.Block(1).Kind != parser.Heading || doc.Block(1).Level != 1 {
+		return ""
+	}
+	return strings.Join(strings.Fields(plainInlineText(doc.Inlines(1))), " ")
+}
+
+func plainInlineText(inlines []parser.Inline) string {
+	var out strings.Builder
+	for _, v := range inlines {
+		switch v.Kind {
+		case parser.Text, parser.Code, parser.Math, parser.Mention, parser.Reference:
+			out.WriteString(v.Text)
+		case parser.LineBreak, parser.SoftBreak:
+			out.WriteByte('\n')
+		}
+	}
+	return out.String()
+}
+
 func isUntitled(base string) bool {
 	// Earlier releases created untitled files with a Simplified Chinese name.
 	const legacyUntitled = "\u672a\u547d\u540d\u7b14\u8bb0"
@@ -63,26 +95,22 @@ func (e *Entry) index(body string) {
 	doc := parser.New(parser.GFM)
 	doc.Set(body)
 	previewStart := 0
+	if body == NewNoteBody {
+		previewStart = len(body)
+	}
 	var parts []string
 	for i := 1; i < doc.Len() && len(parts) < 4; i++ {
 		b := doc.Block(i)
-		var out strings.Builder
+		var raw string
 		switch b.Kind {
 		case parser.Heading, parser.Paragraph, parser.TableCell:
-			for _, v := range doc.Inlines(i) {
-				switch v.Kind {
-				case parser.Text, parser.Code, parser.Math, parser.Mention, parser.Reference:
-					out.WriteString(v.Text)
-				case parser.LineBreak, parser.SoftBreak:
-					out.WriteByte('\n')
-				}
-			}
+			raw = plainInlineText(doc.Inlines(i))
 		case parser.CodeBlock:
-			out.WriteString(doc.Lines(i))
+			raw = doc.Lines(i)
 		default:
 			continue
 		}
-		raw := strings.TrimSpace(out.String())
+		raw = strings.TrimSpace(raw)
 		if fromFirstLine && e.title == "" && raw != "" {
 			first, rest, _ := strings.Cut(raw, "\n")
 			e.title = strings.Join(strings.Fields(first), " ")

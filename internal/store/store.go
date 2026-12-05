@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -199,7 +200,9 @@ func (s *Store) Create(name, text string) error {
 
 const untitled = "Untitled"
 
-// CreateUntitled reserves an empty Markdown file without replacing an existing note.
+const NewNoteBody = "# "
+
+// CreateUntitled reserves a Markdown file with an empty title without replacing an existing note.
 func (s *Store) CreateUntitled(dir string) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -214,7 +217,7 @@ func (s *Store) CreateUntitled(dir string) (Entry, error) {
 			base = fmt.Sprintf("%s %d", untitled, n)
 		}
 		name := path.Join(dir, base+".md")
-		if err := s.create(name, ""); errors.Is(err, fs.ErrExist) {
+		if err := s.create(name, NewNoteBody); errors.Is(err, fs.ErrExist) {
 			continue
 		} else if err != nil {
 			return Entry{}, err
@@ -223,7 +226,9 @@ func (s *Store) CreateUntitled(dir string) (Entry, error) {
 		if err != nil {
 			return Entry{}, err
 		}
-		return Entry{Path: name, Modified: info.ModTime()}, nil
+		entry := Entry{Path: name, Modified: info.ModTime()}
+		entry.index(NewNoteBody)
+		return entry, nil
 	}
 }
 
@@ -290,6 +295,65 @@ func (s *Store) save(name, previous, text string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return stamp.ModTime(), nil
+}
+
+// RenameUntitled names an untitled note in its existing folder.
+func (s *Store) RenameUntitled(oldName, title string) (string, error) {
+	if !IsUntitled(oldName) {
+		return oldName, nil
+	}
+	if err := ValidateNotePath(oldName); err != nil {
+		return oldName, err
+	}
+	base := sanitizeTitleFilename(title)
+	if base == "" {
+		return oldName, nil
+	}
+	for n := 1; ; n++ {
+		name := base + ".md"
+		if n > 1 {
+			name = fmt.Sprintf("%s %d.md", base, n)
+		}
+		dest := path.Join(path.Dir(oldName), name)
+		err := s.Rename(oldName, dest)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return oldName, err
+		}
+		return dest, nil
+	}
+}
+
+func sanitizeTitleFilename(title string) string {
+	title = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune("/\\:*?\"<>|", r) {
+			return -1
+		}
+		return r
+	}, title)
+	trim := func(r rune) bool { return r == '.' || unicode.IsSpace(r) }
+	title = strings.TrimFunc(title, trim)
+	runes := 0
+	for i, r := range title {
+		if runes == 80 || i+utf8.RuneLen(r) > 120 {
+			title = title[:i]
+			break
+		}
+		runes++
+	}
+	title = strings.TrimFunc(title, trim)
+	first, _, _ := strings.Cut(title, ".")
+	first = strings.ToUpper(strings.TrimSpace(first))
+	switch first {
+	case "CON", "PRN", "AUX", "NUL":
+		return ""
+	}
+	if len(first) == 4 && (strings.HasPrefix(first, "COM") || strings.HasPrefix(first, "LPT")) && first[3] >= '1' && first[3] <= '9' {
+		return ""
+	}
+	return title
 }
 
 func (s *Store) Rename(oldName, newName string) error {

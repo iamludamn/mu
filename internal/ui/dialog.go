@@ -170,7 +170,7 @@ func (a *App) applyForm() error {
 	}
 	changesCurrent := within(a.current, d.target)
 	if d.kind == renameItem && changesCurrent {
-		if err := a.finishEditing(); err != nil {
+		if err := a.flushEditing(); err != nil {
 			return err
 		}
 	}

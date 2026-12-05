@@ -16,6 +16,9 @@ type documentHeading struct {
 
 func (p *page) indexHeadings() {
 	p.headings = p.headings[:0]
+	if p.showsTitlePlaceholder() {
+		return
+	}
 	for i := 1; i < p.markdown.Len(); i++ {
 		block := p.markdown.Block(i)
 		if block.Kind != parser.Heading {

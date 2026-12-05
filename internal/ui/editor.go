@@ -19,6 +19,7 @@ import (
 const writingScrollMargin = 3
 
 type page struct {
+	pastTitle       bool
 	pathCopiedUntil time.Time
 	cell            *cellInput
 	slash           slashMenu
@@ -61,9 +62,14 @@ func newPage(body string) *page {
 	p.markdown.Set(buffer.String())
 	p.indexHeadings()
 	if p.markdown.Len() > 1 {
-		if b := p.markdown.Block(1); b.Kind == parser.Heading && p.markdown.LineCount(1) > 0 {
-			_, start := p.markdown.Line(1, 0)
-			p.state.Select(start, start)
+		if b := p.markdown.Block(1); b.Kind == parser.Heading {
+			if p.markdown.LineCount(1) > 0 {
+				_, start := p.markdown.Line(1, 0)
+				p.state.Select(start, start)
+			} else if b.Level == 1 && b.Start == 0 {
+				start := min(b.Start+b.Level+1, buffer.Snapshot().LineEnd(0))
+				p.state.Select(start, start)
+			}
 		}
 	}
 	return p
@@ -147,7 +153,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 	if width < 600 || a.layout.height < 540 {
 		top, bottom = 20, 16
 	}
-	ui.Column(c.Key(a.current)).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
+	ui.Column(c.Key(p)).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
 		contentWidth := max(1, min(content.noteMeasure(), width-2*gutter))
 		p.inputMethod.width = contentWidth
 		p.inputMethod.layoutDocument = func() bool {

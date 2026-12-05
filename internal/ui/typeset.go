@@ -88,7 +88,9 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 			for line := first; line <= last; line++ {
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
-			if hasText {
+			if !hasText {
+				t.delimiter(b.Start, min(t.text.LineEnd(first), b.Start+b.Level+1))
+			} else {
 				t.delimiter(b.Start, min(pos, b.Start+b.Level+1))
 				if first == last && pos > b.Start {
 					// Only closing hashes and their one separator are markup.

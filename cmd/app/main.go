@@ -128,8 +128,9 @@ func run(dir string, useProfileFolder bool) error {
 			window.Invalidate()
 		})
 		flush := func() {
+			err := app.FinishEditing()
 			persist()
-			if err := app.Flush(); err != nil {
+			if err != nil {
 				log.Print(err)
 				window.Invalidate()
 			}
@@ -144,8 +145,9 @@ func run(dir string, useProfileFolder bool) error {
 			})
 		}
 		window.OnClose(func(e *mygo.CloseEvent) {
+			err := app.FinishEditing()
 			persist()
-			if err := app.Flush(); err != nil {
+			if err != nil {
 				e.PreventDefault()
 				window.Invalidate()
 			}
@@ -154,8 +156,9 @@ func run(dir string, useProfileFolder bool) error {
 	if err := mygo.App.Run(); err != nil {
 		return err
 	}
+	err = app.FinishEditing()
 	persist()
-	return app.Flush()
+	return err
 }
 
 // AppKit routes these shortcuts through the View menu before the native editor.

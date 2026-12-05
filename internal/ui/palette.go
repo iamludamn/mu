@@ -24,6 +24,8 @@ func (a *App) openPalette() {
 	a.filterCommands()
 }
 
+const maxRecentPaletteNotes = 3
+
 func (a *App) filterCommands() {
 	d := &a.dialog
 	d.results = nil
@@ -33,9 +35,18 @@ func (a *App) filterCommands() {
 			d.results = append(d.results, command{title, hint, image, score, run})
 		}
 	}
-	for _, e := range a.catalog.Search("", store.ByName) {
+	notesAdded := 0
+	for _, e := range a.catalog.Search("", store.ByModified) {
 		if e.Dir {
 			continue
+		}
+		if query == "" {
+			if !a.home && e.Path == a.current {
+				continue
+			}
+			if notesAdded >= maxRecentPaletteNotes {
+				break
+			}
 		}
 		dir := path.Dir(e.Path)
 		if dir == "." {
@@ -44,19 +55,27 @@ func (a *App) filterCommands() {
 		if detail := a.titleDetail(e); detail != "" {
 			dir = detail
 		}
+		before := len(d.results)
 		add(e.Title(), dir, e.Title()+" "+e.Path, fileIcon, func() {
 			a.report(a.open(e.Path))
 		})
+		if len(d.results) > before {
+			notesAdded++
+		}
 	}
 	add("New note", shortcut("N"), "New note", composeIcon, a.newNote)
-	if a.cloud.stateFile != "" {
-		add("Cloud sync", "", "Cloud sync settings", cloudIcon, func() { a.form(cloudSettings, "") })
+	if !a.home {
+		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, a.insertTable)
+		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
 	}
 	label, image := "Switch to dark mode", moonIcon
 	if a.dark {
 		label, image = "Switch to light mode", sunIcon
 	}
 	add(label, "", label, image, a.toggleTheme)
+	if a.cloud.stateFile != "" {
+		add("Cloud sync", "", "Cloud sync settings", cloudIcon, func() { a.form(cloudSettings, "") })
+	}
 	for _, p := range theme.Palettes {
 		if p != a.palette {
 			label := "Use " + p.Name + " palette"
@@ -68,10 +87,6 @@ func (a *App) filterCommands() {
 			label := "Keyboard sound: " + name
 			add(label, "", label+" 键盘声 音效", settingsIcon, func() { a.setKeySound(name) })
 		}
-	}
-	if !a.home {
-		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, a.insertTable)
-		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
 	}
 	slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
 	d.selection = 0

@@ -2,8 +2,10 @@ package ui
 
 import (
 	"image/color"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -306,6 +308,130 @@ func TestTableCellToggleSelectedStyle(t *testing.T) {
 			tt.Key(commandKey(), ui.KeyZ)
 			if got := app.page.cell.text; got != tc.want {
 				t.Fatalf("undo restored %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTableCellLineBreakRoundTrip(t *testing.T) {
+	const src = "| Notes | Other |\n| --- | --- |\n| First | Marker |\n| Next | row |\n"
+	app, tt := writingTest(t, src)
+	bounds := func(label string) ui.Rect {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing %q", label)
+		}
+		return r
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	single := bounds("Marker")
+	click("First")
+	tt.Key(0, ui.KeyEnd)
+	tt.Key(ui.Shift, ui.KeyEnter)
+	if field := app.page.cell; field == nil || field.row != 1 || field.text != "First\n" {
+		t.Fatalf("Shift+Enter: %+v", field)
+	}
+	if edited := bounds("Marker"); edited.H <= single.H {
+		t.Fatalf("trailing newline did not grow row: %+v vs %+v", edited, single)
+	}
+	tt.Type("Second")
+	edited, following := bounds("Marker"), bounds("Next")
+	if edited.H <= single.H {
+		t.Fatalf("row did not grow: %+v vs %+v", edited, single)
+	}
+	tt.Key(0, ui.KeyEscape)
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(src, "First", "First<br>Second", 1)
+	if got, err := app.files.Read("A.md"); err != nil || got != want {
+		t.Fatalf("saved %q (%v), want %q", got, err, want)
+	}
+	if read := bounds("Marker"); read != edited || bounds("Next") != following {
+		t.Fatalf("leaving the cell changed row geometry: %+v vs %+v", read, edited)
+	}
+	click("FirstSecond")
+	if got := app.page.cell.text; got != "First\nSecond" {
+		t.Fatalf("reopened cell = %q", got)
+	}
+	if reopened := bounds("Marker"); reopened != edited || bounds("Next") != following {
+		t.Fatalf("reopening the cell changed row geometry: %+v vs %+v", reopened, edited)
+	}
+}
+
+func TestTableCellDecodesBreakTagsOutsideCode(t *testing.T) {
+	const src = "| Notes | Other |\n| --- | --- |\n| One<BR/>Two<bR />Three<br>`<br>` | Marker |\n"
+	app, tt := writingTest(t, src)
+	read, ok := tt.Find("Marker")
+	if !ok || read.H < 4*tableSize*tableLeading {
+		t.Fatalf("mixed break tags did not render on four lines: %+v", read)
+	}
+	if err := tt.Click("OneTwoThree<br>"); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.page.cell.text; got != "One\nTwo\nThree\n`<br>`" {
+		t.Fatalf("decoded %q", got)
+	}
+}
+
+func TestTableCellCompositionSound(t *testing.T) {
+	app, tt := writingTest(t, "| Notes |\n| --- |\n| text |\n")
+	app.keySound = keySoundThocky
+	var played []keySoundKind
+	app.sound.onPlay = func(_ string, kind keySoundKind) {
+		played = append(played, kind)
+		app.sound.lastAt = time.Time{}
+	}
+	if err := tt.Click("text"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Compose("n", 1)
+	tt.Compose("ni", 2)
+	if !slices.Equal(played, []keySoundKind{keyNormal, keyNormal}) {
+		t.Fatalf("composition sounds: %v", played)
+	}
+	tt.Type("你")
+	tt.Key(commandKey(), ui.KeyS)
+	tt.Key(commandKey(), ui.KeyB)
+	if !slices.Equal(played, []keySoundKind{keyNormal, keyNormal, keyNormal}) {
+		t.Fatalf("commit and shortcut sounds: %v", played)
+	}
+}
+
+func TestTableCellPasteLink(t *testing.T) {
+	for _, gesture := range []string{"key", "menu", "match style"} {
+		t.Run(gesture, func(t *testing.T) {
+			const src = "| Notes |\n| --- |\n| 湖畔[散步] |\n"
+			const address = "https://example.org/路(a)?name=x&copy;"
+			app, tt := writingTest(t, src)
+			if err := tt.Click("湖畔[散步]"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(commandKey(), ui.KeyA)
+			tt.SetClipboard(address)
+			want := "[湖畔\\[散步\\]](<https://example.org/路(a)?name=x&amp;copy;>)"
+			switch gesture {
+			case "key":
+				tt.Key(commandKey(), ui.KeyV)
+			case "menu":
+				tt.Command("paste")
+			case "match style":
+				tt.Command("pasteAndMatchStyle")
+				want = address
+			}
+			if got := app.text; got != strings.Replace(src, "湖畔[散步]", want, 1) {
+				t.Fatalf("paste produced %q", got)
+			}
+			tt.Command("undo")
+			if app.text != src {
+				t.Fatalf("undo produced %q", app.text)
 			}
 		})
 	}

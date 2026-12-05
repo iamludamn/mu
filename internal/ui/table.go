@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"runtime"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -51,7 +52,8 @@ func (t *typesetter) table(i int) {
 			in := t.doc.Inlines(j)
 			face := ui.Span{Color: t.scheme.UI.Text, Font: row.font.Family, Size: row.font.Size, Weight: row.font.Weight}
 			spans := tableSpans(nil, in, 0, len(in), face)
-			w, _ := t.c.MeasureText(0, spans...)
+			// An unconstrained layout still breaks at explicit newlines.
+			w, _ := ui.ShapeRichText(spans, row.font, 0).Size()
 			col := len(row.cells)
 			widths[col] = max(widths[col], float32(math.Ceil(float64(w)))+inset)
 			row.cells = append(row.cells, tableCell{inlineText(in), spans, w})
@@ -114,20 +116,55 @@ func (t *typesetter) table(i int) {
 								Scrollbars(false).
 								Font(row.font.Family).FontSize(tableSize).FontWeight(row.font.Weight).
 								LineHeight(tableLeading).Border(1, c.Theme().Focus)
-							in.OnChange(func() {
-								p.writeCell(field, field.text)
-								if p.onKeySound != nil {
-									p.onKeySound(keyNormal)
+							in.ObserveInput(func(ev ui.InputEvent) {
+								switch ev.Kind {
+								case ui.InputCompose:
+									field.composeSeen = ev.Text != ""
+									if field.composeSeen && p.onKeySound != nil {
+										p.onKeySound(keyNormal)
+									}
+								case ui.InputKeyUp:
+									// AppKit delivers marked text directly to the native
+									// widget client and withholds composing keydowns.
+									if runtime.GOOS == "darwin" && (ev.Mods == 0 || ev.Mods == ui.Shift) {
+										field.composeKeyUp = ev.Key >= ui.KeyA && ev.Key <= ui.KeyZ || ev.Key == ui.KeyBackspace
+									}
+								case ui.InputText:
+									field.silentChange = false
+								case ui.InputCommand:
+									field.pasteLiteral = ev.Text == "pasteAndMatchStyle"
+								case ui.InputKeyDown:
+									field.pasteLiteral = false
+									field.silentChange = ev.Mods&(ui.Cmd|ui.Ctrl) != 0
 								}
 							}).
+								OnPaste(func(clipboard string) bool {
+									dest, ok := linkDestination(clipboard)
+									if !ok || field.pasteLiteral {
+										return false
+									}
+									field.paste, field.pasteDest = clipboard, dest
+									return true
+								}).
+								OnChange(func() {
+									if !field.composing && field.saved != field.text {
+										p.writeCell(field, field.text)
+										if p.onKeySound != nil && !field.silentChange {
+											p.onKeySound(keyNormal)
+										}
+									}
+									field.silentChange = false
+								}).
 								OnTextKey(func(k ui.TextKey) bool {
 									if p.onKeySound != nil && (k.Mods == 0 || k.Mods == ui.Shift) {
 										switch k.Key {
 										case ui.KeyEnter:
+											field.silentChange = k.Mods == ui.Shift
 											p.onKeySound(keyEnter)
 										case ui.KeyTab, ui.KeySpace:
 											p.onKeySound(keySpace)
 										case ui.KeyBackspace, ui.KeyDelete:
+											field.silentChange = true
 											p.onKeySound(keyBackspace)
 										}
 									}
@@ -138,6 +175,12 @@ func (t *typesetter) table(i int) {
 									m.Separator()
 									m.EditItems()
 								})
+							field.composing = in.Composing()
+							if field.composeKeyUp && field.composing && !field.composeSeen && p.onKeySound != nil {
+								p.onKeySound(keyNormal)
+							}
+							field.composeKeyUp = false
+							p.applyCellPaste(field, in)
 							p.applyCellStyles(field, in)
 							if field.focus {
 								in.Focus().SetTextSelection(0, 0)
@@ -223,8 +266,14 @@ func tableSpans(out []ui.Span, in []parser.Inline, start, end int, face ui.Span)
 			run.Text = node.Text
 		case parser.Text, parser.Math, parser.Reference, parser.Mention:
 			run.Text = node.Text
-		case parser.SoftBreak, parser.LineBreak:
+		case parser.SoftBreak:
 			run.Text = " "
+		case parser.LineBreak:
+			run.Text = "\n"
+		case parser.HTML:
+			if cellBreak(node.Text) {
+				run.Text = "\n"
+			}
 		}
 		if node.Next > i+1 {
 			out = tableSpans(out, in, i+1, node.Next, run)

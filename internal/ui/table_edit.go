@@ -16,12 +16,18 @@ type cellPosition struct{ header, row, col int }
 
 type cellInput struct {
 	cellPosition
-	text           string
-	start, end     int
-	prefix, suffix string
-	focus          bool
-	version        uint64
-	styles         []inlineStyle
+	text, saved      string
+	start, end       int
+	prefix, suffix   string
+	focus            bool
+	version          uint64
+	styles           []inlineStyle
+	paste, pasteDest string
+	pasteLiteral     bool
+	composeSeen      bool
+	composeKeyUp     bool
+	composing        bool
+	silentChange     bool
 }
 
 type gridRow struct {
@@ -30,8 +36,9 @@ type gridRow struct {
 }
 
 type editableTable struct {
-	rows []gridRow // includes the Markdown alignment row at index 1
-	cols int
+	rows    []gridRow // includes the Markdown alignment row at index 1
+	cols    int
+	inlines []parser.Inline
 }
 
 // Split only unescaped pipes. Keep all fields, including surplus fields that
@@ -83,6 +90,7 @@ func (p *page) gridAt(pos cellPosition) (editableTable, int, int, bool) {
 			if n == pos.row {
 				cell := d.Block(row + 1 + pos.col)
 				start, end = cell.Start, cell.End
+				g.inlines = d.Inlines(row + 1 + pos.col)
 			}
 			if n == 0 {
 				line := pos.header + 1
@@ -128,6 +136,64 @@ func cellPipes(s string, encode bool) string {
 	return b.String()
 }
 
+func cellBreak(tag string) bool {
+	switch strings.ToLower(tag) {
+	case "<br>", "<br/>", "<br />":
+		return true
+	}
+	return false
+}
+
+var cellNewlines = strings.NewReplacer("\r\n", "<br>", "\n", "<br>", "\r", "<br>")
+
+func decodeCell(raw string, offset int, in []parser.Inline) string {
+	var text strings.Builder
+	from := 0
+	for _, node := range in {
+		if node.Kind == parser.HTML && cellBreak(node.Text) {
+			text.WriteString(raw[from : node.Start-offset])
+			text.WriteByte('\n')
+			from = node.End - offset
+		}
+	}
+	text.WriteString(raw[from:])
+	return cellPipes(text.String(), false)
+}
+
+func (p *page) applyCellPaste(field *cellInput, in ui.Element) {
+	if field.paste == "" {
+		return
+	}
+	clipboard := field.paste
+	field.paste = ""
+	start, end := in.TextSelection()
+	raw := field.text
+	runes := []rune(raw)
+	a, z := len(string(runes[:start])), len(string(runes[:end]))
+	label := raw[a:z]
+	if !field.composing &&
+		strings.TrimSpace(label) != "" && !strings.ContainsAny(label, "\r\n") &&
+		(a == 0 || !strings.ContainsAny(raw[a-1:a], "!\\")) {
+		// Parse the text in a cell so pipes, code, and existing links have
+		// the same meaning they do in the saved table.
+		const prefix = "| Header |\n| --- |\n| "
+		doc := parser.New(parser.GFM)
+		doc.Set(prefix + cellNewlines.Replace(cellPipes(raw, true)) + " |")
+		startByte := len(prefix) + len(cellNewlines.Replace(cellPipes(raw[:a], true)))
+		endByte := len(prefix) + len(cellNewlines.Replace(cellPipes(raw[:z], true)))
+		for i := doc.Len() - 1; i > 0; i-- {
+			if doc.Block(i).Kind == parser.TableCell {
+				if linkableInline(doc.Inlines(i), startByte, endByte) {
+					clipboard = "[" + linkLabel(label) + "](" + field.pasteDest + ")"
+				}
+				break
+			}
+		}
+	}
+	in.ReplaceText(start, end, clipboard)
+	p.writeCell(field, field.text)
+}
+
 func (p *page) editCell(pos cellPosition) {
 	p.inputMethod.UnmarkText()
 	g, a, z, ok := p.gridAt(pos)
@@ -143,7 +209,8 @@ func (p *page) editCell(pos cellPosition) {
 		a--
 		z--
 	}
-	field := &cellInput{cellPosition: pos, start: a, end: z, text: cellPipes(b.Slice(a, z), false), focus: true, version: b.Version()}
+	field := &cellInput{cellPosition: pos, start: a, end: z, text: decodeCell(b.Slice(a, z), a, g.inlines), focus: true, version: b.Version()}
+	field.saved = field.text
 	hasClosingPipe := strings.HasSuffix(raw, "|")
 	if hasClosingPipe {
 		before := raw[:len(raw)-1]
@@ -175,9 +242,12 @@ func (p *page) writeCell(field *cellInput, value string) {
 	if p.cell != field || field.version != b.Version() {
 		return
 	}
-	value = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(value)
 	field.text = value
-	raw := cellPipes(value, true)
+	if field.saved == value {
+		return
+	}
+	field.saved = value
+	raw := cellNewlines.Replace(cellPipes(value, true))
 	if b.Slice(field.start, field.end) == raw {
 		return
 	}
@@ -285,6 +355,9 @@ func (p *page) cellKey(field *cellInput, k ui.TextKey) bool {
 	if k.Mods != 0 && k.Mods != ui.Shift {
 		return false
 	}
+	if k.Key == ui.KeyEnter && k.Mods == ui.Shift {
+		return false // Let the text area insert its normal multiline Enter.
+	}
 	if k.Key != ui.KeyTab && k.Key != ui.KeyEnter && k.Key != ui.KeyEscape {
 		return false
 	}
@@ -311,7 +384,7 @@ func (p *page) cellKey(field *cellInput, k ui.TextKey) bool {
 		step = -1
 	}
 	if k.Key == ui.KeyEnter {
-		pos.row += step
+		pos.row++
 	} else {
 		pos.col += step
 		if pos.col == g.cols {

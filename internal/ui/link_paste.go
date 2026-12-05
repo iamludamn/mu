@@ -26,18 +26,6 @@ func (p *page) pasteLink(ev ui.InputEvent, services ui.Services) bool {
 	if b.Pos(a).Line != b.Pos(z).Line {
 		return false
 	}
-	dest := services.ReadClipboard()
-	u, err := url.Parse(dest)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
-		!ui.SafeToOpen(dest) || strings.ContainsAny(dest, "<>\"{}|^\\`") ||
-		strings.ContainsFunc(dest, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-		return false
-	}
-	// url.Parse validates escapes in the path and fragment but leaves the
-	// query untouched.
-	if _, err := url.QueryUnescape(u.RawQuery); err != nil {
-		return false
-	}
 	label := b.Slice(a, z)
 	if strings.TrimSpace(label) == "" || !p.linkableText(a, z) {
 		return false
@@ -47,6 +35,27 @@ func (p *page) pasteLink(ev ui.InputEvent, services ui.Services) bool {
 	if a > 0 && strings.ContainsAny(b.Slice(a-1, a), "!\\") {
 		return false
 	}
+	dest, ok := linkDestination(services.ReadClipboard())
+	if !ok {
+		return false
+	}
+	p.state.Insert("[" + linkLabel(label) + "](" + dest + ")")
+	return true
+}
+
+// linkDestination validates a clipboard URL and encodes it for Markdown.
+func linkDestination(dest string) (string, bool) {
+	u, err := url.Parse(dest)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+		!ui.SafeToOpen(dest) || strings.ContainsAny(dest, "<>\"{}|^\\`") ||
+		strings.ContainsFunc(dest, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return "", false
+	}
+	// url.Parse validates escapes in the path and fragment but leaves the
+	// query untouched.
+	if _, err := url.QueryUnescape(u.RawQuery); err != nil {
+		return "", false
+	}
 	// Preserve literal HTML entities in URLs through Markdown decoding.
 	if strings.Contains(dest, ";") {
 		dest = strings.ReplaceAll(dest, "&", "&amp;")
@@ -54,8 +63,7 @@ func (p *page) pasteLink(ev ui.InputEvent, services ui.Services) bool {
 	if strings.ContainsAny(dest, "()") {
 		dest = "<" + dest + ">"
 	}
-	p.state.Insert("[" + linkLabel(label) + "](" + dest + ")")
-	return true
+	return dest, true
 }
 
 // Only wrap ordinary inline text. The parser includes child text nodes for
@@ -70,16 +78,22 @@ func (p *page) linkableText(a, z int) bool {
 		if b.End < z {
 			continue
 		}
-		in := p.markdown.Inlines(i)
-		for j := 0; j < len(in); j++ {
-			v := in[j]
-			switch v.Kind {
-			case parser.Link, parser.Image:
-				j = v.Next - 1
-			case parser.Text:
-				if v.Start <= a && z <= v.End {
-					return true
-				}
+		if linkableInline(p.markdown.Inlines(i), a, z) {
+			return true
+		}
+	}
+	return false
+}
+
+func linkableInline(in []parser.Inline, a, z int) bool {
+	for j := 0; j < len(in); j++ {
+		v := in[j]
+		switch v.Kind {
+		case parser.Link, parser.Image:
+			j = v.Next - 1
+		case parser.Text:
+			if v.Start <= a && z <= v.End {
+				return true
 			}
 		}
 	}

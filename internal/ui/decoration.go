@@ -6,6 +6,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const readingColumnLeft = 8
+
+func readingColumnWidth(width float32) float32 {
+	return max(1, width-readingColumnLeft-16)
+}
+
 type blockRule struct{ first, last int }
 type textRule struct {
 	start, end int
@@ -28,8 +34,8 @@ func (p *page) drawQuoteBackgrounds(painter *ui.Painter, r ui.Rect) {
 			continue
 		}
 		painter.Fill(ui.Rect{
-			X: r.X + 8, Y: r.Y + float32(top) + 2,
-			W: max(0, r.W-8), H: max(0, float32(end-top)-4),
+			X: r.X + readingColumnLeft, Y: r.Y + float32(top) + 2,
+			W: readingColumnWidth(r.W), H: max(0, float32(end-top)-4),
 		}, p.decoration.quoteColor, 0)
 	}
 }
@@ -38,7 +44,7 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 	st := &p.state
 	first, last := st.VisibleLines()
 	text := st.Buffer.Snapshot()
-	x := r.X + 8
+	x := r.X + readingColumnLeft
 	for _, b := range p.decoration.boxes {
 		if b.last < first || b.first > last {
 			continue
@@ -49,7 +55,7 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 			continue
 		}
 		y, end := r.Y+firstRow.Y, r.Y+lastRow.Y+lastRow.H
-		painter.Stroke(ui.Rect{X: x, Y: y, W: max(1, r.W-24), H: max(1, end-y)}, p.decoration.border, 6, 1)
+		painter.Stroke(ui.Rect{X: x, Y: y, W: readingColumnWidth(r.W), H: max(1, end-y)}, p.decoration.border, 6, 1)
 	}
 	for i := range p.decoration.marks {
 		s := &p.decoration.marks[i]

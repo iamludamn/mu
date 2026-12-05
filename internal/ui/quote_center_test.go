@@ -26,7 +26,7 @@ func darkInk(im *image.RGBA, band image.Rectangle) image.Rectangle {
 // The Classic light palette keeps the background and the glyphs distinct.
 func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom float64) image.Rectangle {
 	t.Helper()
-	band := image.Rect(int(body.X)+8, int(body.Y)+int(math.Ceil(top)), int(body.X+body.W), int(body.Y)+int(bottom))
+	band := image.Rect(int(body.X)+readingColumnLeft, int(body.Y)+int(math.Ceil(top)), int(body.X)+readingColumnLeft+int(readingColumnWidth(body.W)), int(body.Y)+int(bottom))
 	ink := darkInk(im, band)
 	if ink.Empty() {
 		t.Fatalf("no glyphs in quote row %v", band)
@@ -69,7 +69,7 @@ func TestCenteredQuoteTypingAndClick(t *testing.T) {
 		t.Errorf("first quote's native caret at %v (available %v), glyph center y %.1f", firstRect, ok, centerY[0])
 	}
 
-	center := (8 + body.W) / 2
+	center := readingColumnLeft + readingColumnWidth(body.W)/2
 	y := centerY[1]
 	tt.ClickAt(body.X+center, body.Y+y)
 	caret := len(first + "\n> 河水")

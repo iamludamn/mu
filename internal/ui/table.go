@@ -34,8 +34,8 @@ func (t *typesetter) table(i int) {
 	if len(align) == 0 {
 		return
 	}
-	width := max(2, t.key.width-28)
-	room := width - 1 // The row owns the left rule; each cell owns its right rule.
+	width := readingColumnWidth(t.key.width)
+	room := max(1, width-1) // The row owns the left rule; each cell owns its right rule.
 	padX := min(12, room/float32(len(align))/6)
 	inset := 2*padX + 1
 	widths := make([]float32, len(align))

@@ -151,7 +151,8 @@ func TestQuoteBackgroundFillsTheWritingColumn(t *testing.T) {
 		pixels := tt.Image()
 		// On the plain Classic canvas, this strip contains only the fill.
 		// Find each visible block from its pixels, independently of LineTop.
-		left, right := int(body.X)+8, int(body.X+body.W)
+		left := int(body.X) + readingColumnLeft
+		right := left + int(readingColumnWidth(body.W))
 		x := right - 10
 		base := pixels.RGBAAt(right+2, int(body.Y)+2)
 		var blocks []image.Rectangle
@@ -787,19 +788,146 @@ func caretRect(t *testing.T, st *editor.State, at int) ui.Rect {
 	return r
 }
 
-func TestHeadingDelimiterEditingKeepsTitleGeometry(t *testing.T) {
-	const raw = "## Heading\n\nNext"
+func TestHeadingAndListReadingRail(t *testing.T) {
+	const raw = "# Heading one\n\n## Heading two\n\n### Heading three\n\nParagraph\n\n- Bullet\n\n1. First\n2. Second\n3. Third\n\n- [ ] Task"
 	a, tt := writingTest(t, raw)
+	a.setAppearance(theme.Classic, false)
 	st := &a.page.state
 	st.Select(len(raw), len(raw))
 	tt.Frame()
+	paragraph := caretRect(t, st, strings.Index(raw, "Paragraph"))
+	for _, sample := range []string{"Heading one", "Heading two", "Heading three", "- Bullet", "1. First", "2. Second", "3. Third", "- [ ] Task"} {
+		at := strings.Index(raw, sample)
+		if got := caretRect(t, st, at); math.Abs(float64(got.X-paragraph.X)) > 1 {
+			t.Errorf("%q starts at %.2f, want %.2f", sample, got.X, paragraph.X)
+		}
+	}
+	body, _ := tt.Find("Note body")
+	for _, sample := range []string{"- Bullet", "1. First", "2. Second", "3. Third", "- [ ] Task"} {
+		row := caretRect(t, st, strings.Index(raw, sample))
+		markerInkX(t, tt.Image(), body, row, paragraph.X)
+	}
+
+	secondMarker := strings.Index(raw, "2. Second")
+	secondBody := strings.Index(raw, "Second")
+	resting := caretRect(t, st, secondBody)
+	markerRow := caretRect(t, st, secondMarker)
+	restingInk := markerInkX(t, tt.Image(), body, markerRow, paragraph.X)
+	st.Select(secondMarker+1, secondMarker+1)
+	tt.Frame()
+	if got := caretRect(t, st, secondMarker); math.Abs(float64(got.X-paragraph.X)) > 1 {
+		t.Errorf("editable marker starts at %.2f, want %.2f", got.X, paragraph.X)
+	}
+	// Move the caret to the separator so it doesn't cover the first digit.
+	st.Select(secondMarker+2, secondMarker+2)
+	tt.Frame()
+	if editingInk := markerInkX(t, tt.Image(), body, markerRow, paragraph.X); math.Abs(float64(editingInk-restingInk)) > 1 {
+		t.Errorf("the second marker shifted from pixel %d to %d", restingInk, editingInk)
+	}
+	for _, sample := range []string{"First", "Second", "Third"} {
+		if got := caretRect(t, st, strings.Index(raw, sample)); math.Abs(float64(got.X-resting.X)) > 1 {
+			t.Errorf("%q starts at %.2f while editing the marker, want %.2f", sample, got.X, resting.X)
+		}
+	}
+}
+
+func markerInkX(t *testing.T, pixels *image.RGBA, body, row ui.Rect, rail float32) int {
+	t.Helper()
+	x, y := int(body.X+rail), int(body.Y+row.Y)
+	base := pixels.RGBAAt(x-4, y+2)
+	for col := x - 4; col < x+12; col++ {
+		for yy := y + 2; yy < y+int(row.H)-2; yy++ {
+			if pixels.RGBAAt(col, yy) != base {
+				// The glyph's left side bearing can put its ink inside the rail.
+				if col < x-1 || col > x+3 {
+					t.Errorf("marker ink starts at pixel %d, expected near rail %d", col, x)
+				}
+				return col
+			}
+		}
+	}
+	t.Errorf("no marker ink near rail %d in row %+v", x, row)
+	return x
+}
+
+func TestNestedListEditingKeepsReadingGrid(t *testing.T) {
+	const raw = "- Parent\n  1. First\n  2. Second\n     continuation\n  3. Third\n\n  - [ ] Task"
+	a, tt := writingTest(t, raw)
+	a.setAppearance(theme.Classic, false)
+	st := &a.page.state
+	st.Select(len(raw), len(raw))
+	tt.Frame()
+	body, _ := tt.Find("Note body")
+	rail := caretRect(t, st, 0).X + listIndent
+	for _, sample := range []string{"1. First", "2. Second", "3. Third", "- [ ] Task"} {
+		row := caretRect(t, st, strings.Index(raw, sample))
+		markerInkX(t, tt.Image(), body, row, rail)
+	}
+	secondMarker := strings.Index(raw, "2. Second")
+	firstBody := strings.Index(raw, "First")
+	want := caretRect(t, st, firstBody).X
+	st.Select(secondMarker+1, secondMarker+1)
+	tt.Frame()
+	if got := caretRect(t, st, secondMarker).X; math.Abs(float64(got-rail)) > 1 {
+		t.Errorf("editable nested marker starts at %.2f, want %.2f", got, rail)
+	}
+	for _, sample := range []string{"Second", "continuation", "Third"} {
+		if got := caretRect(t, st, strings.Index(raw, sample)).X; math.Abs(float64(got-want)) > 1 {
+			t.Errorf("%q starts at %.2f, want %.2f", sample, got, want)
+		}
+	}
+}
+
+func TestHeadingDelimiterRevealsAtPrefixStart(t *testing.T) {
+	const raw = "## Heading\n\nNext"
+	a, tt := writingTest(t, raw)
+	st := &a.page.state
 	title := strings.Index(raw, "Heading")
+	st.Select(len(raw), len(raw))
+	tt.Frame()
 	want := caretRect(t, st, title)
 	for at := 0; at <= title; at++ {
 		st.Select(at, at)
 		tt.Frame()
-		if got := caretRect(t, st, title); got != want {
+		got := caretRect(t, st, title)
+		if at == 0 {
+			if got.X <= want.X || got.Y != want.Y || got.H != want.H {
+				t.Errorf("revealing prefix moved title from %+v to %+v", want, got)
+			}
+		} else if got != want {
 			t.Errorf("caret at %d moved title from %+v to %+v", at, want, got)
+		}
+	}
+}
+
+func TestReadingColumnBlockEdges(t *testing.T) {
+	const raw = "Paragraph\n\n> Quote\n\n---\n\n```go\ncode\n```\n\n| A | B |\n| --- | --- |\n| C | D |\n\nEnd"
+	a, tt := writingTest(t, raw)
+	a.setAppearance(theme.Classic, false)
+	st := &a.page.state
+	st.Select(len(raw), len(raw))
+	tt.Frame()
+	body, _ := tt.Find("Note body")
+	left := int(body.X + caretRect(t, st, 0).X)
+	right := int(body.X+body.W) - 16
+	pixels := tt.Image()
+	base := pixels.RGBAAt(right+4, int(body.Y))
+	for _, block := range []struct {
+		start string
+		end   string
+	}{{"> Quote", "> Quote"}, {"---", "---"}, {"```go", "code"}, {"| A |", "| C |"}} {
+		first := caretRect(t, st, strings.Index(raw, block.start))
+		last := caretRect(t, st, strings.Index(raw, block.end))
+		minX, maxX := right+5, left-5
+		for y := int(body.Y + first.Y); y < int(body.Y+last.Y+last.H); y++ {
+			for x := left - 4; x <= right+4; x++ {
+				if pixels.RGBAAt(x, y) != base {
+					minX, maxX = min(minX, x), max(maxX, x+1)
+				}
+			}
+		}
+		if math.Abs(float64(minX-left)) > 1 || math.Abs(float64(maxX-right)) > 1 {
+			t.Errorf("%q spans X %d–%d, want %d–%d", block.start, minX, maxX, left, right)
 		}
 	}
 }

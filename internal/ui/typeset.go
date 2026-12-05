@@ -19,6 +19,7 @@ const (
 	inlineCodePad    = 4
 	inlineCodeRadius = 3
 	quotePaddingY    = 12
+	listIndent       = 18
 )
 
 type typesetter struct {
@@ -44,12 +45,6 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 		first, last := t.text.LineOf(b.Start), t.text.LineOf(b.End)
 		switch b.Kind {
 		case parser.Heading:
-			if b.Level == 3 {
-				if first > 0 && t.text.Line(first-1) != "" {
-					spacing = append(spacing, editor.Block{Line: first, Above: true, Height: 18, Content: documentSpacer})
-				}
-				spacing = append(spacing, editor.Block{Line: first, Height: 9, Content: documentSpacer})
-			}
 			hasText := t.doc.LineCount(i) > 0
 			var content string
 			var pos int
@@ -64,12 +59,24 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 				t.inlines(t.doc.Inlines(i), t.page.state.Font)
 				continue
 			}
+			if b.Level <= 3 {
+				if first > 0 && t.text.Line(first-1) != "" {
+					spacing = append(spacing, editor.Block{Line: first, Above: true, Height: [...]float32{24, 20, 16}[b.Level-1], Content: documentSpacer})
+				}
+				headingEnd := last
+				if setext {
+					headingEnd++
+				}
+				if headingEnd+1 < t.text.LineCount() && t.text.Line(headingEnd+1) != "" {
+					spacing = append(spacing, editor.Block{Line: last, Height: 9, Content: documentSpacer})
+				}
+			}
 			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 650}
 			for line := first; line <= last; line++ {
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
 			if hasText {
-				t.delimiter(b.Start, min(pos, b.Start+b.Level+1), font)
+				t.delimiter(b.Start, min(pos, b.Start+b.Level+1))
 				if first == last && pos > b.Start {
 					// Only closing hashes and their one separator are markup.
 					// Other spaces need their glyph advances for the caret.
@@ -102,7 +109,7 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 			t.quote(b, first, last)
 		case parser.ThematicBreak:
 			if !t.editingLine(first) {
-				t.marks = append(t.marks, editor.Replacement{Start: b.Start, End: b.End, Width: max(1, key.width-24), Label: "Horizontal rule", Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+				t.marks = append(t.marks, editor.Replacement{Start: b.Start, End: b.End, Width: readingColumnWidth(key.width), Label: "Horizontal rule", Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 					e.Center().Children(func() { ui.Box(c).FillWidth().Height(1).Background(c.Theme().Border) })
 				}})
 			}
@@ -251,13 +258,10 @@ func (t *typesetter) hide(a, z int) {
 
 // Reveal a structural prefix when the caret is before it. At its other edge
 // Backspace removes the prefix explicitly, without joining the previous line.
-func (t *typesetter) delimiter(a, z int, font ui.Font) {
-	if z <= a || t.editingPrefix(a, z) {
-		return
+func (t *typesetter) delimiter(a, z int) {
+	if z > a && !(t.key.focused && t.key.caret.Empty() && t.key.caret.Head == a) {
+		t.marks = append(t.marks, editor.Replacement{Start: a, End: z})
 	}
-	// Reserve the same advance as the editable heading prefix.
-	width, _ := ui.ShapeText(t.text.Slice(a, z), font, 0).Size()
-	t.prefixSpace(a, z, width)
 }
 
 func (t *typesetter) editingPrefix(a, z int) bool {
@@ -266,8 +270,8 @@ func (t *typesetter) editingPrefix(a, z int) bool {
 }
 
 func (t *typesetter) prefixSpace(a, z int, width float32) {
-	if width > 0 {
-		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Width: width, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
+	if z > a {
+		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Width: max(0, width), Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
 	}
 }
 
@@ -285,27 +289,43 @@ func (t *typesetter) listGutter(index int, list *parser.Block) (depth int, width
 			depth++
 		}
 	}
-	width = float32(24 + depth*12)
-	if !list.Ordered {
-		return
-	}
+	indent := float32(depth * listIndent)
+	width = indent + 22
 	font := t.page.state.Font
 	ordinal := list.Number
 	for child := index + 1; child < list.Next; child = t.doc.Block(child).Next {
 		item := t.doc.Block(child)
-		mark := strconv.Itoa(ordinal) + string(item.Marker)
-		if len(mark) > 2 {
-			w, _ := ui.ShapeText(mark, font, 0).Size()
-			width = max(width, w+7)
-		}
 		raw := t.text.Slice(item.Start, t.text.LineEnd(t.text.LineOf(item.Start)))
-		if cut := strings.IndexAny(raw, " 	"); cut >= 1 {
-			w, _ := ui.ShapeText(raw[:cut+1], font, 0).Size()
-			width = max(width, w)
+		cut := strings.IndexAny(raw, " \t")
+		if cut >= 1 && listTask(item, raw[cut:]) != parser.NoTask {
+			width = max(width, indent+t.key.taskTarget+4)
+		}
+		if list.Ordered {
+			mark := strconv.Itoa(ordinal) + string(item.Marker)
+			w, _ := ui.ShapeText(mark, font, 0).Size()
+			width = max(width, indent+w+7)
+			if cut >= 1 {
+				w, _ := ui.ShapeText(raw[:cut+1], font, 0).Size()
+				width = max(width, indent+w)
+			}
 		}
 		ordinal++
 	}
 	return
+}
+
+// An unfinished task can still be rendered as a checkbox before it has a body.
+func listTask(item *parser.Block, afterMarker string) parser.Task {
+	if item.Task != parser.NoTask {
+		return item.Task
+	}
+	switch strings.Trim(afterMarker, " \t") {
+	case "[ ]":
+		return parser.Unchecked
+	case "[x]", "[X]":
+		return parser.Checked
+	}
+	return parser.NoTask
 }
 
 func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width float32) {
@@ -319,14 +339,12 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 	if cut < 1 {
 		return
 	}
-	task := b.Task
-	if task == parser.NoTask {
-		switch strings.Trim(s[cut:], " \t") {
-		case "[ ]":
-			task = parser.Unchecked
-		case "[x]", "[X]":
-			task = parser.Checked
-		}
+	task := listTask(b, s[cut:])
+	indent := float32(depth * listIndent)
+	lineStart := t.text.LineStart(t.text.LineOf(start))
+	rail := start
+	if strings.Trim(t.text.Slice(lineStart, start), " \t") == "" {
+		rail = lineStart
 	}
 	if task == parser.NoTask {
 		stop := start + cut + 1
@@ -345,11 +363,12 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 			// MyGo inlays are text-only. Size the one-byte separator instead,
 			// leaving each marker character and both separator edges editable.
 			rawWidth, _ := ui.ShapeText(s[:cut], t.page.state.Font, 0).Size()
-			t.prefixSpace(stop-1, stop, width-rawWidth)
+			t.prefixSpace(rail, start, indent)
+			t.prefixSpace(stop-1, stop, width-indent-rawWidth)
 			return
 		}
-		t.marks = append(t.marks, editor.Replacement{Start: start, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-			e.Row().Justify(ui.End).Padding(0, 7, 0, 0).Children(func() {
+		t.marks = append(t.marks, editor.Replacement{Start: rail, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+			e.Row().Justify(ui.Start).Padding(0, 0, 0, indent).Children(func() {
 				ui.Text(c, mark).SingleLine().Font(theme.ProseFont).FontSize(theme.BodySize).TextColor(c.Theme().TextMuted)
 			})
 		}})
@@ -373,13 +392,12 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 	if labelStart < len(s) && (s[labelStart] == ' ' || s[labelStart] == '\t') {
 		labelStart++
 	}
-	width = target + 4
 	paddingEnd := len(s) - len(strings.TrimLeft(s[cut:], " \t"))
 	t.itemContinuations(index, paddingEnd, width)
-	t.marks = append(t.marks, editor.Replacement{Start: start, End: start + labelStart, Width: width, Interactive: true, Label: label,
+	t.marks = append(t.marks, editor.Replacement{Start: rail, End: start + labelStart, Width: width, Interactive: true, Label: label,
 		Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
-			e.Children(func() {
-				b := ui.ButtonBase(c).Fill().Center().KeepFocus().Role(ui.RoleCheckBox).Label(label).Checked(done).Cursor(ui.CursorPointer)
+			e.Row().Padding(0, 0, 0, indent).Children(func() {
+				b := ui.ButtonBase(c).Width(target).FillHeight().Row().AlignItems(ui.Center).Justify(ui.Start).KeepFocus().Role(ui.RoleCheckBox).Label(label).Checked(done).Cursor(ui.CursorPointer)
 				b.Children(func() {
 					box := ui.Box(c).Size(15, 15).Radius(3).Center().Border(1, c.Theme().TextMuted)
 					if done {
@@ -392,7 +410,7 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 						value = " "
 					}
 					p.inputMethod.UnmarkText()
-					check := r.Start + at + 1
+					check := r.Start + (start - rail) + at + 1
 					p.state.Buffer.Edit(editor.Edit{Start: check, End: check + 1, Text: value})
 				})
 			})
@@ -417,7 +435,10 @@ func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
 			return
 		}
 		at := t.text.LineStart(line)
-		a, z := at+base, at+len(prefix)
+		a, z := at, at+len(prefix)
+		if strings.Trim(prefix[:base], " \t") != "" {
+			a += base
+		}
 		if t.editingPrefix(a, z) {
 			rawWidth, _ := ui.ShapeText(t.text.Slice(a, z-1), t.page.state.Font, 0).Size()
 			t.prefixSpace(z-1, z, width-rawWidth)

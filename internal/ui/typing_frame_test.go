@@ -20,7 +20,7 @@ func TestQuoteStaysInPlaceDuringComposition(t *testing.T) {
 	var want image.Rectangle
 	quoteBounds := func() image.Rectangle {
 		im := tt.Image()
-		x := int(body.X+body.W) - 7
+		x := int(body.X) + readingColumnLeft + int(readingColumnWidth(body.W)) - 3
 		canvas := im.RGBAAt(x+10, int(body.Y)+5)
 		var tint image.Rectangle
 		for y := int(body.Y); y < int(body.Y+body.H); y++ {
@@ -89,7 +89,7 @@ func TestCompositionKeepsScrolledParagraphInPlace(t *testing.T) {
 		im := tt.Image()
 		var pixels strings.Builder
 		for y := int(body.Y); y < int(body.Y+body.H/2); y++ {
-			pixels.WriteByte(im.RGBAAt(int(body.X+body.W)-7, y).R)
+			pixels.WriteByte(im.RGBAAt(int(body.X)+readingColumnLeft+int(readingColumnWidth(body.W))-3, y).R)
 		}
 		return pixels.String()
 	}

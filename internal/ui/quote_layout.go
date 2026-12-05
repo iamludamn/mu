@@ -58,15 +58,14 @@ func (t *typesetter) centerQuotes() {
 			}
 			// Leave a space at either edge. The editor also measures the
 			// trailing spaces of a wrapped row when deciding what fits.
-			layout, offsets := in.projectLine(line, styles, marks, nil, in.width-12-2*space)
+			layout, offsets := in.projectLine(line, styles, marks, nil, readingColumnWidth(t.key.width)-2*space)
 			rows := layout.Lines()
 			trailing := ""
 			for i, row := range rows {
-				// The backdrop begins at the editor's text origin and ends
-				// four points beyond its wrapping edge.
+				// Center each row within the shared block edges.
 				raw := t.text.Slice(offsets[row.Start], offsets[row.End])
 				trailingSpaces := len(raw) - len(strings.TrimRight(raw, " "))
-				gap := (t.key.width - 8 - row.Rect.W + min(row.Rect.W, float32(trailingSpaces)*space)) / 2
+				gap := (readingColumnWidth(t.key.width) - row.Rect.W + min(row.Rect.W, float32(trailingSpaces)*space)) / 2
 				if row.Start == 0 {
 					gap -= inlineCodePad / 2.0
 				}

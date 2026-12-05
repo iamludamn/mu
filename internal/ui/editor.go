@@ -29,6 +29,7 @@ type page struct {
 	markdown             *parser.Document
 	inputMethod          *textInput
 	outlineOpen          bool
+	outlineWasHovered    bool
 	suppressOutlineHover bool
 	headings             []documentHeading
 	ready                bool

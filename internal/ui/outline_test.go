@@ -1,15 +1,18 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func TestOutlineIndexesRenderedHeadingsAndJumps(t *testing.T) {
 	gap := strings.Repeat("Riverbank.\n\n", 36)
 	a, tt := writingTest(t, "# Walk\n\n```md\n## Code sample\n```\n\n"+gap+"River **notes**\n------------\n\n### Bridge\n\n"+gap+"## Bridge\n\n"+gap)
+	tt.SetSize(760, 800)
 	headings := a.page.headings
 	if len(headings) != 4 || headings[1].title != "River notes" || headings[1].level != 2 || headings[2].title != "Bridge" || headings[3].title != "Bridge" || headings[2].line >= headings[3].line {
 		t.Fatalf("unexpected outline: %+v", headings)
@@ -19,8 +22,8 @@ func TestOutlineIndexesRenderedHeadingsAndJumps(t *testing.T) {
 	tt.Key(commandKey()|ui.Shift, ui.KeyO)
 	panel, ok := tt.Find("Outline headings")
 	body, _ := tt.Find("Note body")
-	if !ok || body != before {
-		t.Fatal("outline overlaps the desktop editor", panel, body)
+	if !ok || body != before || panel.X+panel.W <= body.X {
+		t.Fatal("narrow outline should overlay the editor without moving it", panel, body)
 	}
 	if err := tt.Click("River notes"); err != nil {
 		t.Fatal(err)
@@ -126,5 +129,103 @@ func TestOutlineWrapsLongTitlesAndSeparatesChapters(t *testing.T) {
 	chapter, _ := tt.Find("回程")
 	if !ok || wrapped.H <= short.H || short.Y < wrapped.Y+wrapped.H || chapter.Y < short.Y+short.H+8 {
 		t.Fatalf("outline rows: wrapped=%+v short=%+v chapter=%+v", wrapped, short, chapter)
+	}
+}
+
+func TestOutlineMarginaliaAcrossAppearances(t *testing.T) {
+	for _, palette := range theme.Palettes {
+		for _, dark := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/dark=%t", palette.Name, dark), func(t *testing.T) {
+				prose := strings.Repeat("MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM\n\n", 30)
+				a, tt := writingTest(t, "# Walk\n\n"+prose+"## Bridge")
+				a.setAppearance(palette, dark)
+				tt.SetSize(1200, 800)
+				mark, _ := tt.Find("Document outline")
+				body, _ := tt.Find("Note body")
+				before := tt.Image()
+				tt.Move(mark.X+mark.W/2, mark.Y+mark.H/2)
+				panel, ok := tt.Find("Outline headings")
+				if !ok || panel.X+panel.W > body.X {
+					t.Fatalf("wide outline crosses the reading column: panel=%+v body=%+v", panel, body)
+				}
+				tt.Move(panel.X, mark.Y+mark.H/2)
+				tt.Move(panel.X+12, panel.Y+12)
+				if _, ok := tt.Find("Outline headings"); !ok {
+					t.Fatal("outline collapsed between the rail and headings")
+				}
+				after := tt.Image()
+				// The trailing edge sits over the original paper or margin wash.
+				x := int(panel.X + panel.W - 1)
+				for y := int(panel.Y); y < int(panel.Y+panel.H); y++ {
+					if after.RGBAAt(x, y) != before.RGBAAt(x, y) {
+						t.Fatalf("wide outline painted over the page at (%d, %d)", x, y)
+					}
+				}
+				tt.Key(0, ui.KeyEscape)
+				if _, ok := tt.Find("Outline headings"); ok {
+					t.Fatal("Escape did not suppress outline hover")
+				}
+
+				tt.SetSize(760, 800)
+				tt.Move(700, 400)
+				body, _ = tt.Find("Note body")
+				before = tt.Image()
+				tt.Key(commandKey()|ui.Shift, ui.KeyO)
+				panel, ok = tt.Find("Outline headings")
+				after = tt.Image()
+				if current, _ := tt.Find("Note body"); !ok || current != body {
+					t.Fatal("narrow outline moved the reading column")
+				}
+				// Compare pixels well above the list where the scrim covers prose.
+				// At its right edge it reveals the original pixels over 40 points.
+				right := int(panel.X + panel.W)
+				covered, feathered := false, false
+				for y := int(body.Y) + 50; y < int(panel.Y)-10; y++ {
+					page := after.RGBAAt(1, y)
+					for x := int(body.X); x < right+48; x++ {
+						base, open := before.RGBAAt(x, y), after.RGBAAt(x, y)
+						switch {
+						case x < right:
+							if open != page {
+								t.Fatalf("scrim differs from page background at (%d, %d)", x, y)
+							}
+							covered = covered || open != base
+						case x < right+40:
+							feathered = feathered || open != base && open != page
+						case open != base:
+							t.Fatalf("scrim painted past the fade at (%d, %d)", x, y)
+						}
+					}
+				}
+				if !covered || !feathered {
+					t.Fatal("expected opaque scrim and a blended edge over the prose")
+				}
+				tt.ClickAt(body.X+body.W-10, body.Y+100)
+				if _, ok := tt.Find("Outline headings"); ok {
+					t.Fatal("clicking outside did not dismiss the outline")
+				}
+			})
+		}
+	}
+}
+
+func TestOutlineScrollsLongHeadingList(t *testing.T) {
+	var source strings.Builder
+	for i := range 80 {
+		fmt.Fprintf(&source, "## Heading %02d\n\nParagraph.\n\n", i)
+	}
+	a, tt := writingTest(t, source.String())
+	tt.SetSize(760, 800)
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	panel, ok := tt.Find("Outline headings")
+	if !ok {
+		t.Fatal("missing heading list")
+	}
+	tt.Scroll(panel.X+50, panel.Y+50, 0, 330)
+	if err := tt.Click("Heading 30"); err != nil {
+		t.Fatal(err)
+	}
+	if a.page.outlineOpen || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[30].line) {
+		t.Fatal("scrolled heading did not jump and dismiss")
 	}
 }

@@ -6,7 +6,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
-	"github.com/iamludamn/mu/internal/theme"
 )
 
 type documentHeading struct {
@@ -35,7 +34,11 @@ func (a *App) outlineEdge() float32 {
 
 func (a *App) documentOutline(c *ui.Context, measure float32) {
 	p, t := a.page, c.Theme()
-	closeOutline := func() { p.outlineOpen = false; p.suppressOutlineHover = true }
+	closeOutline := func() {
+		p.outlineOpen = false
+		p.outlineWasHovered = false
+		p.suppressOutlineHover = true
+	}
 	if !a.dialog.open {
 		c.OnWindowShortcut(commandKey()|ui.Shift, ui.KeyO, func() {
 			if !c.ShortcutRepeated() {
@@ -51,20 +54,52 @@ func (a *App) documentOutline(c *ui.Context, measure float32) {
 	if a.dialog.open || a.picker || len(p.headings) == 0 && !p.outlineOpen {
 		return
 	}
+	const (
+		edge         = 8
+		proseGap     = 8
+		minListWidth = 128
+		fadeWidth    = 40
+	)
 	hit := a.layout.target(24)
-	left := max(float32(0), (a.layout.width-measure)/2-hit-16)
+	left, preferredWidth := float32(edge), float32(208)
 	if a.layout.touch {
-		left = max(a.outlineEdge(), left)
+		left, preferredWidth = a.outlineEdge(), 280
 	}
-	if p.outlineOpen {
-		ui.ButtonBase(c.Key("dismiss-outline")).Label("Close outline").Absolute().Left(0).Right(0).Top(0).Bottom(0).Background(ui.Transparent).OnClick(closeOutline)
+	// The desktop editor centers the reading column between equal gutters.
+	margin := (a.layout.width - measure) / 2
+	wide := !a.layout.touch && margin >= edge+hit+minListWidth+proseGap
+	width := max(1, min(preferredWidth, a.layout.width-left-hit-fadeWidth))
+	if wide {
+		width = min(preferredWidth, margin-edge-hit-proseGap)
+		left = margin - width - hit - proseGap
 	}
-	rail := ui.Row(c.Key("outline-rail")).Attach(ui.AnchorLeft, ui.AnchorLeft).Left(left)
+
+	rail := ui.Row(c.Key("outline-rail")).Attach(ui.AnchorLeft, ui.AnchorLeft).Left(left).ZIndex(2)
 	hovered := !a.layout.touch && rail.Hovered()
+	// A shortcut can open the outline while the pointer is over the prose.
+	// Only dismiss on departure once the pointer has entered the open list.
+	if p.outlineOpen && !wide && !a.layout.touch && p.outlineWasHovered && !hovered {
+		closeOutline()
+	}
+	p.outlineWasHovered = p.outlineOpen && !wide && hovered
+	if p.outlineOpen {
+		ui.ButtonBase(c.Key("dismiss-outline")).Label("Close outline").Absolute().Left(0).Right(0).Top(0).Bottom(0).ZIndex(1).Background(ui.Transparent).OnClick(closeOutline)
+	}
 	if !hovered {
 		p.suppressOutlineHover = false
 	}
 	expanded := p.outlineOpen || hovered && !p.suppressOutlineHover
+	// Paint sits below both the dismissal target and the compact hover region.
+	// The scrim is full height, while only the rail and list keep hover open.
+	if expanded && !wide {
+		right := left + hit + width
+		ui.Box(c.Key("outline-scrim")).Absolute().Left(0).Top(0).Bottom(0).Width(right + fadeWidth).
+			IgnoreInput(true).Draw(func(paint *ui.Painter, r ui.Rect) {
+			paint.Fill(ui.Rect{X: r.X, Y: r.Y, W: right, H: r.H}, t.Background, 0)
+			paint.FillGradient(ui.Rect{X: r.X + right, Y: r.Y, W: fadeWidth, H: r.H},
+				ui.LinearGradient{From: t.Background, To: t.Background.Alpha(0), Angle: 90}, 0)
+		})
+	}
 	first, _ := p.state.VisibleLines()
 	active := sort.Search(len(p.headings), func(i int) bool { return p.headings[i].line > first }) - 1
 	rail.AlignItems(ui.Center).Children(func() {
@@ -94,11 +129,7 @@ func (a *App) documentOutline(c *ui.Context, measure float32) {
 			return
 		}
 		c.OnWindowShortcut(0, ui.KeyEscape, closeOutline)
-		panelWidth := float32(208)
-		if a.layout.touch {
-			panelWidth = 280
-		}
-		a.outlineTitles(c, active, min(panelWidth, a.layout.width-left-hit-8), closeOutline)
+		a.outlineTitles(c, active, width, closeOutline)
 	})
 }
 
@@ -109,12 +140,8 @@ func (a *App) outlineTitles(c *ui.Context, active int, width float32, closeOutli
 	if a.layout.touch {
 		headerH = a.layout.target(48)
 	}
-	surface, border := t.Background, t.Border
-	if t == theme.Paper.Light.UI {
-		surface, border = ui.Hex("#FAF8F4"), ui.Hex("#DFDCD4")
-	}
 	maxRowsHeight := max(rowH, a.layout.height-76-headerH-14)
-	ui.Column(c.Key("outline-titles")).Label("Outline headings").Width(width).Padding(6, 4).Radius(6).Background(surface).Border(1, border).Children(func() {
+	ui.Column(c.Key("outline-titles")).Label("Outline headings").Width(width).Shrink(0).Children(func() {
 		if a.layout.touch {
 			ui.Row(c).Height(headerH).Shrink(0).Padding(0, 4, 0, 10).Children(func() {
 				ui.Text(c, "Outline").FontWeight(650).Grow(1)
@@ -146,7 +173,7 @@ func (a *App) outlineTitles(c *ui.Context, active int, width float32, closeOutli
 					}
 				}
 			}
-			left := 8 + float32(max(0, h.level-max(2, base)))*6
+			left := 10 + float32(max(0, h.level-max(2, base)))*6
 			button := ui.ButtonBase(c.Key(h.line)).Label(h.title).Cursor(ui.CursorPointer).AccessSelected(i == active).
 				FillWidth().MinHeight(rowH).Justify(ui.Start).Margin(gap, 0, 0, 0).Padding(top, 8, bottom, left)
 			ink := t.TextMuted
@@ -155,16 +182,22 @@ func (a *App) outlineTitles(c *ui.Context, active int, width float32, closeOutli
 			}
 			if i == active {
 				weight = 650
+				button.Draw(func(paint *ui.Painter, r ui.Rect) {
+					paint.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, t.Text.Alpha(.86), 0)
+				})
 			}
 			button.Children(func() {
 				ui.Text(c, h.title).FillWidth().MinWidth(0).FontSize(size).LineHeight(lineH / size).FontWeight(weight).TextColor(ink)
 			}).OnClick(func() { p.scrollTo(h.line); closeOutline() })
 		}
+		drawGuide := func(paint *ui.Painter, r ui.Rect) {
+			paint.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, t.Text.Alpha(.11), 0)
+		}
 		// When even single-line rows exceed the viewport, keep the list virtualized.
 		if float32(len(p.headings))*rowH > maxRowsHeight {
-			ui.List(c, nil, len(p.headings), row).Height(maxRowsHeight).Scrollbars(false)
+			ui.List(c, nil, len(p.headings), row).Height(maxRowsHeight).Scrollbars(false).Draw(drawGuide)
 		} else {
-			ui.Scroll(c).MaxHeight(maxRowsHeight).Scrollbars(false).Children(func() {
+			ui.Scroll(c).MaxHeight(maxRowsHeight).Scrollbars(false).Draw(drawGuide).Children(func() {
 				for i := range p.headings {
 					row(i)
 				}

@@ -142,9 +142,6 @@ func (a *App) outlineTitles(c *ui.Context, active int) {
 				}
 			})
 		}
-		drawGuide := func(paint *ui.Painter, r ui.Rect) {
-			paint.Fill(ui.Rect{X: r.X, Y: r.Y, W: 1, H: r.H}, t.Text.Alpha(.09), 0)
-		}
-		ui.List(c, nil, len(p.headings), row).Grow(1).MinHeight(0).Scrollbars(false).Draw(drawGuide)
+		ui.List(c, nil, len(p.headings), row).Grow(1).MinHeight(0).Scrollbars(false)
 	})
 }

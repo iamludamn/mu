@@ -44,6 +44,7 @@ type pageLayout struct {
 	width      float32
 	taskTarget float32
 	focused    bool
+	touch      bool
 	theme      *editor.Theme
 }
 
@@ -142,15 +143,15 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 		}
 		return false
 	}
-	top, bottom := float32(24), float32(48)
+	top, bottom := float32(36), float32(20)
 	if width < 600 || a.layout.height < 540 {
-		top, bottom = 16, 24
+		top, bottom = 20, 16
 	}
 	ui.Column(c.Key(a.current)).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
 		contentWidth := max(1, min(content.noteMeasure(), width-2*gutter))
 		p.inputMethod.width = contentWidth
 		p.inputMethod.layoutDocument = func() bool {
-			return p.layoutDocument(contentWidth, a.layout.target(20), scheme, a.follow)
+			return p.layoutDocument(contentWidth, a.layout.target(20), a.layout.touch, scheme, a.follow)
 		}
 		p.inputMethod.layoutDocument()
 		focused := p.last.focused
@@ -184,11 +185,11 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 
 // layoutDocument serves both the rendered editor and synchronous text input
 // queries between frames. Replacement widgets are built later by editor.View.
-func (p *page) layoutDocument(width, taskTarget float32, scheme theme.Scheme, follow func(string, ui.Services)) bool {
+func (p *page) layoutDocument(width, taskTarget float32, touch bool, scheme theme.Scheme, follow func(string, ui.Services)) bool {
 	st := &p.state
 	k := pageLayout{
 		version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: width,
-		taskTarget: taskTarget, focused: st.Focused(), theme: scheme.Editor,
+		taskTarget: taskTarget, focused: st.Focused(), touch: touch, theme: scheme.Editor,
 	}
 	if p.ready && k == p.last {
 		return false

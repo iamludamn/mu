@@ -13,8 +13,8 @@ import (
 
 const (
 	tableSize    = 14
-	tableLeading = 1.55
-	tablePadY    = 7
+	tableLeading = 22.0 / tableSize
+	tablePadY    = 8
 )
 
 type tableCell struct {

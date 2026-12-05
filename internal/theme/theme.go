@@ -10,10 +10,10 @@ import (
 const (
 	Measure      = 560
 	BodySize     = 15.5
-	Leading      = 27.0 / BodySize
+	Leading      = 28.0 / BodySize
 	ParagraphGap = 16
 	CodeSize     = 13.5
-	CodeLeading  = 21.0 / CodeSize
+	CodeLeading  = 20.0 / CodeSize
 	Radius       = 6
 )
 
@@ -33,7 +33,7 @@ func platformFont(apple, other string) string {
 }
 
 var HeadingSize = [...]float32{28, 22, 18.5, 16.5, 15.5, 14.5}
-var HeadingHeight = [...]float32{36, 30, 26, 24, 22, 21}
+var HeadingHeight = [...]float32{36, 32, 28, 24, 24, 20}
 
 type Scheme struct {
 	UI     *ui.Theme

@@ -58,13 +58,11 @@ func (t *typesetter) picture(v parser.Inline, children []parser.Inline) {
 	if w <= 0 || h <= 0 {
 		w, h = 300, 120
 	}
-	maxW, maxH := min(t.key.width-28, float32(700)), float32(320)
+	maxW, maxH := min(readingColumnWidth(t.key.width), float32(700)), float32(320)
 	scale := min(float32(1), maxW/w, maxH/h)
 	w, h = max(1, w*scale), max(1, h*scale)
-	t.lines = append(t.lines, editor.LineStyle{Line: line, LineHeight: max(theme.BodySize*theme.Leading, h+8) / theme.BodySize})
-	// The editor starts text 8 pt inside the writing column. Reserve the
-	// same inset on the right and center the image in the entire row.
-	rowWidth := max(1, t.key.width-16)
+	t.lines = append(t.lines, editor.LineStyle{Line: line, LineHeight: max(theme.BodySize*theme.Leading, h+16) / theme.BodySize})
+	rowWidth := readingColumnWidth(t.key.width)
 	t.marks = append(t.marks, editor.Replacement{Start: start, End: end, Width: rowWidth, Label: label, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 		src := pic
 		if remote && src == nil {

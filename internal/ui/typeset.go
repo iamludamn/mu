@@ -19,7 +19,7 @@ const (
 	inlineCodePad    = 4
 	inlineCodeRadius = 3
 	quotePaddingY    = 12
-	listIndent       = 18
+	listIndent       = 22
 )
 
 type typesetter struct {
@@ -39,9 +39,29 @@ type typesetter struct {
 func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
 	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, scheme: scheme, follow: follow, gutters: map[int]string{}}
 	var spacing []editor.Block
+	headingStarts, headingEnds := map[int]int{}, map[int]int{}
+	heavyStarts, heavyEnds := map[int]parser.Kind{}, map[int]parser.Kind{}
+	listBlanks, paragraphBlanks := map[int]bool{}, map[int]bool{}
+	addSpacing := func(line int, above bool, height float32) {
+		spacing = append(spacing, editor.Block{Line: line, Above: above, Height: height, Content: documentSpacer})
+	}
 	for i := 1; i < t.doc.Len(); i++ {
 		b := t.doc.Block(i)
 		first, last := t.text.LineOf(b.Start), t.text.LineOf(b.End)
+		if b.Parent == 0 {
+			switch b.Kind {
+			case parser.Table, parser.CodeBlock, parser.Quote, parser.ThematicBreak:
+				heavyStarts[first] = b.Kind
+				end := last
+				if b.Kind == parser.Quote {
+					end = quoteLastLine(t.text, last, 1)
+				}
+				heavyEnds[end] = b.Kind
+			}
+		}
+		if b.Parent == 0 || b.Kind == parser.Paragraph {
+			paragraphBlanks[first-1] = true
+		}
 		switch b.Kind {
 		case parser.Heading:
 			hasText := t.doc.LineCount(i) > 0
@@ -58,18 +78,12 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 				t.inlines(t.doc.Inlines(i), t.page.state.Font)
 				continue
 			}
-			if b.Level <= 3 {
-				if first > 0 && t.text.Line(first-1) != "" {
-					spacing = append(spacing, editor.Block{Line: first, Above: true, Height: [...]float32{24, 20, 16}[b.Level-1], Content: documentSpacer})
-				}
-				headingEnd := last
-				if setext {
-					headingEnd++
-				}
-				if headingEnd+1 < t.text.LineCount() && t.text.Line(headingEnd+1) != "" {
-					spacing = append(spacing, editor.Block{Line: last, Height: 9, Content: documentSpacer})
-				}
+			headingStarts[first] = b.Level
+			headingEnd := last
+			if setext {
+				headingEnd++
 			}
+			headingEnds[headingEnd] = b.Level
 			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 700}
 			for line := first; line <= last; line++ {
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
@@ -94,12 +108,18 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 		case parser.Paragraph:
 			t.inlines(t.doc.Inlines(i), t.page.state.Font)
 		case parser.List:
+			for line := first + 1; line < last; line++ {
+				if t.blankLine(line) {
+					listBlanks[line] = true
+				}
+			}
 			ordinal := b.Number
 			depth, width := t.listGutter(i, b)
 			for child := i + 1; child < b.Next; child = t.doc.Block(child).Next {
 				item := t.doc.Block(child)
-				if child != i+1 {
-					spacing = append(spacing, editor.Block{Line: t.text.LineOf(item.Start), Above: true, Height: 8, Content: documentSpacer})
+				line := t.text.LineOf(item.Start)
+				if (child != i+1 || depth > 0) && line > 0 && !t.blankLine(line-1) {
+					addSpacing(line, true, 4)
 				}
 				t.item(child, item, ordinal, depth, width)
 				ordinal++
@@ -113,7 +133,14 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 				}})
 			}
 		case parser.CodeBlock:
+			for line := first; line <= last; line++ {
+				delete(listBlanks, line)
+			}
 			t.codeBlock(b, first, last)
+			if !b.Fenced {
+				addSpacing(first, true, codePaddingY)
+				addSpacing(last, false, codePaddingY)
+			}
 		case parser.Table:
 			t.table(i)
 			i = b.Next - 1
@@ -126,13 +153,41 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 		return cmp.Compare(b.End, a.End)
 	})
 	p.state.SetReplacements(t.marks)
-	t.paragraphSpacing()
+	for line, level := range headingStarts {
+		if line > 0 && !t.blankLine(line-1) {
+			gap := headingTightBefore[level-1]
+			if headingEnds[line-1] != 0 {
+				gap = 12
+			}
+			addSpacing(line, true, gap)
+		}
+	}
+	lineCount := t.text.LineCount()
+	for line, level := range headingEnds {
+		if line+1 < lineCount && !t.blankLine(line+1) && headingStarts[line+1] == 0 {
+			addSpacing(line, false, headingAfter[level-1])
+		}
+	}
+	for line, kind := range heavyStarts {
+		if borderedBlock(kind) && line > 0 && !t.blankLine(line-1) && headingEnds[line-1] == 0 {
+			addSpacing(line, true, 12)
+		}
+	}
+	for line, kind := range heavyEnds {
+		if borderedBlock(kind) && line+1 < lineCount && !t.blankLine(line+1) && headingStarts[line+1] == 0 && !borderedBlock(heavyStarts[line+1]) {
+			addSpacing(line, false, 12)
+		}
+	}
+	t.paragraphSpacing(headingStarts, headingEnds, heavyStarts, heavyEnds, listBlanks, paragraphBlanks)
 	p.state.SetLineStyles(t.lines)
 	for _, quote := range t.paint.quotes {
 		spacing = append(spacing,
 			editor.Block{Line: quote.first, Above: true, Height: quotePaddingY, Content: documentSpacer},
 			editor.Block{Line: quote.last, Height: quotePaddingY, Content: documentSpacer},
 		)
+	}
+	if !key.touch && t.text.Len() > 0 {
+		addSpacing(lineCount-1, false, 96)
 	}
 	p.state.SetBlocks(spacing)
 	p.inputMethod.gutters = t.gutters
@@ -149,21 +204,44 @@ func documentSpacer(_ *ui.Context, e ui.Element, b editor.Block) {
 	e.Height(b.Height)
 }
 
-func (t *typesetter) paragraphSpacing() {
-	for i := 1; i < t.doc.Len(); i++ {
-		b := t.doc.Block(i)
-		if b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Parent != 0 {
+var (
+	headingBlankBefore = [...]float32{36, 32, 24, 20, 16, 16}
+	headingTightBefore = [...]float32{32, 28, 20, 16, 12, 12}
+	headingAfter       = [...]float32{12, 8, 8, 8, 4, 4}
+)
+
+func borderedBlock(kind parser.Kind) bool {
+	return kind == parser.Table || kind == parser.CodeBlock
+}
+
+func (t *typesetter) blankLine(line int) bool {
+	return strings.TrimSpace(t.text.Line(line)) == ""
+}
+
+func (t *typesetter) paragraphSpacing(headingStarts, headingEnds map[int]int, heavyStarts, heavyEnds map[int]parser.Kind, listBlanks, paragraphBlanks map[int]bool) {
+	previous := -1
+	for line := 0; line < t.text.LineCount(); line++ {
+		if !t.blankLine(line) {
+			previous = line
 			continue
 		}
-		line := t.text.LineOf(b.Start)
-		if line == 0 || t.text.Line(line-1) != "" {
-			continue
-		}
+		nextHeading, prevHeading := headingStarts[line+1], headingEnds[previous]
 		gap := float32(theme.ParagraphGap)
-		if b.Kind == parser.Heading {
-			gap = [...]float32{32, 28, 22, 20, 18, 16}[b.Level-1]
+		switch {
+		case nextHeading != 0 && prevHeading != 0:
+			gap = 12
+		case nextHeading != 0:
+			gap = headingBlankBefore[nextHeading-1]
+		case line == previous+1 && prevHeading != 0:
+			gap = headingAfter[prevHeading-1]
+		case heavyStarts[line+1] != 0 || heavyEnds[line-1] != 0:
+			gap = 20
+		case listBlanks[line]:
+			gap = 12
+		case !paragraphBlanks[line]:
+			continue
 		}
-		t.lines = append(t.lines, editor.LineStyle{Line: line - 1, Font: ui.Font{Size: gap}, LineHeight: 1})
+		t.lines = append(t.lines, editor.LineStyle{Line: line, Font: ui.Font{Size: gap}, LineHeight: 1})
 	}
 }
 
@@ -171,7 +249,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 	depth := quoteDepth(t.doc, b)
 	last = quoteLastLine(t.text, last, depth)
 	if depth == 1 {
-		t.paint.quotes = append(t.paint.quotes, blockRule{first, last})
+		t.paint.quotes = append(t.paint.quotes, blockRule{first: first, last: last})
 	}
 	for line := first; line <= last; line++ {
 		at := t.text.LineStart(line)
@@ -183,7 +261,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 		}
 		if depth == 1 {
 			t.lines = append(t.lines, editor.LineStyle{
-				Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.CodeSize}, LineHeight: 1.4,
+				Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.CodeSize}, LineHeight: theme.CodeLeading,
 			})
 		}
 		if start < 0 {
@@ -201,7 +279,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 }
 
 func (t *typesetter) codeBlock(b *parser.Block, first, last int) {
-	t.paint.boxes = append(t.paint.boxes, blockRule{first: first, last: last})
+	t.paint.boxes = append(t.paint.boxes, blockRule{first: first, last: last, padded: !b.Fenced})
 	from, to := first, last
 	if b.Fenced {
 		from++

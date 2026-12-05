@@ -12,7 +12,12 @@ func readingColumnWidth(width float32) float32 {
 	return max(1, width-readingColumnLeft-16)
 }
 
-type blockRule struct{ first, last int }
+const codePaddingY = 12
+
+type blockRule struct {
+	first, last int
+	padded      bool
+}
 type textRule struct {
 	start, end int
 	under      bool
@@ -37,19 +42,23 @@ type documentPaint struct {
 
 func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 	st := &p.state
-	scroll := st.ScrollY()
+	text := st.Buffer.Snapshot()
 	for _, q := range p.decoration.quotes {
-		top, end := st.LineTop(q.first)-scroll, st.LineTop(q.last+1)-scroll
-		if end <= 0 || top >= float64(r.H) {
+		firstRow, okFirst := st.Rect(text.LineStart(q.first))
+		lastRow, okLast := st.Rect(text.LineEnd(q.last))
+		if !okFirst || !okLast {
+			continue
+		}
+		top, end := firstRow.Y-quotePaddingY, lastRow.Y+lastRow.H+quotePaddingY
+		if end <= 0 || top >= r.H {
 			continue
 		}
 		painter.Fill(ui.Rect{
-			X: r.X + readingColumnLeft, Y: r.Y + float32(top) + 2,
-			W: readingColumnWidth(r.W), H: max(0, float32(end-top)-4),
+			X: r.X + readingColumnLeft, Y: r.Y + top + 2,
+			W: readingColumnWidth(r.W), H: max(0, end-top-4),
 		}, p.decoration.quoteColor, 0)
 	}
 	first, last := st.VisibleLines()
-	text := st.Buffer.Snapshot()
 	for _, code := range p.decoration.codeBackgrounds {
 		line := text.LineOf(code.start)
 		if line < first || line > last {
@@ -89,6 +98,10 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 			continue
 		}
 		y, end := r.Y+firstRow.Y, r.Y+lastRow.Y+lastRow.H
+		if b.padded {
+			y -= codePaddingY
+			end += codePaddingY
+		}
 		painter.Stroke(ui.Rect{X: x, Y: y, W: readingColumnWidth(r.W), H: max(1, end-y)}, p.decoration.border, 6, 1)
 	}
 	for i := range p.decoration.marks {

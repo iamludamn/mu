@@ -111,7 +111,7 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 	if a.text != want {
 		t.Fatalf("Shift+Return produced %q, want %q", a.text, want)
 	}
-	if quotes := p.decoration.quotes; len(quotes) != 1 || quotes[0] != (blockRule{0, 3}) {
+	if quotes := p.decoration.quotes; len(quotes) != 1 || quotes[0] != (blockRule{first: 0, last: 3}) {
 		t.Fatalf("quote background does not span every line: %v", quotes)
 	}
 	for line := range 4 {
@@ -508,7 +508,7 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 				}
 			}
 		}
-		if bounds.Dx() != 120 || bounds.Dy() != 60 || math.Abs(float64(bounds.Min.X+bounds.Max.X)-float64(2*body.X+body.W)) > 2 {
+		if bounds.Dx() != 120 || bounds.Dy() != 60 || math.Abs(float64(bounds.Min.X+bounds.Max.X)-float64(2*(body.X+readingColumnLeft)+readingColumnWidth(body.W))) > 2 {
 			t.Fatalf("image %v not centered at its original size in %+v", bounds, body)
 		}
 	}

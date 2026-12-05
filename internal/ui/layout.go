@@ -41,7 +41,8 @@ func (v viewport) noteMeasure() float32 {
 	// Keep compact windows close to the edges. Beyond that, each margin
 	// takes a fifth of the added width and the text gets the other three.
 	margin := max(18, (v.width-360)/5)
-	return max(1, v.width-2*margin)
+	const maxDesktopMeasure = 720
+	return min(maxDesktopMeasure, max(1, v.width-2*margin))
 }
 
 func (a *App) View(c *ui.Context) {

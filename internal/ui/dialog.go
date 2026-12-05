@@ -28,6 +28,7 @@ func (kind dialogKind) confirmation() bool { return kind == deleteItem || kind =
 type dialog struct {
 	open      bool
 	kind      dialogKind
+	page      palettePage
 	target    string
 	input     string
 	token     string

@@ -53,3 +53,46 @@ func TestPaletteLimitsRecentNotesWhenEmpty(t *testing.T) {
 		t.Fatalf("opened %q, want Note 01.md", app.current)
 	}
 }
+
+func TestPaletteNestedThemeAndSoundPages(t *testing.T) {
+	app, tt := writingTest(t, "# Hello")
+	app.sound.onPlay = func(string, keySoundKind) {}
+
+	tt.Key(commandKey(), ui.KeyK)
+	for _, r := range app.dialog.results {
+		if r.title == "Use Stone palette" || r.title == "Keyboard sound: Thocky" {
+			t.Fatalf("empty top-level palette should not flatten %q", r.title)
+		}
+	}
+
+	// Open Color palette sub-page, go back with Backspace, then re-open and pick Stone.
+	tt.Type("Color palette")
+	tt.Key(0, ui.KeyEnter)
+	if !app.dialog.open || app.dialog.page != paletteThemes {
+		t.Fatalf("expected paletteThemes open, got open=%t page=%d", app.dialog.open, app.dialog.page)
+	}
+	tt.Key(0, ui.KeyBackspace)
+	if !app.dialog.open || app.dialog.page != paletteRoot {
+		t.Fatalf("expected Backspace to return to paletteRoot, got open=%t page=%d", app.dialog.open, app.dialog.page)
+	}
+	tt.Type("Color palette")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("Stone")
+	tt.Key(0, ui.KeyEnter)
+	if app.dialog.open || app.palette.Name != "Stone" {
+		t.Fatalf("expected Stone selected and palette closed, got open=%t palette=%s", app.dialog.open, app.palette.Name)
+	}
+
+	// Open Keyboard sound sub-page and pick Creamy.
+	tt.Key(commandKey(), ui.KeyK)
+	tt.Type("Keyboard sound")
+	tt.Key(0, ui.KeyEnter)
+	if !app.dialog.open || app.dialog.page != paletteSounds {
+		t.Fatalf("expected paletteSounds open, got open=%t page=%d", app.dialog.open, app.dialog.page)
+	}
+	tt.Type("Creamy")
+	tt.Key(0, ui.KeyEnter)
+	if app.dialog.open || app.Session().KeySound != keySoundCreamy {
+		t.Fatalf("expected Creamy selected and palette closed, got open=%t sound=%q", app.dialog.open, app.Session().KeySound)
+	}
+}

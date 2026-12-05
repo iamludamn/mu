@@ -11,16 +11,33 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
+type palettePage uint8
+
+const (
+	paletteRoot palettePage = iota
+	paletteThemes
+	paletteSounds
+)
+
 type command struct {
 	title, hint string
 	image       *ui.SVG
 	score       int
+	keepOpen    bool
 	run         func()
 }
 
 func (a *App) openPalette() {
 	a.picker = false
-	a.dialog = dialog{open: true, kind: palette, focus: true}
+	a.dialog = dialog{open: true, kind: palette, page: paletteRoot, focus: true}
+	a.filterCommands()
+}
+
+func (a *App) openPalettePage(page palettePage) {
+	d := &a.dialog
+	d.page = page
+	d.input = ""
+	d.focus = true
 	a.filterCommands()
 }
 
@@ -30,11 +47,49 @@ func (a *App) filterCommands() {
 	d := &a.dialog
 	d.results = nil
 	query := strings.ToLower(strings.TrimSpace(d.input))
-	add := func(title, hint, match string, image *ui.SVG, run func()) {
+	add := func(title, hint, match string, image *ui.SVG, keepOpen bool, run func()) {
 		if score, ok := fuzzy(strings.ToLower(match), query); ok {
-			d.results = append(d.results, command{title, hint, image, score, run})
+			d.results = append(d.results, command{title, hint, image, score, keepOpen, run})
 		}
 	}
+	initialSelection := 0
+	switch d.page {
+	case paletteThemes:
+		for _, p := range theme.Palettes {
+			iconImg := sunIcon
+			hint := ""
+			if p == a.palette {
+				iconImg = checkIcon
+				hint = "Current"
+				if query == "" {
+					initialSelection = len(d.results)
+				}
+			}
+			add(p.Name, hint, p.Name+" palette theme 主题 配色", iconImg, false, func() { a.setAppearance(p, a.dark) })
+		}
+		slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
+		d.selection = initialSelection
+		d.list.ScrollIntoView(d.selection)
+		return
+	case paletteSounds:
+		for _, name := range keySoundNames {
+			iconImg := settingsIcon
+			hint := ""
+			if name == a.keySound {
+				iconImg = checkIcon
+				hint = "Current"
+				if query == "" {
+					initialSelection = len(d.results)
+				}
+			}
+			add(name, hint, name+" keyboard sound 键盘声 音效", iconImg, false, func() { a.setKeySound(name) })
+		}
+		slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
+		d.selection = initialSelection
+		d.list.ScrollIntoView(d.selection)
+		return
+	}
+
 	notesAdded := 0
 	for _, e := range a.catalog.Search("", store.ByModified) {
 		if e.Dir {
@@ -56,36 +111,44 @@ func (a *App) filterCommands() {
 			dir = detail
 		}
 		before := len(d.results)
-		add(e.Title(), dir, e.Title()+" "+e.Path, fileIcon, func() {
+		add(e.Title(), dir, e.Title()+" "+e.Path, fileIcon, false, func() {
 			a.report(a.open(e.Path))
 		})
 		if len(d.results) > before {
 			notesAdded++
 		}
 	}
-	add("New note", shortcut("N"), "New note", composeIcon, a.newNote)
+	add("New note", shortcut("N"), "New note", composeIcon, false, a.newNote)
 	if !a.home {
-		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, a.insertTable)
-		add("Back to library", shortcut("\\"), "Back to library", homeIcon, a.showHome)
+		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, false, a.insertTable)
+		add("Back to library", shortcut("\\"), "Back to library", homeIcon, false, a.showHome)
 	}
 	label, image := "Switch to dark mode", moonIcon
 	if a.dark {
 		label, image = "Switch to light mode", sunIcon
 	}
-	add(label, "", label, image, a.toggleTheme)
+	add(label, "", label, image, false, a.toggleTheme)
+	add("Color palette", a.palette.Name+" ›", "Color palette theme 主题 配色", sunIcon, true, func() {
+		a.openPalettePage(paletteThemes)
+	})
+	add("Keyboard sound", a.keySound+" ›", "Keyboard sound 键盘声 音效", settingsIcon, true, func() {
+		a.openPalettePage(paletteSounds)
+	})
 	if a.cloud.stateFile != "" {
-		add("Cloud sync", "", "Cloud sync settings", cloudIcon, func() { a.form(cloudSettings, "") })
+		add("Cloud sync", "", "Cloud sync settings", cloudIcon, false, func() { a.form(cloudSettings, "") })
 	}
-	for _, p := range theme.Palettes {
-		if p != a.palette {
-			label := "Use " + p.Name + " palette"
-			add(label, "", label, sunIcon, func() { a.setAppearance(p, a.dark) })
+	if query != "" {
+		for _, p := range theme.Palettes {
+			if p != a.palette {
+				label := "Use " + p.Name + " palette"
+				add(label, "", label, sunIcon, false, func() { a.setAppearance(p, a.dark) })
+			}
 		}
-	}
-	for _, name := range keySoundNames {
-		if name != a.keySound {
-			label := "Keyboard sound: " + name
-			add(label, "", label+" 键盘声 音效", settingsIcon, func() { a.setKeySound(name) })
+		for _, name := range keySoundNames {
+			if name != a.keySound {
+				label := "Keyboard sound: " + name
+				add(label, "", label+" 键盘声 音效", settingsIcon, false, func() { a.setKeySound(name) })
+			}
 		}
 	}
 	slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
@@ -122,24 +185,46 @@ func (a *App) runCommand(i int) {
 	if i < 0 || i >= len(d.results) {
 		return
 	}
-	run := d.results[i].run
-	d.open = false
-	run()
+	item := d.results[i]
+	if !item.keepOpen {
+		d.open = false
+	}
+	item.run()
 }
 
 func (a *App) paletteView(c *ui.Context) {
 	t, d := c.Theme(), &a.dialog
+	placeholder := "Find a command or note…"
+	switch d.page {
+	case paletteThemes:
+		placeholder = "Choose color palette…"
+	case paletteSounds:
+		placeholder = "Choose keyboard sound…"
+	}
 	ui.Row(c).Height(52).Padding(0, 16).Gap(10).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		icon(c, searchIcon, 18, t.TextMuted)
+		if d.page != paletteRoot {
+			a.tool(c.Key("palette-back"), backIcon, "Back to commands").KeepFocus().OnClick(func() {
+				a.openPalettePage(paletteRoot)
+			})
+		} else {
+			icon(c, searchIcon, 18, t.TextMuted)
+		}
 		in := ui.TextInputBase(c.Key("command-query"), &d.input).Grow(1).Height(a.layout.target(36)).
-			FocusRing(false).CaretColor(t.Focus).FontSize(15).Label("Find a command or note").Placeholder("Find a command or note…").
+			FocusRing(false).CaretColor(t.Focus).FontSize(15).Label("Find a command or note").Placeholder(placeholder).
 			Autocorrect(false).Capitalize(ui.CapitalizeNone).ReturnKey(ui.ReturnGo)
 		if d.focus {
 			in.Focus()
 			d.focus = false
 		}
 		in.OnChange(a.filterCommands).OnSubmit(func() { a.runCommand(d.selection) }).OnTextKey(func(k ui.TextKey) bool {
-			if k.Mods != 0 || len(d.results) == 0 {
+			if k.Mods != 0 {
+				return false
+			}
+			if d.page != paletteRoot && (k.Key == ui.KeyEscape || k.Key == ui.KeyBackspace && d.input == "") {
+				a.openPalettePage(paletteRoot)
+				return true
+			}
+			if len(d.results) == 0 {
 				return false
 			}
 			switch k.Key {
@@ -186,6 +271,11 @@ func (a *App) paletteView(c *ui.Context) {
 	}
 	ui.Row(c).Padding(7, 15).Gap(16).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 		mono(c, "↑ ↓  Select")
-		mono(c, "↵  Open")
+		if d.page != paletteRoot {
+			mono(c, "↵  Apply")
+			mono(c, "⌫  Back")
+		} else {
+			mono(c, "↵  Open")
+		}
 	})
 }

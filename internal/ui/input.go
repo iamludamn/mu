@@ -15,18 +15,19 @@ import (
 // Native text services count UTF-16 units. Keep their provisional document
 // separate so a save, including a background/close flush, only sees commits.
 type textInput struct {
-	state      *editor.State
-	stored     *editor.Buffer
-	marked     *ui.TextInputRange
-	original   editor.Selection
-	viewport   *compositionViewport
-	width      float32
-	gutters    map[int]string
-	quotePads  map[int][]editor.Inlay
-	writeKey   func(string) bool
-	inCode     func(int) bool
-	onKeySound func(keySoundKind)
-	onSlash    func()
+	state          *editor.State
+	stored         *editor.Buffer
+	marked         *ui.TextInputRange
+	original       editor.Selection
+	viewport       *compositionViewport
+	width          float32
+	gutters        map[int]string
+	quotePads      map[int][]editor.Inlay
+	writeKey       func(string) bool
+	inCode         func(int) bool
+	onKeySound     func(keySoundKind)
+	onSlash        func()
+	layoutDocument func() bool
 
 	cached  *editor.Buffer
 	version uint64
@@ -43,10 +44,15 @@ type compositionViewport struct {
 
 func (in *textInput) switchBuffer(buffer *editor.Buffer) {
 	if in.viewport == nil && in.state.ViewportHeight() > 0 {
-		first, last := in.state.VisibleLines()
-		in.viewport = &compositionViewport{first, last, in.state.ScrollY() - in.state.LineTop(first)}
+		scroll := in.state.ScrollY()
+		first := in.lineAt(scroll)
+		last := in.lineAt(scroll + in.state.ViewportHeight())
+		in.viewport = &compositionViewport{first, last, scroll - in.state.LineTop(first)}
 	}
 	in.state.Buffer = buffer
+	// Bind the buffer before editing it so mygo follows the edit and installs
+	// its syntax highlighter before measuring the new text.
+	in.state.Selection()
 }
 
 func (in *textInput) restoreViewport() {
@@ -393,7 +399,30 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 	return ui.ShapeRichText(spans, font, max(1, wrapWidth)), mapping
 }
 
+// AppKit can ask for geometry immediately after any text or selection change.
+func (in *textInput) prepareGeometry() {
+	changed := in.layoutDocument != nil && in.layoutDocument()
+	in.restoreViewport()
+	if !changed {
+		return
+	}
+	// Match the editor's reveal margin when an input callback moves the
+	// caret onto a new row, before the view has a chance to scroll to it.
+	st := in.state
+	h := st.ViewportHeight()
+	if caret, ok := st.Rect(st.Cursor()); ok && h > 0 {
+		margin := min(writingScrollMargin*float64(st.Font.Size*st.LineHeight), max(0, (h-float64(caret.H))/2))
+		top, bottom := float64(caret.Y)-margin, float64(caret.Y+caret.H)+margin
+		if top < 0 {
+			st.SetScrollY(st.ScrollY() + top)
+		} else if bottom > h {
+			st.SetScrollY(st.ScrollY() + bottom - h)
+		}
+	}
+}
+
 func (in *textInput) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputRange, bool) {
+	in.prepareGeometry()
 	a, z := in.bytes(r)
 	cr, ok := in.state.Rect(a)
 	viewH := float32(in.state.ViewportHeight())
@@ -401,19 +430,35 @@ func (in *textInput) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputR
 		return ui.Rect{}, r, false
 	}
 	if z > a {
-		if last, ok := in.state.Rect(z); ok && last.Y == cr.Y {
-			cr.W = max(1, last.X-cr.X)
-		} else {
-			z = a
+		// AppKit wants the first visual row and the portion of the range
+		// it covers. At a soft wrap, the boundary caret is on the next row.
+		text := in.state.Buffer.Snapshot()
+		z = min(z, text.LineEnd(text.LineOf(a)))
+		line := in.text()[a:z]
+		if end, ok := in.state.Rect(z); !ok || end.Y != cr.Y {
+			n := sort.Search(ui.UTF16Len(line)+1, func(i int) bool {
+				r, ok := in.state.Rect(a + ui.UTF16ByteOffset(line, i))
+				return !ok || r.Y > cr.Y
+			})
+			z = a + ui.UTF16ByteOffset(line, max(0, n-1))
+		}
+		if end, ok := in.state.Rect(z); ok && z > a {
+			cr.W = max(1, end.X-cr.X, cr.X-end.X)
+			cr.X = min(cr.X, end.X)
 		}
 	}
 	return cr, in.units(a, z), true
 }
 
+func (in *textInput) lineAt(y float64) int {
+	return max(0, sort.Search(in.state.Buffer.LineCount(), func(i int) bool {
+		return in.state.LineTop(i) > y
+	})-1)
+}
+
 func (in *textInput) IndexForPoint(point ui.Point) (int, bool) {
-	y := float64(point.Y) + in.state.ScrollY()
-	n := in.state.Buffer.LineCount()
-	line := max(0, sort.Search(n, func(i int) bool { return in.state.LineTop(i) > y })-1)
+	in.prepareGeometry()
+	line := in.lineAt(float64(point.Y) + in.state.ScrollY())
 	lay, m := in.lineGeometry(line)
 	start, ok := in.state.Rect(in.state.Buffer.Offset(editor.Pos{Line: line}))
 	if !ok {

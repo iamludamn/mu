@@ -16,6 +16,8 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
+const writingScrollMargin = 3
+
 type page struct {
 	pathCopiedUntil      time.Time
 	cell                 *cellInput
@@ -54,7 +56,7 @@ func newPage(body string) *page {
 		Buffer: buffer, Label: "Note body", Placeholder: "Write your first line…", SoftWrap: true,
 		LineNumbers: editor.LineNumbersOff, Whitespace: editor.WhitespaceNone, LineHeight: theme.Leading,
 		NoActiveLine: true, NoAutoClose: true, NoFolding: true, NoIndentGuides: true,
-		NoScrollbars: true, NoScrollPastEnd: true, NoDefinitionClick: true, NoPointerHover: true,
+		NoScrollbars: true, NoScrollPastEnd: true, ScrollMargin: writingScrollMargin, NoDefinitionClick: true, NoPointerHover: true,
 	}}
 	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey, inCode: p.inCode}
 	p.markdown.Set(buffer.String())
@@ -157,18 +159,11 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 	ui.Column(c.Key(a.current)).Width(width).FillHeight().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, left).Children(func() {
 		contentWidth := max(1, min(measure, width-left-gutter))
 		p.inputMethod.width = contentWidth
-		k := pageLayout{
-			version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: contentWidth,
-			taskTarget: a.layout.target(20), focused: st.Focused(), theme: scheme.Editor,
+		p.inputMethod.layoutDocument = func() bool {
+			return p.layoutDocument(contentWidth, a.layout.target(20), scheme, a.follow)
 		}
-		if !p.ready || k != p.last {
-			if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {
-				p.markdown.Set(st.Buffer.String())
-				p.indexHeadings()
-			}
-			p.typeset(c, k, scheme, a.follow)
-			p.ready, p.last = true, k
-		}
+		p.inputMethod.layoutDocument()
+		focused := p.last.focused
 		ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip().Children(func() {
 			p.inputMethod.restoreViewport()
 			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
@@ -181,7 +176,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 						ZIndex(-1).IgnoreInput(true).Draw(p.drawQuoteBackgrounds)
 				})
 			}
-			if st.Focused() != k.focused {
+			if st.Focused() != focused {
 				c.Invalidate()
 			}
 			if (a.focusEditor || p.refocusBody) && !a.dialog.open {
@@ -198,6 +193,26 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 		}
 	})
 	a.edited()
+}
+
+// layoutDocument serves both the rendered editor and synchronous text input
+// queries between frames. Replacement widgets are built later by editor.View.
+func (p *page) layoutDocument(width, taskTarget float32, scheme theme.Scheme, follow func(string, ui.Services)) bool {
+	st := &p.state
+	k := pageLayout{
+		version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: width,
+		taskTarget: taskTarget, focused: st.Focused(), theme: scheme.Editor,
+	}
+	if p.ready && k == p.last {
+		return false
+	}
+	if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {
+		p.markdown.Set(p.inputMethod.text())
+		p.indexHeadings()
+	}
+	p.typeset(k, scheme, follow)
+	p.ready, p.last = true, k
+	return true
 }
 
 func (a *App) follow(dest string, services ui.Services) {

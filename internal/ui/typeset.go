@@ -26,7 +26,6 @@ type typesetter struct {
 	doc     *parser.Document
 	text    editor.Snapshot
 	key     pageLayout
-	c       *ui.Context
 	scheme  theme.Scheme
 	follow  func(string, ui.Services)
 	marks   []editor.Replacement
@@ -37,8 +36,8 @@ type typesetter struct {
 	tints   []editor.TextBackground
 }
 
-func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
-	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, c: c, scheme: scheme, follow: follow, gutters: map[int]string{}}
+func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
+	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, scheme: scheme, follow: follow, gutters: map[int]string{}}
 	var spacing []editor.Block
 	for i := 1; i < t.doc.Len(); i++ {
 		b := t.doc.Block(i)
@@ -463,7 +462,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			if def, ok := t.doc.Footnote(v.Text); ok && !(t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End) {
 				pos := t.doc.Block(def).Start
 				p := t.page
-				w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Size: 11, Font: theme.Mono})
+				w, _ := ui.ShapeText(v.Text, ui.Font{Family: theme.Mono, Size: 11}, 0).Size()
 				t.marks = append(t.marks, editor.Replacement{Start: v.Start, End: v.End, Width: w + 5, Interactive: true, Label: "Footnote " + v.Text,
 					Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 						e.Children(func() {
@@ -533,7 +532,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			if label == "" || t.text.LineOf(v.Start) != t.text.LineOf(v.End) {
 				continue
 			}
-			w, _ := t.c.MeasureText(0, ui.Span{Text: label, Font: font.Family, Size: font.Size, Weight: font.Weight})
+			w, _ := ui.ShapeText(label, font, 0).Size()
 			// A long link keeps the editor's normal wrapping and editable source.
 			if w > t.key.width-32 {
 				continue
@@ -585,7 +584,7 @@ func (t *typesetter) codeSpan(v parser.Inline, font ui.Font) bool {
 		return false
 	}
 	size := font.Size * inlineCodeScale
-	w, _ := t.c.MeasureText(0, ui.Span{Text: v.Text, Font: theme.Mono, Size: size})
+	w, _ := ui.ShapeText(v.Text, ui.Font{Family: theme.Mono, Size: size}, 0).Size()
 	if w+2*inlineCodePad > t.key.width-26 {
 		return false
 	}

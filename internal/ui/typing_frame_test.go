@@ -124,3 +124,127 @@ func TestCompositionKeepsScrolledParagraphInPlace(t *testing.T) {
 		t.Fatalf("new composition lines did not scroll into view: %+v", caret)
 	}
 }
+
+func TestSynchronousCompositionGeometry(t *testing.T) {
+	for _, tc := range []struct{ name, before, after string }{
+		{"list", "12. Writing ", " **bold**"},
+		{"heading", "## Writing ", " ##"},
+		{"quote", "> Writing ", " today"},
+		{"wrapped", strings.Repeat("A wrapped paragraph keeps going. ", 5), " today"},
+		{"after bold", "**Bold** ", " **more**"},
+		{"inside bold", "**Bold ", " text**"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix := strings.Repeat("## 河岸\n\n> 雾刚散开。\n\n- "+strings.Repeat("沿河散步的记录和水声。", 7)+"\n\n", 16)
+			note := prefix + tc.before + tc.after + "\n\n" + strings.Repeat("下一段。\n\n", 16)
+			app := writingApp(t, note)
+			tt := ui.NewTester(app.View, 720, 740)
+			p := app.page
+			in := p.inputMethod
+			at := len(prefix + tc.before)
+			p.state.Select(at, at)
+			tt.Frame()
+			bounds := func(r ui.TextInputRange) ui.Rect {
+				t.Helper()
+				got, used, ok := in.BoundsForRange(r)
+				if !ok || used != r {
+					t.Fatalf("range %v has no visible bounds (used %v, scroll %.1f)", r, used, p.state.ScrollY())
+				}
+				return got
+			}
+			checkFrame := func(before ui.Rect) {
+				t.Helper()
+				tt.Frame()
+				after, ok := p.state.Rect(p.state.Cursor())
+				if !ok || before.X-after.X > 1 || after.X-before.X > 1 || before.Y-after.Y > 1 || after.Y-before.Y > 1 || before.H != after.H {
+					t.Fatalf("synchronous bounds %+v, after frame %+v", before, after)
+				}
+			}
+			want := bounds(in.Selection().Range)
+			if p.state.ScrollY() <= 0 {
+				t.Fatal("fixture needs a scrolled viewport")
+			}
+			for _, s := range []string{"w", "wo", "wo'm"} {
+				sel := ui.TextInputRange{Start: len(s), End: len(s)}
+				in.SetMarkedText(nil, s, sel)
+				got := bounds(in.Selection().Range)
+				// Centering can absorb a glyph's advance into the quote padding.
+				advances := got.X > want.X || tc.name == "quote" && got.X == want.X
+				if !advances || got.Y-want.Y > 1 || want.Y-got.Y > 1 {
+					t.Fatalf("composition %q moved from %+v to %+v", s, want, got)
+				}
+				m, _ := in.MarkedRange()
+				if marked := bounds(m); marked.X >= got.X || marked.W <= 1 {
+					t.Fatalf("marked range %+v, caret %+v", marked, got)
+				}
+				checkFrame(got)
+				want = got
+			}
+			in.ReplaceText(nil, "我")
+			got := bounds(in.Selection().Range)
+			if end := p.state.Cursor(); p.state.Buffer.String()[end-len("我"):end] != "我" {
+				t.Fatal("caret should follow the committed character")
+			}
+			checkFrame(got)
+		})
+	}
+}
+
+func TestSynchronousInputGeometryAcrossRows(t *testing.T) {
+	note := "Latin中文\n\n" + strings.Repeat("Body paragraph.\n\n", 24)
+	app := writingApp(t, note)
+	tt := ui.NewTester(app.View, 540, 560)
+	p := app.page
+	in := p.inputMethod
+	caret := func() ui.Rect {
+		t.Helper()
+		r := in.Selection().Range
+		got, used, ok := in.BoundsForRange(r)
+		if !ok || used != r || got.Y < -1 || float64(got.Y+got.H) > p.state.ViewportHeight()+1 {
+			t.Fatalf("caret %v is outside the viewport: %+v (ok %v)", r, got, ok)
+		}
+		return got
+	}
+	checkFrame := func(before ui.Rect) {
+		t.Helper()
+		tt.Frame()
+		after := caret()
+		if before.X-after.X > 1 || after.X-before.X > 1 || before.Y-after.Y > 1 || after.Y-before.Y > 1 {
+			t.Fatalf("synchronous caret %+v, after frame %+v", before, after)
+		}
+	}
+
+	in.SetTextSelection(ui.TextInputRange{Start: 5, End: 5})
+	in.ReplaceText(nil, "新")
+	if got := p.state.Buffer.String(); !strings.HasPrefix(got, "Latin 新中文") || in.Selection().Range.End != 7 {
+		t.Fatalf("spacing commit put the caret at %v, document prefix %q", in.Selection(), p.state.Buffer.Line(0))
+	}
+	checkFrame(caret())
+	in.SetMarkedText(nil, "OS", ui.TextInputRange{Start: 2, End: 2})
+	in.UnmarkText()
+	if got := p.state.Buffer.Line(0); got != "Latin 新 OS 中文" || in.Selection().Range.End != 10 {
+		t.Fatalf("unmark put the caret at %v, line %q", in.Selection(), got)
+	}
+	checkFrame(caret())
+
+	start := p.state.Buffer.Snapshot().LineStart(4)
+	r := in.units(start, start)
+	in.SetTextSelection(r)
+	composition := strings.Repeat("pinyin ", 18)
+	in.SetMarkedText(nil, composition, ui.TextInputRange{Start: 2, End: 2})
+	m, _ := in.MarkedRange()
+	rect, actual, ok := in.BoundsForRange(m)
+	if !ok || actual.Start != m.Start || actual.End <= m.Start || actual.End >= m.End || rect.W <= 1 {
+		t.Fatalf("wrapped range %v returned %+v, actual %v, visible %v", m, rect, actual, ok)
+	}
+	pos := caret()
+	if hit, ok := in.IndexForPoint(ui.Point{X: pos.X, Y: pos.Y + pos.H/2}); !ok || hit != m.Start+2 {
+		t.Fatalf("caret round-trip got %d, visible %v, want %d", hit, ok, m.Start+2)
+	}
+	checkFrame(pos)
+
+	line := p.state.Buffer.LineCount() - 4
+	at := p.state.Buffer.Snapshot().LineStart(line)
+	in.SetTextSelection(in.units(at, at))
+	checkFrame(caret())
+}

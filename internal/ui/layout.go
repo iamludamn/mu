@@ -97,8 +97,9 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 		}
 		content := a.layout
 		content.width = max(1, sheetWidth-2*sheetBorder)
+		bar := c.TitleBar()
 		topInset := sheetInset
-		if hasMacWindowControls(c.TitleBar()) {
+		if hasMacWindowControls(bar) {
 			topInset /= c.Zoom()
 		}
 		safeTop, _, _, _ := c.SafeArea()
@@ -115,6 +116,12 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 			}
 			a.outlineToggle(c, content)
 		})
+		if !a.layout.touch {
+			// The shell shows around the sheet and between it and the sidebar.
+			// Give its exposed title-bar area the same window gestures.
+			ui.Box(c.Key("note-title-edge")).Absolute().Left(0).Right(0).Top(0).
+				Height(max(topInset, bar.Height-safeTop)).DragWindow()
+		}
 		if progress > 0.001 {
 			a.documentOutline(c, sidebarWidth, progress)
 		}

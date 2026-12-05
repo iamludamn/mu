@@ -45,9 +45,13 @@ func (a *App) noteNav(c *ui.Context, width, sheetLeft, sheetTop, safeRight float
 	right := max(10*scale, bar.Right-safeRight-sheetInset+6*scale)
 	nav := ui.Row(c.Key("note-nav")).Height(height).AlignItems(ui.Center).Padding(0, right, bottom, left).Gap(3*scale).Shrink(0).
 		BorderWidth(0, 0, sheetBorder, 0).BorderColor(t.Text.Alpha(.05))
+	if !a.layout.touch {
+		// Keep the title bar interactive above the narrow sidebar's dismissal layer.
+		nav.DragWindow().ZIndex(4)
+	}
 	nav.Children(func() {
 		toolButton(c.Key("home"), backIcon, "Back to library", buttonSize, 15*scale).KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
-		ui.Box(c).Grow(1).FillHeight().DragWindow()
+		ui.Box(c).Grow(1)
 		if a.layout.touch && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
 			done.Children(func() { ui.Text(c, "Done").FontSize(14).FontWeight(600) }).OnClick(func() {

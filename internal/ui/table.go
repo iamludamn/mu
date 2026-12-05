@@ -131,14 +131,18 @@ func (t *typesetter) table(i int) {
 									}
 								case ui.InputText:
 									field.silentChange = false
+									field.skipSpacing = false
 								case ui.InputCommand:
 									field.pasteLiteral = ev.Text == "pasteAndMatchStyle"
+									field.skipSpacing = true
 								case ui.InputKeyDown:
 									field.pasteLiteral = false
 									field.silentChange = ev.Mods&(ui.Cmd|ui.Ctrl) != 0
+									field.skipSpacing = field.silentChange || ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete
 								}
 							}).
 								OnPaste(func(clipboard string) bool {
+									field.skipSpacing = true
 									dest, ok := linkDestination(clipboard)
 									if !ok || field.pasteLiteral {
 										return false
@@ -147,13 +151,21 @@ func (t *typesetter) table(i int) {
 									return true
 								}).
 								OnChange(func() {
-									if !field.composing && field.saved != field.text {
+									if !in.Composing() && field.saved != field.text {
+										anchor, caret := in.TextAnchorCaret()
+										if !field.skipSpacing && anchor == caret {
+											field.spaceCommit(caret)
+											if field.spacingCaret != 0 {
+												c.Invalidate()
+											}
+										}
 										p.writeCell(field, field.text)
 										if p.onKeySound != nil && !field.silentChange {
 											p.onKeySound(keyNormal)
 										}
 									}
 									field.silentChange = false
+									field.skipSpacing = false
 								}).
 								OnTextKey(func(k ui.TextKey) bool {
 									if p.onKeySound != nil && (k.Mods == 0 || k.Mods == ui.Shift) {
@@ -176,6 +188,10 @@ func (t *typesetter) table(i int) {
 									m.EditItems()
 								})
 							field.composing = in.Composing()
+							if field.spacingCaret != 0 {
+								in.SetTextSelection(field.spacingCaret, field.spacingCaret)
+								field.spacingCaret = 0
+							}
 							if field.composeKeyUp && field.composing && !field.composeSeen && p.onKeySound != nil {
 								p.onKeySound(keyNormal)
 							}

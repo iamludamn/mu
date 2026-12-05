@@ -56,7 +56,7 @@ func newPage(body string) *page {
 		NoActiveLine: true, NoAutoClose: true, NoFolding: true, NoIndentGuides: true,
 		NoScrollbars: true, NoScrollPastEnd: true, NoDefinitionClick: true, NoPointerHover: true,
 	}}
-	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey}
+	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey, inCode: p.inCode}
 	p.markdown.Set(buffer.String())
 	p.indexHeadings()
 	if p.markdown.Len() > 1 {
@@ -129,6 +129,9 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 			return true
 		}
 		if ev.Kind == ui.InputText && ev.Text == " " && p.writeKey(" ") {
+			return true
+		}
+		if ev.Kind == ui.InputText && ev.Text != "" && p.inputMethod.insertSpaced(ev.Text) {
 			return true
 		}
 		backspace := ev.Kind == ui.InputKeyDown && ev.Mods == 0 && ev.Key == ui.KeyBackspace || ev.Kind == ui.InputCommand && ev.Text == "delete"

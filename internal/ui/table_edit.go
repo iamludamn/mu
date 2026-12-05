@@ -28,6 +28,8 @@ type cellInput struct {
 	composeKeyUp     bool
 	composing        bool
 	silentChange     bool
+	skipSpacing      bool
+	spacingCaret     int
 }
 
 type gridRow struct {
@@ -235,6 +237,40 @@ func (p *page) editCell(pos cellPosition) {
 	p.cell = field
 	p.state.Select(a, a)
 	p.ready = false
+}
+
+// The widget has already applied the commit. Find its replacement using
+// the unchanged suffix after the caret, then use the bound value to keep
+// the added spaces in the widget's existing undo step.
+func (field *cellInput) spaceCommit(caretRunes int) {
+	before, after := field.saved, field.text
+	runes := []rune(after)
+	end := len(string(runes[:min(caretRunes, len(runes))]))
+	suffix := after[end:]
+	if !strings.HasSuffix(before, suffix) {
+		return
+	}
+	oldEnd := len(before) - len(suffix)
+	start := 0
+	for start < min(oldEnd, end) && before[start] == after[start] {
+		start++
+	}
+	for start < end && !utf8.RuneStart(after[start]) {
+		start--
+	}
+	if start == end {
+		return
+	}
+	// A cell starts in inline Markdown, including when its first token is
+	// an HTML tag or the text looks like a block marker.
+	const prefix = "cell "
+	source := prefix + after
+	offsets := spacingOffsets(source, len(prefix)+start, len(prefix)+end, true)
+	if len(offsets) != 0 {
+		caret := len(prefix) + end
+		field.text = insertSpacing(source, len(prefix), len(source), offsets, &caret)
+		field.spacingCaret = utf8.RuneCountInString(field.text[:caret-len(prefix)])
+	}
 }
 
 func (p *page) writeCell(field *cellInput, value string) {

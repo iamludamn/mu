@@ -434,7 +434,7 @@ func TestNativeRepositionDuringMark(t *testing.T) {
 	in.SetMarkedText(nil, "\u4e2d", ui.TextInputRange{Start: 1, End: 1})
 	in.SetTextSelection(ui.TextInputRange{Start: 3, End: 3})
 	in.ReplaceText(nil, "\u3002")
-	if s := in.stored.String(); s != "A\u4e2dB\u3002" {
+	if s := in.stored.String(); s != "A 中 B。" {
 		t.Fatalf("moving the native caret redirected a later edit to the stale composition: %q", s)
 	}
 }

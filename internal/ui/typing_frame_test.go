@@ -56,7 +56,7 @@ func TestQuoteStaysInPlaceDuringComposition(t *testing.T) {
 	tt.Compose("nin", 3)
 	tt.Type("您")
 	check()
-	if got := app.page.state.Buffer.String(); got != note[:at]+"a您"+note[at:] {
+	if got := app.page.state.Buffer.String(); got != note[:at]+"a 您 "+note[at:] {
 		t.Fatal("expected composition to commit at the caret")
 	}
 }

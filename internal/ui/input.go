@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ type textInput struct {
 	gutters    map[int]string
 	quotePads  map[int][]editor.Inlay
 	writeKey   func(string) bool
+	inCode     func(int) bool
 	onKeySound func(keySoundKind)
 	onSlash    func()
 
@@ -90,7 +92,7 @@ func (in *textInput) Selection() ui.TextInputSelection {
 func (in *textInput) SetTextSelection(r ui.TextInputRange) {
 	a, z := in.bytes(r)
 	if m := in.marked; m != nil && (min(r.Start, r.End) < m.Start || max(r.Start, r.End) > m.End) {
-		in.UnmarkText()
+		in.commitMarkedText(&a, &z)
 	}
 	in.state.Select(a, z)
 }
@@ -164,6 +166,8 @@ func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
 		in.state.Buffer.Edit(editor.Edit{Start: a, End: z, Text: s})
 		at := a + len(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n"))
 		in.state.Select(at, at)
+		m := in.units(a, at)
+		in.marked = &m
 		in.UnmarkText()
 		return
 	}
@@ -171,7 +175,9 @@ func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
 		in.state.Select(a, z)
 	}
 	if s != "" {
-		in.state.Insert(s)
+		if !in.insertSpaced(s) {
+			in.state.Insert(s)
+		}
 		if strings.HasSuffix(s, "/") && in.onSlash != nil {
 			in.onSlash()
 		}
@@ -183,12 +189,62 @@ func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
 	}
 }
 
+// insertSpaced handles a typing commit only when it needs spaces. The
+// editor's regular input path still handles the other typing events.
+func (in *textInput) insertSpaced(s string) bool {
+	if in.marked != nil || s == "" {
+		return false
+	}
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	snapshot := in.state.Buffer.Snapshot()
+	selections := in.state.Selections()
+	primary := slices.Index(selections, in.state.Selection())
+	edits := make([]editor.Edit, 0, len(selections))
+	delta := 0
+	spaced := false
+	for i, selection := range selections {
+		start, end := selection.Start(), selection.End()
+		commit := s
+		caret := start + len(s)
+		left, _ := utf8.DecodeLastRuneInString(snapshot.Slice(max(0, start-utf8.UTFMax), start))
+		right, _ := utf8.DecodeRuneInString(snapshot.Slice(end, min(snapshot.Len(), end+utf8.UTFMax)))
+		if hasSpacingBoundary(left, s, right) && (in.inCode == nil || !in.inCode(snapshot.LineOf(start))) {
+			before := in.text()
+			after := before[:start] + s + before[end:]
+			if offsets := spacingOffsets(after, start, caret, true); len(offsets) != 0 {
+				commit = insertSpacing(after, start, caret, offsets, &caret)
+				spaced = true
+			}
+		}
+		edits = append(edits, editor.Edit{Start: start, End: end, Text: commit})
+		selections[i] = editor.Selection{Anchor: caret + delta, Head: caret + delta}
+		delta += len(commit) - (end - start)
+	}
+	if !spaced {
+		return false
+	}
+	in.state.Buffer.Edit(edits...)
+	setSpacingSelections(in.state, selections, primary)
+	return true
+}
+
 func (in *textInput) UnmarkText() {
+	in.commitMarkedText()
+}
+
+func (in *textInput) commitMarkedText(positions ...*int) {
 	if in.marked == nil {
 		return
 	}
 	sel := in.state.Selection()
 	before, after := in.stored.String(), in.text()
+	start, end := in.bytes(*in.marked)
+	if start < end && after != before {
+		offsets := spacingOffsets(after, start, end, true)
+		if len(offsets) > 0 {
+			after = insertSpacing(after, 0, len(after), offsets, append(positions, &sel.Anchor, &sel.Head)...)
+		}
+	}
 	in.switchBuffer(in.stored)
 	in.marked = nil
 	// Apply only the replacement to the original buffer. Its undo history,

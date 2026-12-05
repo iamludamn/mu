@@ -134,6 +134,9 @@ func (a *App) filterCommands() {
 	add("Keyboard sound", a.keySound+" ›", "Keyboard sound 键盘声 音效", settingsIcon, true, func() {
 		a.openPalettePage(paletteSounds)
 	})
+	if !a.home {
+		add("Format CJK spacing", "", "Format CJK spacing 中英文空格 盘古 排版 格式化", composeIcon, false, a.formatCJKSpacing)
+	}
 	if a.cloud.stateFile != "" {
 		add("Cloud sync", "", "Cloud sync settings", cloudIcon, false, func() { a.form(cloudSettings, "") })
 	}

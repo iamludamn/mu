@@ -33,23 +33,23 @@ func TestTimelineCalendarAndGrid(t *testing.T) {
 	}
 	notes := []store.Entry{{Modified: day}, {Modified: day.Add(-time.Hour)}, {Modified: day.Add(-2 * time.Hour)}, {Modified: day.AddDate(0, 0, -8)}}
 	grid := libraryGrid{}
-	want := []libraryRow{{"Today", -1, 1}, {"Yesterday", 1, 3}, {"Previous 30 days", 3, 4}}
+	want := []libraryRow{{"Today", 0, 1}, {"Yesterday", 1, 3}, {"Previous 30 days", 3, 4}}
 	if got := grid.arrange(notes, 2, store.ByModified, dates); !slices.Equal(got, want) {
 		t.Fatalf("card groups: %+v", got)
 	}
 	rows := grid.arrange(notes, 1, store.ByModified, dates)
-	if len(rows) != 5 || rows[1].heading != "" || rows[2].heading != "Yesterday" {
+	if len(rows) != 4 || rows[1].heading != "Yesterday" || rows[2].heading != "" {
 		t.Fatal(rows)
 	}
 	rows = grid.arrange(notes, 1, store.ByModified, datesAt(day.AddDate(0, 0, 1)))
-	if rows[1].heading != "Yesterday" {
+	if rows[0].heading != "Yesterday" {
 		t.Fatal("did not roll over at midnight", rows)
 	}
 	future := store.Entry{Modified: day.AddDate(1, 0, 0)}
 	grid = libraryGrid{}
 	rows = grid.arrange([]store.Entry{future, notes[0]}, 2, store.ByModified, dates)
-	if !slices.Equal(rows, []libraryRow{{"", -1, 0}, {"Future dates", 0, 1}, {"Today", 1, 2}}) {
-		t.Fatal("a future timestamp displaced the blank note or duplicated Today", rows)
+	if !slices.Equal(rows, []libraryRow{{"Future dates", 0, 1}, {"Today", 1, 2}}) {
+		t.Fatal("a future timestamp should start its own group", rows)
 	}
 	for _, tc := range []struct {
 		at   time.Time
@@ -99,7 +99,7 @@ func TestQuickCreateAndChronology(t *testing.T) {
 	click("New note")
 	first := a.current
 	if _, focused := tt.TextCaret(); !focused || a.home || a.dialog.open || a.text != "" || first == "A.md" {
-		t.Fatal("empty card did not immediately enter writing")
+		t.Fatal("New note did not immediately enter writing")
 	}
 	tt.Type("# Afternoon by the River\n\nWait for the tide to turn.")
 	click("Switch notes")

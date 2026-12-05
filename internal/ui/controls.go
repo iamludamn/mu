@@ -23,7 +23,6 @@ var (
 	listIcon     = glyph(`<path d="M8.5 6h12m-12 6h12m-12 6h12M3.5 6h.5m-.5 6h.5m-.5 6h.5"/>`)
 	filterIcon   = glyph(`<path d="M3 4.5h18L14 13v6l-4 2v-8z"/>`)
 	fileIcon     = glyph(`<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h5"/>`)
-	cardFileIcon = glyph(`<path d="M5 3h9l6 6v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v6h6"/>`)
 	chevronIcon  = glyph(`<path d="m6 10 6 6 6-6"/>`)
 	composeIcon  = glyph(`<path d="M12 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 15l1-4 7.6-7.6a1.4 1.4 0 0 1 2 2L13 12.9z"/>`)
 	sortIcon     = glyph(`<path d="M4 6h11M4 11h8M4 16h5m9-9v13m-3-3 3 3 3-3"/>`)

@@ -376,7 +376,7 @@ func TestMarksFollowInlineFaces(t *testing.T) {
 	tt.Frame()
 	layout, mapping := p.inputMethod.lineGeometry(0)
 	x := layout.Caret(sort.SearchInts(mapping, strings.Index(raw, "tide"))).X
-	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Font: theme.BodyStrongFont(), Weight: theme.BodyStrongWeight}, {Text: " and tide."}}
+	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Weight: 700}, {Text: " and tide."}}
 	expected := ui.ShapeRichText(spans, p.state.Font, p.inputMethod.width-12).Caret(len("Here is MMMMM WWWWW and ")).X
 	if math.Abs(float64(x-expected)) > 1 {
 		t.Fatalf("strike starts at %g, formatted text starts at %g", x, expected)
@@ -655,17 +655,16 @@ func TestProseStrongClickAndEdit(t *testing.T) {
 	p := app.page
 	p.state.Select(len(raw), len(raw))
 	tt.Frame()
-	if len(p.decoration.strong) != 1 {
-		t.Fatalf("refined spans: %+v", p.decoration.strong)
-	}
-	span := p.decoration.strong[0]
+	start := strings.Index(raw, "构建")
+	want := start + len("构建")
 	before := p.state.LineTop(1)
 	body, ok := tt.Find("Note body")
-	r, positioned := p.state.Rect(span.start)
+	r, positioned := p.state.Rect(start)
 	if !ok || !positioned {
 		t.Fatal("missing bold span geometry")
 	}
-	x, y := body.X+r.X+span.width*0.40, body.Y+r.Y+r.H/2
+	target := caretRect(t, &p.state, want)
+	x, y := body.X+target.X, body.Y+target.Y+target.H/2
 	tt.Press(body.X+8, y)
 	tt.Move(x, y)
 	tt.Release(x, y)
@@ -675,11 +674,11 @@ func TestProseStrongClickAndEdit(t *testing.T) {
 	p.state.Select(len(raw), len(raw))
 	tt.Frame()
 	tt.ClickAt(x, y)
-	if want := span.start + len("构建"); p.state.Cursor() != want {
+	if p.state.Cursor() != want {
 		t.Fatalf("clicked caret at %d, want %d", p.state.Cursor(), want)
 	}
-	if len(p.decoration.strong) != 0 || p.state.LineTop(1) != before {
-		t.Fatalf("editing span changed row height or kept the replacement: %v → %v", before, p.state.LineTop(1))
+	if p.state.LineTop(1) != before {
+		t.Fatalf("editing span changed row height: %v → %v", before, p.state.LineTop(1))
 	}
 	caret, ok := p.state.Rect(p.state.Cursor())
 	if !ok || caret.Y != r.Y || caret.H != r.H {
@@ -695,23 +694,6 @@ func TestProseStrongClickAndEdit(t *testing.T) {
 	}
 }
 
-func TestProseStrongKeepsNestedAndWrappedTextNative(t *testing.T) {
-	for _, raw := range []string{
-		"**[a link](https://example.com)**",
-		"**a `code` span**",
-		"**some *emphasis***",
-		"*outer **bold** emphasis*",
-		"**" + strings.Repeat("构建频率 OS ", 20) + "尾**",
-	} {
-		app, tt := writingTest(t, raw+"\n\nend")
-		app.page.state.Select(len(raw)+5, len(raw)+5)
-		tt.Frame()
-		if len(app.page.decoration.strong) != 0 {
-			t.Errorf("%q used a refined replacement", raw)
-		}
-	}
-}
-
 func TestProseStrongSharesBodyBaseline(t *testing.T) {
 	const raw = "H **H** H\nnext"
 	app, tt := writingTest(t, raw)
@@ -720,13 +702,12 @@ func TestProseStrongSharesBodyBaseline(t *testing.T) {
 	p.state.Select(len(raw), len(raw))
 	tt.Frame()
 	body, ok := tt.Find("Note body")
-	if !ok || len(p.decoration.strong) != 1 {
-		t.Fatal("missing note body or refined span")
+	if !ok {
+		t.Fatal("missing note body")
 	}
-	spans := p.decoration.strong[0]
 	im := tt.Image()
 	var bottom int
-	for _, at := range []int{0, spans.start, strings.LastIndex(raw, "H")} {
+	for _, at := range []int{0, strings.Index(raw, "**") + 2, strings.LastIndex(raw, "H")} {
 		r, ok := p.state.Rect(at)
 		if !ok {
 			t.Fatalf("missing row geometry at byte %d", at)
@@ -740,5 +721,85 @@ func TestProseStrongSharesBodyBaseline(t *testing.T) {
 			t.Fatalf("H at byte %d ends at pixel %d, want %d", at, ink.Max.Y, bottom)
 		}
 		bottom = ink.Max.Y
+	}
+}
+
+func TestListMarkerEditingKeepsTextAligned(t *testing.T) {
+	for _, markers := range [][4]string{{"1. ", "2. ", "3. ", "4. "}, {"9. ", "10. ", "11. ", "12. "}, {"- ", "- ", "- ", "- "}, {"* ", "* ", "* ", "* "}, {"- [ ] ", "- [ ] ", "- [ ] ", "- [ ] "}} {
+		t.Run(markers[0], func(t *testing.T) {
+			raw := markers[0] + "Runner\n" + markers[1] + "MacOS\n" + strings.Repeat(" ", len(strings.TrimSuffix(markers[1], "[ ] "))) + "continuation\n" + markers[2] + "Binary\n" + markers[3] + "Plugin\n"
+			a, tt := writingTest(t, raw)
+			st := &a.page.state
+			names := []string{"Runner", "MacOS", "continuation", "Binary", "Plugin"}
+			positions := make([]int, len(names))
+			for i, name := range names {
+				positions[i] = strings.Index(raw, name)
+			}
+			st.Select(len(raw), len(raw))
+			tt.Frame()
+			want := caretRect(t, st, positions[0])
+			for at := positions[1] - len(markers[1]); at <= positions[1]; at++ {
+				st.Select(at, at)
+				tt.Frame()
+				for i, pos := range positions {
+					if got := caretRect(t, st, pos); math.Abs(float64(got.X-want.X)) > 1 {
+						t.Errorf("caret at %d, %s starts at %.2f, want %.2f", at, names[i], got.X, want.X)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestBoldEditingKeepsTextGeometry(t *testing.T) {
+	for _, prefix := range []string{"", "2. ", "- ", "> "} {
+		t.Run(prefix+"prose", func(t *testing.T) {
+			raw := prefix + "Before **多OS 多架构** and **构建频率** after.\n"
+			a, tt := writingTest(t, raw)
+			st := &a.page.state
+			st.Select(len(raw), len(raw))
+			tt.Frame()
+			samples := []string{"Before", "多OS", "多架构", " and", "构建频率", " after"}
+			before := make([]ui.Rect, len(samples))
+			for i, s := range samples {
+				before[i] = caretRect(t, st, strings.Index(raw, s))
+			}
+			for _, word := range []string{"多架构", "构建频率"} {
+				at := strings.Index(raw, word) + len("构")
+				st.Select(at, at)
+				tt.Frame()
+				for i, sample := range samples {
+					if got := caretRect(t, st, strings.Index(raw, sample)); got != before[i] {
+						t.Errorf("caret in %s moved %s from %+v to %+v", word, sample, before[i], got)
+					}
+				}
+			}
+		})
+	}
+}
+
+func caretRect(t *testing.T, st *editor.State, at int) ui.Rect {
+	t.Helper()
+	r, ok := st.Rect(at)
+	if !ok {
+		t.Fatalf("no caret rectangle at byte %d", at)
+	}
+	return r
+}
+
+func TestHeadingDelimiterEditingKeepsTitleGeometry(t *testing.T) {
+	const raw = "## Heading\n\nNext"
+	a, tt := writingTest(t, raw)
+	st := &a.page.state
+	st.Select(len(raw), len(raw))
+	tt.Frame()
+	title := strings.Index(raw, "Heading")
+	want := caretRect(t, st, title)
+	for at := 0; at <= title; at++ {
+		st.Select(at, at)
+		tt.Frame()
+		if got := caretRect(t, st, title); got != want {
+			t.Errorf("caret at %d moved title from %+v to %+v", at, want, got)
+		}
 	}
 }

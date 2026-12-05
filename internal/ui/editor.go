@@ -22,7 +22,6 @@ type page struct {
 	slash                slashMenu
 	cue                  styleCue
 	refocusBody          bool
-	selectingBody        bool
 	state                editor.State
 	input                ui.Handle
 	markdown             *parser.Document
@@ -43,7 +42,6 @@ type pageLayout struct {
 	buffer     *editor.Buffer
 	caret      editor.Selection
 	width      float32
-	multiCaret bool
 	taskTarget float32
 	focused    bool
 	theme      *editor.Theme
@@ -118,19 +116,6 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 				p.inputMethod.UnmarkText()
 			}
 		}
-		switch ev.Kind {
-		case ui.InputPointerDown:
-			p.selectingBody = ev.Button == 0
-			if p.selectingBody {
-				p.revealStrongAt(ev.X, ev.Y)
-			}
-		case ui.InputPointerMove:
-			if p.selectingBody {
-				p.revealStrongAt(ev.X, ev.Y)
-			}
-		case ui.InputPointerUp:
-			p.selectingBody = false
-		}
 		if ev.Kind == ui.InputKeyDown && p.styleKey(ev.Key, ev.Mods) {
 			return true
 		}
@@ -171,7 +156,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 		p.inputMethod.width = contentWidth
 		k := pageLayout{
 			version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: contentWidth,
-			taskTarget: a.layout.target(20), focused: st.Focused(), theme: scheme.Editor, multiCaret: len(st.Selections()) > 1,
+			taskTarget: a.layout.target(20), focused: st.Focused(), theme: scheme.Editor,
 		}
 		if !p.ready || k != p.last {
 			if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {

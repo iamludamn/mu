@@ -45,11 +45,10 @@ func LoadSatoshi(configDir string) {
 	}
 }
 
-// BodyStrongFont leaves Han fallback to Core Text on macOS. An explicit
-// PingFang SC cascade entry resolves medium and bold to the same face.
-func BodyStrongFont() string {
+// ProseFont lets Core Text select the weight of the Han fallback on macOS.
+var ProseFont = func() string {
 	if runtime.GOOS == "darwin" {
 		return "Satoshi, system-ui"
 	}
-	return ProseFont
-}
+	return "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
+}()

@@ -6,18 +6,16 @@ import (
 )
 
 const (
-	Measure          = 560
-	BodySize         = 15.5
-	BodyStrongWeight = 600
-	Leading          = 27.0 / BodySize
-	ParagraphGap     = 16
-	CodeSize         = 13
-	CodeLeading      = 21.0 / CodeSize
-	Radius           = 6
-	UIFont           = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-	ProseFont        = "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
-	TableFont        = "Charter, Iowan Old Style, Georgia, Liberation Serif, Source Han Serif CN, serif"
-	Mono             = "monospace, Noto Sans Mono CJK SC, PingFang SC"
+	Measure      = 560
+	BodySize     = 15.5
+	Leading      = 27.0 / BodySize
+	ParagraphGap = 16
+	CodeSize     = 13
+	CodeLeading  = 21.0 / CodeSize
+	Radius       = 6
+	UIFont       = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
+	TableFont    = "Charter, Iowan Old Style, Georgia, Liberation Serif, Source Han Serif CN, serif"
+	Mono         = "monospace, Noto Sans Mono CJK SC, PingFang SC"
 )
 
 var HeadingSize = [...]float32{28, 22, 19, 16.5, 15.5, 14.5}

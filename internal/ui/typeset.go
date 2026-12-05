@@ -62,7 +62,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 			// until the writer types the first character of the child item.
 			if setext && b.Level == 2 && t.doc.Block(b.Parent).Kind == parser.Item && t.editingLine(last+1) &&
 				strings.TrimLeft(t.text.Line(last+1), " >\t") == "- " {
-				t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}, false)
+				t.inlines(t.doc.Inlines(i), t.page.state.Font)
 				continue
 			}
 			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 650}
@@ -70,7 +70,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
 			if hasText {
-				t.delimiter(b.Start, min(pos, b.Start+b.Level+1))
+				t.delimiter(b.Start, min(pos, b.Start+b.Level+1), font)
 				if first == last && pos > b.Start {
 					// Only closing hashes and their one separator are markup.
 					// Other spaces need their glyph advances for the caret.
@@ -85,17 +85,18 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 			if setext && onlyMarker(strings.TrimLeft(t.text.Line(last+1), " >\t"), "=-") {
 				t.foldLine(last + 1)
 			}
-			t.inlines(t.doc.Inlines(i), font, false)
+			t.inlines(t.doc.Inlines(i), font)
 		case parser.Paragraph:
-			t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}, b.Parent == 0)
+			t.inlines(t.doc.Inlines(i), t.page.state.Font)
 		case parser.List:
 			ordinal := b.Number
+			depth, width := t.listGutter(i, b)
 			for child := i + 1; child < b.Next; child = t.doc.Block(child).Next {
 				item := t.doc.Block(child)
 				if child != i+1 {
 					spacing = append(spacing, editor.Block{Line: t.text.LineOf(item.Start), Above: true, Height: 8, Content: documentSpacer})
 				}
-				t.item(child, item, ordinal)
+				t.item(child, item, ordinal, depth, width)
 				ordinal++
 			}
 		case parser.Quote:
@@ -251,11 +252,24 @@ func (t *typesetter) hide(a, z int) {
 
 // Reveal a structural prefix when the caret is before it. At its other edge
 // Backspace removes the prefix explicitly, without joining the previous line.
-func (t *typesetter) delimiter(a, z int) {
-	if t.key.focused && t.key.caret.Empty() && t.key.caret.Head == a {
+func (t *typesetter) delimiter(a, z int, font ui.Font) {
+	if z <= a || t.editingPrefix(a, z) {
 		return
 	}
-	t.hide(a, z)
+	// Reserve the same advance as the editable heading prefix.
+	width, _ := ui.ShapeText(t.text.Slice(a, z), font, 0).Size()
+	t.prefixSpace(a, z, width)
+}
+
+func (t *typesetter) editingPrefix(a, z int) bool {
+	s := t.key.caret
+	return t.key.focused && s.End() >= a && s.Start() < z
+}
+
+func (t *typesetter) prefixSpace(a, z int, width float32) {
+	if width > 0 {
+		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Width: width, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
+	}
 }
 
 func (t *typesetter) foldLine(line int) {
@@ -264,7 +278,38 @@ func (t *typesetter) foldLine(line int) {
 	}
 }
 
-func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
+// Use one gutter per list, including when the displayed numbering crosses
+// a digit boundary or the source numbering is wider than its displayed form.
+func (t *typesetter) listGutter(index int, list *parser.Block) (depth int, width float32) {
+	for parent := list.Parent; parent > 0; parent = t.doc.Block(parent).Parent {
+		if t.doc.Block(parent).Kind == parser.Item {
+			depth++
+		}
+	}
+	width = float32(24 + depth*12)
+	if !list.Ordered {
+		return
+	}
+	font := t.page.state.Font
+	ordinal := list.Number
+	for child := index + 1; child < list.Next; child = t.doc.Block(child).Next {
+		item := t.doc.Block(child)
+		mark := strconv.Itoa(ordinal) + string(item.Marker)
+		if len(mark) > 2 {
+			w, _ := ui.ShapeText(mark, font, 0).Size()
+			width = max(width, w+7)
+		}
+		raw := t.text.Slice(item.Start, t.text.LineEnd(t.text.LineOf(item.Start)))
+		if cut := strings.IndexAny(raw, " 	"); cut >= 1 {
+			w, _ := ui.ShapeText(raw[:cut+1], font, 0).Size()
+			width = max(width, w)
+		}
+		ordinal++
+	}
+	return
+}
+
+func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width float32) {
 	start := b.Start
 	end := t.text.LineEnd(t.text.LineOf(start))
 	s := t.text.Slice(start, end)
@@ -286,18 +331,9 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 	}
 	if task == parser.NoTask {
 		stop := start + cut + 1
-		if t.key.focused && t.key.caret.Start() < stop && t.key.caret.End() >= start {
-			return
-		}
 		mark := s[:cut]
 		if b.Ordered {
 			mark = strconv.Itoa(ordinal) + string(b.Marker)
-		}
-		depth := 0
-		for parent := b.Parent; parent > 0; parent = t.doc.Block(parent).Parent {
-			if t.doc.Block(parent).Kind == parser.Item {
-				depth++
-			}
 		}
 		if len(mark) == 1 && strings.ContainsAny(mark, "*+-") {
 			mark = "•"
@@ -305,12 +341,14 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 				mark = "◦"
 			}
 		}
-		width := float32(24 + depth*12)
-		if len(mark) > 2 && b.Ordered {
-			w, _ := t.c.MeasureText(0, ui.Span{Text: mark, Font: theme.ProseFont, Size: theme.BodySize})
-			width = max(width, w+7)
-		}
 		t.itemContinuations(index, cut+1, width)
+		if t.editingPrefix(start, stop) {
+			// MyGo inlays are text-only. Size the one-byte separator instead,
+			// leaving each marker character and both separator edges editable.
+			rawWidth, _ := ui.ShapeText(s[:cut], t.page.state.Font, 0).Size()
+			t.prefixSpace(stop-1, stop, width-rawWidth)
+			return
+		}
 		t.marks = append(t.marks, editor.Replacement{Start: start, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
 			e.Row().Justify(ui.End).Padding(0, 7, 0, 0).Children(func() {
 				ui.Text(c, mark).SingleLine().Font(theme.ProseFont).FontSize(theme.BodySize).TextColor(c.Theme().TextMuted)
@@ -336,7 +374,7 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal int) {
 	if labelStart < len(s) && (s[labelStart] == ' ' || s[labelStart] == '\t') {
 		labelStart++
 	}
-	width := target + 4
+	width = target + 4
 	paddingEnd := len(s) - len(strings.TrimLeft(s[cut:], " \t"))
 	t.itemContinuations(index, paddingEnd, width)
 	t.marks = append(t.marks, editor.Replacement{Start: start, End: start + labelStart, Width: width, Interactive: true, Label: label,
@@ -381,11 +419,12 @@ func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
 		}
 		at := t.text.LineStart(line)
 		a, z := at+base, at+len(prefix)
-		s := t.key.caret
-		if t.key.focused && s.End() >= a && s.Start() < z {
+		if t.editingPrefix(a, z) {
+			rawWidth, _ := ui.ShapeText(t.text.Slice(a, z-1), t.page.state.Font, 0).Size()
+			t.prefixSpace(z-1, z, width-rawWidth)
 			return
 		}
-		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Width: width, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
+		t.prefixSpace(a, z, width)
 	}
 	lastLine := t.text.LineOf(item.End)
 	endsInList := false
@@ -411,13 +450,10 @@ func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
 	}
 }
 
-func (t *typesetter) inlines(in []parser.Inline, font ui.Font, bodyProse bool) {
+func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 	var under []parser.Inline
-	nestedUntil := 0
 	for k := 0; k < len(in); k++ {
 		v := in[k]
-		nested := k < nestedUntil
-		nestedUntil = max(nestedUntil, v.Next)
 		switch v.Kind {
 		case parser.Text:
 			if raw := t.text.Slice(v.Start, v.End); raw != v.Text {
@@ -469,10 +505,6 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font, bodyProse bool) {
 			run := 1
 			if v.Kind == parser.Strong {
 				run = 2
-				if bodyProse && !nested && len(under) == 0 && v.Next == k+2 && in[k+1].Kind == parser.Text && t.strongSpan(v, in[k+1], font) {
-					k++
-					continue
-				}
 			}
 			if v.Kind == parser.Code {
 				raw := t.text.Slice(v.Start, v.End)

@@ -6,21 +6,22 @@ import (
 )
 
 const (
-	Measure      = 560
-	BodySize     = 17
-	Leading      = 30.0 / BodySize
-	ParagraphGap = 16
-	CodeSize     = 13
-	CodeLeading  = 21.0 / CodeSize
-	Radius       = 6
-	UIFont       = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-	ProseFont    = "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
-	TableFont    = "Charter, Iowan Old Style, Georgia, Liberation Serif, Source Han Serif CN, serif"
-	Mono         = "monospace, Noto Sans Mono CJK SC, PingFang SC"
+	Measure          = 560
+	BodySize         = 15.5
+	BodyStrongWeight = 600
+	Leading          = 27.0 / BodySize
+	ParagraphGap     = 16
+	CodeSize         = 13
+	CodeLeading      = 21.0 / CodeSize
+	Radius           = 6
+	UIFont           = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
+	ProseFont        = "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
+	TableFont        = "Charter, Iowan Old Style, Georgia, Liberation Serif, Source Han Serif CN, serif"
+	Mono             = "monospace, Noto Sans Mono CJK SC, PingFang SC"
 )
 
-var HeadingSize = [...]float32{28, 22, 18, 17, 16, 15}
-var HeadingHeight = [...]float32{36, 30, 25, 24, 23, 22}
+var HeadingSize = [...]float32{28, 22, 19, 16.5, 15.5, 14.5}
+var HeadingHeight = [...]float32{36, 31, 27, 24, 22, 21}
 
 type Scheme struct {
 	UI      *ui.Theme
@@ -107,6 +108,7 @@ func finishScheme(t *ui.Theme, keyword, kind, call, value ui.Color) Scheme {
 	e := editor.DefaultTheme(t)
 	// Preserve RGB so MyGo treats transparency as explicit and shows the page underneath.
 	e.Background.A = 0
+	e.Text = t.Background.Mix(t.Text, 0.88)
 	for k := range e.Tokens {
 		e.Tokens[k] = editor.TokenStyle{Color: t.Text}
 	}
@@ -116,6 +118,8 @@ func finishScheme(t *ui.Theme, keyword, kind, call, value ui.Color) Scheme {
 	} {
 		e.Tokens[token] = editor.TokenStyle{Color: color}
 	}
+	e.Tokens[editor.TokenText].Color = e.Text
+	e.Tokens[editor.TokenHeading].Color = t.Text
 	e.Tokens[editor.TokenPunctuation] = editor.TokenStyle{Color: t.TextMuted}
 	e.Tokens[editor.TokenStrong] = editor.TokenStyle{Color: t.Text, Bold: true}
 	e.Tokens[editor.TokenEmphasis] = editor.TokenStyle{Color: t.Text, Italic: true}

@@ -32,7 +32,9 @@ func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom float
 		t.Fatalf("no glyphs in quote row %v", band)
 	}
 	delta := (ink.Min.X + ink.Max.X) - (band.Min.X + band.Max.X)
-	if abs := math.Abs(float64(delta) / 2); abs > 5 {
+	// Centering uses whole monospace spaces. Ink bearings and pixel
+	// rounding can add another point at the smaller prose size.
+	if abs := math.Abs(float64(delta) / 2); abs > 6 {
 		t.Errorf("glyphs at %v are %.1f points from the center of %v", ink, abs, band)
 	}
 	return ink

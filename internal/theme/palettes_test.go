@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestSlateAndStoneTextContrast(t *testing.T) {
@@ -38,4 +39,28 @@ func luminance(c ui.Color) float64 {
 		return math.Pow((v+0.055)/1.055, 2.4)
 	}
 	return 0.2126*linear(c.R) + 0.7152*linear(c.G) + 0.0722*linear(c.B)
+}
+
+func TestProseHierarchyAndInk(t *testing.T) {
+	if BodySize != 15.5 || HeadingSize[2]-BodySize < 3 {
+		t.Fatalf("body %g and H3 %g are too close", float32(BodySize), HeadingSize[2])
+	}
+	for i := 1; i < len(HeadingSize); i++ {
+		if HeadingSize[i] >= HeadingSize[i-1] {
+			t.Fatalf("heading sizes do not decrease: %v", HeadingSize)
+		}
+	}
+	for _, p := range []*Palette{Classic, Stone, Slate} {
+		for _, s := range []Scheme{p.Light, p.Dark} {
+			ink := s.UI.Text
+			if s.Editor.Text == ink || s.Editor.Tokens[editor.TokenText].Color != s.Editor.Text ||
+				s.Editor.Tokens[editor.TokenHeading].Color != ink || s.Editor.Tokens[editor.TokenStrong].Color != ink {
+				t.Errorf("%s: expected softened prose and full-ink headings and strong text", p.Name)
+			}
+			a, b := luminance(s.Editor.Text), luminance(s.UI.Background)
+			if ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05); ratio < 4.5 {
+				t.Errorf("%s: prose has %.2f:1 contrast on its canvas", p.Name, ratio)
+			}
+		}
+	}
 }

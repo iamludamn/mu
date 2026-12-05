@@ -31,6 +31,11 @@ func slateScheme(dark bool) Scheme {
 	t.Inverse, t.InverseText = s50, s900
 
 	s := finishScheme(t, t.Text, kind, call, value)
+	if !dark {
+		// Keep at least 4.5:1 prose contrast on the light Slate canvas.
+		s.Editor.Text = t.Background.Mix(t.Text, 0.93)
+		s.Editor.Tokens[editor.TokenText].Color = s.Editor.Text
+	}
 	t.Selection = selection
 	s.Editor.Selection, s.Editor.InactiveSelection = selection, selection.Alpha(0.65)
 	s.Editor.Match, s.Editor.CurrentMatch = selection.Alpha(0.65), selection

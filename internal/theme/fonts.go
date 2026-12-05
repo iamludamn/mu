@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -42,4 +43,13 @@ func LoadSatoshi(configDir string) {
 			log.Printf("Could not load %s: %v", name, err)
 		}
 	}
+}
+
+// BodyStrongFont leaves Han fallback to Core Text on macOS. An explicit
+// PingFang SC cascade entry resolves medium and bold to the same face.
+func BodyStrongFont() string {
+	if runtime.GOOS == "darwin" {
+		return "Satoshi, system-ui"
+	}
+	return ProseFont
 }

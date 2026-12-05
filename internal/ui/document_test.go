@@ -73,7 +73,7 @@ func TestDocumentTypesetting(t *testing.T) {
 	for i, want := range theme.HeadingSize {
 		found := false
 		for _, s := range p.state.LineStyles() {
-			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == 700 && s.Font.Family == theme.ProseFont {
+			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == 650 && s.Font.Family == theme.ProseFont {
 				found = true
 			}
 		}
@@ -376,7 +376,7 @@ func TestMarksFollowInlineFaces(t *testing.T) {
 	tt.Frame()
 	layout, mapping := p.inputMethod.lineGeometry(0)
 	x := layout.Caret(sort.SearchInts(mapping, strings.Index(raw, "tide"))).X
-	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Weight: 700}, {Text: " and tide."}}
+	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Font: theme.BodyStrongFont(), Weight: theme.BodyStrongWeight}, {Text: " and tide."}}
 	expected := ui.ShapeRichText(spans, p.state.Font, p.inputMethod.width-12).Caret(len("Here is MMMMM WWWWW and ")).X
 	if math.Abs(float64(x-expected)) > 1 {
 		t.Fatalf("strike starts at %g, formatted text starts at %g", x, expected)
@@ -646,5 +646,99 @@ func TestStyleKeyShowsTransientCue(t *testing.T) {
 	tt.Key(commandKey(), ui.KeyE)
 	if _, ok := tt.Find("Style status: Code"); !ok {
 		t.Fatal("Cmd+E did not show Code cue")
+	}
+}
+
+func TestProseStrongClickAndEdit(t *testing.T) {
+	const raw = "正文 **构建频率 OS** 结尾\n下一行"
+	app, tt := writingTest(t, raw)
+	p := app.page
+	p.state.Select(len(raw), len(raw))
+	tt.Frame()
+	if len(p.decoration.strong) != 1 {
+		t.Fatalf("refined spans: %+v", p.decoration.strong)
+	}
+	span := p.decoration.strong[0]
+	before := p.state.LineTop(1)
+	body, ok := tt.Find("Note body")
+	r, positioned := p.state.Rect(span.start)
+	if !ok || !positioned {
+		t.Fatal("missing bold span geometry")
+	}
+	x, y := body.X+r.X+span.width*0.40, body.Y+r.Y+r.H/2
+	tt.Press(body.X+8, y)
+	tt.Move(x, y)
+	tt.Release(x, y)
+	if p.state.SelectedText() != "正文 **构建" {
+		t.Fatalf("drag selection: %q", p.state.SelectedText())
+	}
+	p.state.Select(len(raw), len(raw))
+	tt.Frame()
+	tt.ClickAt(x, y)
+	if want := span.start + len("构建"); p.state.Cursor() != want {
+		t.Fatalf("clicked caret at %d, want %d", p.state.Cursor(), want)
+	}
+	if len(p.decoration.strong) != 0 || p.state.LineTop(1) != before {
+		t.Fatalf("editing span changed row height or kept the replacement: %v → %v", before, p.state.LineTop(1))
+	}
+	caret, ok := p.state.Rect(p.state.Cursor())
+	if !ok || caret.Y != r.Y || caret.H != r.H {
+		t.Fatalf("editing changed caret row: %+v → %+v", r, caret)
+	}
+	tt.Compose("xin", 3)
+	if p.state.LineTop(1) != before {
+		t.Fatal("composition shifted the next row")
+	}
+	tt.Type("新")
+	if want := strings.Replace(raw, "构建", "构建新", 1); app.text != want {
+		t.Fatalf("typed Markdown %q, want %q", app.text, want)
+	}
+}
+
+func TestProseStrongKeepsNestedAndWrappedTextNative(t *testing.T) {
+	for _, raw := range []string{
+		"**[a link](https://example.com)**",
+		"**a `code` span**",
+		"**some *emphasis***",
+		"*outer **bold** emphasis*",
+		"**" + strings.Repeat("构建频率 OS ", 20) + "尾**",
+	} {
+		app, tt := writingTest(t, raw+"\n\nend")
+		app.page.state.Select(len(raw)+5, len(raw)+5)
+		tt.Frame()
+		if len(app.page.decoration.strong) != 0 {
+			t.Errorf("%q used a refined replacement", raw)
+		}
+	}
+}
+
+func TestProseStrongSharesBodyBaseline(t *testing.T) {
+	const raw = "H **H** H\nnext"
+	app, tt := writingTest(t, raw)
+	app.setAppearance(theme.Classic, false)
+	p := app.page
+	p.state.Select(len(raw), len(raw))
+	tt.Frame()
+	body, ok := tt.Find("Note body")
+	if !ok || len(p.decoration.strong) != 1 {
+		t.Fatal("missing note body or refined span")
+	}
+	spans := p.decoration.strong[0]
+	im := tt.Image()
+	var bottom int
+	for _, at := range []int{0, spans.start, strings.LastIndex(raw, "H")} {
+		r, ok := p.state.Rect(at)
+		if !ok {
+			t.Fatalf("missing row geometry at byte %d", at)
+		}
+		x, y := int(body.X+r.X), int(body.Y+r.Y)
+		ink := darkInk(im, image.Rect(x, y, x+int(r.H/2), y+int(r.H)))
+		if ink.Empty() {
+			t.Fatalf("no ink for H at byte %d", at)
+		}
+		if bottom != 0 && ink.Max.Y != bottom {
+			t.Fatalf("H at byte %d ends at pixel %d, want %d", at, ink.Max.Y, bottom)
+		}
+		bottom = ink.Max.Y
 	}
 }

@@ -16,6 +16,7 @@ type documentPaint struct {
 	boxes                   []blockRule
 	quotes                  []blockRule
 	marks                   []textRule
+	strong                  []proseStrong
 	ink, border, quoteColor ui.Color
 }
 

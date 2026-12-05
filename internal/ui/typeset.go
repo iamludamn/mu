@@ -49,7 +49,7 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 				if first > 0 && t.text.Line(first-1) != "" {
 					spacing = append(spacing, editor.Block{Line: first, Above: true, Height: 18, Content: documentSpacer})
 				}
-				spacing = append(spacing, editor.Block{Line: first, Height: 5, Content: documentSpacer})
+				spacing = append(spacing, editor.Block{Line: first, Height: 9, Content: documentSpacer})
 			}
 			hasText := t.doc.LineCount(i) > 0
 			var content string
@@ -62,10 +62,10 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 			// until the writer types the first character of the child item.
 			if setext && b.Level == 2 && t.doc.Block(b.Parent).Kind == parser.Item && t.editingLine(last+1) &&
 				strings.TrimLeft(t.text.Line(last+1), " >\t") == "- " {
-				t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400})
+				t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}, false)
 				continue
 			}
-			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 700}
+			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 650}
 			for line := first; line <= last; line++ {
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
@@ -85,9 +85,9 @@ func (p *page) typeset(c *ui.Context, key pageLayout, scheme theme.Scheme, follo
 			if setext && onlyMarker(strings.TrimLeft(t.text.Line(last+1), " >\t"), "=-") {
 				t.foldLine(last + 1)
 			}
-			t.inlines(t.doc.Inlines(i), font)
+			t.inlines(t.doc.Inlines(i), font, false)
 		case parser.Paragraph:
-			t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400})
+			t.inlines(t.doc.Inlines(i), ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}, b.Parent == 0)
 		case parser.List:
 			ordinal := b.Number
 			for child := i + 1; child < b.Next; child = t.doc.Block(child).Next {
@@ -411,10 +411,13 @@ func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
 	}
 }
 
-func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
+func (t *typesetter) inlines(in []parser.Inline, font ui.Font, bodyProse bool) {
 	var under []parser.Inline
+	nestedUntil := 0
 	for k := 0; k < len(in); k++ {
 		v := in[k]
+		nested := k < nestedUntil
+		nestedUntil = max(nestedUntil, v.Next)
 		switch v.Kind {
 		case parser.Text:
 			if raw := t.text.Slice(v.Start, v.End); raw != v.Text {
@@ -466,6 +469,10 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			run := 1
 			if v.Kind == parser.Strong {
 				run = 2
+				if bodyProse && !nested && len(under) == 0 && v.Next == k+2 && in[k+1].Kind == parser.Text && t.strongSpan(v, in[k+1], font) {
+					k++
+					continue
+				}
 			}
 			if v.Kind == parser.Code {
 				raw := t.text.Slice(v.Start, v.End)

@@ -1,6 +1,8 @@
 package theme
 
 import (
+	"runtime"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -10,16 +12,28 @@ const (
 	BodySize     = 15.5
 	Leading      = 27.0 / BodySize
 	ParagraphGap = 16
-	CodeSize     = 13
+	CodeSize     = 13.5
 	CodeLeading  = 21.0 / CodeSize
 	Radius       = 6
-	UIFont       = "system-ui, Inter, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif"
-	TableFont    = "Charter, Iowan Old Style, Georgia, Liberation Serif, Source Han Serif CN, serif"
-	Mono         = "monospace, Noto Sans Mono CJK SC, PingFang SC"
 )
 
-var HeadingSize = [...]float32{28, 22, 19, 16.5, 15.5, 14.5}
-var HeadingHeight = [...]float32{36, 31, 27, 24, 22, 21}
+var (
+	UIFont    = platformFont("system-ui", "system-ui, Inter, Segoe UI, Microsoft YaHei, Noto Sans CJK SC, sans-serif")
+	ProseFont = UIFont
+	TableFont = ProseFont
+	Mono      = platformFont("monospace", "SF Mono, Menlo, Consolas, PingFang SC, Noto Sans Mono CJK SC, monospace")
+)
+
+// Apple system fonts let Core Text match the requested weight in its Han cascade.
+func platformFont(apple, other string) string {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "ios" {
+		return apple
+	}
+	return other
+}
+
+var HeadingSize = [...]float32{28, 22, 18.5, 16.5, 15.5, 14.5}
+var HeadingHeight = [...]float32{36, 30, 26, 24, 22, 21}
 
 type Scheme struct {
 	UI      *ui.Theme

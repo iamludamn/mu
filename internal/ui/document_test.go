@@ -71,9 +71,13 @@ func TestDocumentTypesetting(t *testing.T) {
 	p := app.page
 	tt.Key(commandKey(), ui.KeyEnd)
 	for i, want := range theme.HeadingSize {
+		weight := 600
+		if i == 0 {
+			weight = 700
+		}
 		found := false
 		for _, s := range p.state.LineStyles() {
-			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == 650 && s.Font.Family == theme.ProseFont {
+			if s.Line == 2*i && s.Font.Size == want && s.Font.Weight == weight && s.Font.Family == theme.ProseFont && s.LineHeight == theme.HeadingHeight[i]/want {
 				found = true
 			}
 		}
@@ -117,9 +121,9 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 	}
 	for line := range 4 {
 		if !slices.ContainsFunc(p.state.LineStyles(), func(style editor.LineStyle) bool {
-			return style.Line == line && style.Font.Family == theme.Mono && style.Font.Size == theme.BodySize*inlineCodeScale
+			return style.Line == line && style.Font.Family == theme.Mono && style.Font.Size == theme.CodeSize
 		}) {
-			t.Fatalf("line %d is missing the inline code font", line)
+			t.Fatalf("line %d is missing the quote font", line)
 		}
 	}
 	if !slices.ContainsFunc(p.state.Replacements(), func(r editor.Replacement) bool {

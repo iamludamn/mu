@@ -3,6 +3,7 @@ package theme
 import (
 	"bytes"
 	"image"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -27,6 +28,43 @@ func TestProseRendersWithSystemAndBundledFallbacks(t *testing.T) {
 	italic := glyphMask("Ag", ProseFont, 400, true)
 	if len(italic) == 0 || bytes.Equal(italic, regular) {
 		t.Fatal("Latin prose lacks distinct italic glyphs")
+	}
+}
+
+func TestDefaultFontStacks(t *testing.T) {
+	for _, stack := range []struct{ name, family string }{
+		{"prose", ProseFont}, {"UI", UIFont}, {"table", TableFont}, {"code", Mono},
+	} {
+		t.Run(stack.name, func(t *testing.T) {
+			weights := []int{400}
+			if runtime.GOOS == "darwin" {
+				weights = []int{400, 600, 700}
+			}
+			for _, sample := range []struct{ text, alternate string }{
+				{"Ag", "Wy"},
+				{"构建频率", "水位变化"},
+			} {
+				var masks [][]byte
+				for _, weight := range weights {
+					mask := glyphMask(sample.text, stack.family, weight, false)
+					if len(mask) == 0 || bytes.Equal(mask, glyphMask(sample.alternate, stack.family, weight, false)) {
+						t.Fatalf("%q lacks readable glyphs at weight %d", sample.text, weight)
+					}
+					for _, previous := range masks {
+						if bytes.Equal(previous, mask) {
+							t.Fatalf("%q has identical glyphs at weight %d and a lighter weight", sample.text, weight)
+						}
+					}
+					masks = append(masks, mask)
+				}
+			}
+		})
+	}
+	for _, weight := range []int{400, 600, 700} {
+		glyphs := ui.Shape("iM", ui.Font{Family: Mono, Size: CodeSize, Weight: weight})
+		if len(glyphs) != 2 || glyphs[0].Advance != glyphs[1].Advance {
+			t.Errorf("code face is not monospaced at weight %d: %v", weight, glyphs)
+		}
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 
 const (
 	tableSize    = 14
-	tableLeading = 1.5
+	tableLeading = 1.55
 	tablePadY    = 7
 )
 
@@ -46,7 +46,7 @@ func (t *typesetter) table(i int) {
 			Family: theme.TableFont, Size: tableSize, Weight: 400, LineHeight: tableLeading,
 		}}
 		if b.Header {
-			row.font.Weight = 700
+			row.font.Weight = 600
 		}
 		for j := range t.doc.Children(r) {
 			in := t.doc.Inlines(j)

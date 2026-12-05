@@ -24,7 +24,7 @@ func darkInk(im *image.RGBA, band image.Rectangle) image.Rectangle {
 
 // Measure ink in the rendered editor independently of its text-input geometry.
 // The Classic light palette keeps the background and the glyphs distinct.
-func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom float64) image.Rectangle {
+func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom, tolerance float64) image.Rectangle {
 	t.Helper()
 	band := image.Rect(int(body.X)+readingColumnLeft, int(body.Y)+int(math.Ceil(top)), int(body.X)+readingColumnLeft+int(readingColumnWidth(body.W)), int(body.Y)+int(bottom))
 	ink := darkInk(im, band)
@@ -34,7 +34,7 @@ func checkQuoteInk(t *testing.T, im *image.RGBA, body ui.Rect, top, bottom float
 	delta := (ink.Min.X + ink.Max.X) - (band.Min.X + band.Max.X)
 	// Centering uses whole monospace spaces. Ink bearings and pixel
 	// rounding can add another point at the smaller prose size.
-	if abs := math.Abs(float64(delta) / 2); abs > 6 {
+	if abs := math.Abs(float64(delta) / 2); abs > tolerance {
 		t.Errorf("glyphs at %v are %.1f points from the center of %v", ink, abs, band)
 	}
 	return ink
@@ -60,7 +60,7 @@ func TestCenteredQuoteTypingAndClick(t *testing.T) {
 	im := tt.Image()
 	var centerY [2]float32
 	for line := range centerY {
-		ink := checkQuoteInk(t, im, body, lineTop(line), lineTop(line+1))
+		ink := checkQuoteInk(t, im, body, lineTop(line), lineTop(line+1), 6)
 		centerY[line] = float32(ink.Min.Y+ink.Max.Y)/2 - body.Y
 	}
 	firstCaret := p.inputMethod.units(len("> 靠近"), len("> 靠近"))
@@ -115,7 +115,12 @@ func TestCenteredQuoteSoftWrap(t *testing.T) {
 		}
 		row := rows[len(rows)-1].Rect
 		y := p.state.LineTop(1) + float64(row.Y)
-		last := checkQuoteInk(t, tt.Image(), body, y, y+float64(row.H))
+		tolerance := 6.0
+		if strings.HasSuffix(strings.TrimSpace(tc.text), "。") {
+			// The full-width stop leaves blank space on the right of its ink.
+			tolerance += theme.CodeSize / 4
+		}
+		last := checkQuoteInk(t, tt.Image(), body, y, y+float64(row.H), tolerance)
 		if last.Dx() > int(body.W*0.8) {
 			t.Fatal("fixture needs a distinctly shorter last row")
 		}

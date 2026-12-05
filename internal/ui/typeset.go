@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	inlineCodeScale  = 0.875
+	inlineCodeScale  = theme.CodeSize / theme.BodySize
 	inlineCodePad    = 4
 	inlineCodeRadius = 3
 	quotePaddingY    = 12
@@ -71,7 +71,11 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 					spacing = append(spacing, editor.Block{Line: last, Height: 9, Content: documentSpacer})
 				}
 			}
-			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: 650}
+			weight := 600
+			if b.Level == 1 {
+				weight = 700
+			}
+			font := ui.Font{Family: theme.ProseFont, Size: theme.HeadingSize[b.Level-1], Weight: weight}
 			for line := first; line <= last; line++ {
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
@@ -184,7 +188,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 		}
 		if depth == 1 {
 			t.lines = append(t.lines, editor.LineStyle{
-				Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.BodySize * inlineCodeScale}, LineHeight: 1.4,
+				Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.CodeSize}, LineHeight: 1.4,
 			})
 		}
 		if start < 0 {

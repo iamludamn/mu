@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -44,11 +43,3 @@ func LoadSatoshi(configDir string) {
 		}
 	}
 }
-
-// ProseFont lets Core Text select the weight of the Han fallback on macOS.
-var ProseFont = func() string {
-	if runtime.GOOS == "darwin" {
-		return "Satoshi, system-ui"
-	}
-	return "Satoshi, system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Source Han Serif CN, sans-serif"
-}()

@@ -204,6 +204,69 @@ func TestOutlineScrollsLongHeadingList(t *testing.T) {
 	}
 }
 
+func TestOutlineTicksAndHeadingHover(t *testing.T) {
+	gap := strings.Repeat("Notes from the river.\n\n", 25)
+	_, tt := writingTest(t, "# Walk\n\n## Ferry\n\n"+gap+"## Bridge\n\n"+gap+"## Town\n\n"+gap)
+	ticks := func() []uint8 {
+		t.Helper()
+		r, ok := tt.Find(outlineToggleLabel)
+		if !ok {
+			t.Fatal("missing outline toggle")
+		}
+		pixels := tt.Image()
+		x := int(r.X + r.W/2)
+		var runs []uint8
+		var drawing bool
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			red := pixels.RGBAAt(x, y).R
+			if red >= 230 {
+				drawing = false
+				continue
+			}
+			if !drawing {
+				runs = append(runs, red)
+			} else {
+				runs[len(runs)-1] = min(runs[len(runs)-1], red)
+			}
+			drawing = true
+		}
+		return runs
+	}
+	if got := ticks(); len(got) != 4 || got[0] >= got[1] {
+		t.Fatalf("expected four horizontal ticks with the first emphasized: %v", got)
+	}
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	if err := tt.Click("Bridge"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ticks(); len(got) != 4 || got[2] >= got[0] || got[2] >= got[3] {
+		t.Fatalf("expected the tick to follow the jump to Bridge: %v", got)
+	}
+	tt.Move(400, 40)
+	tt.Advance(200 * time.Millisecond)
+	hover := func(label string) (rest, mid, end color.RGBA) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("missing heading %q", label)
+		}
+		x, y := int(r.X+r.W)-10, int(r.Y+r.H/2)
+		rest = tt.Image().RGBAAt(x, y)
+		tt.Move(float32(x), float32(y))
+		tt.Advance(55 * time.Millisecond)
+		mid = tt.Image().RGBAAt(x, y)
+		tt.Advance(150 * time.Millisecond)
+		end = tt.Image().RGBAAt(x, y)
+		return rest, mid, end
+	}
+	activeRest, activeMid, activeEnd := hover("Bridge")
+	otherRest, otherMid, otherEnd := hover("Ferry")
+	if activeRest != otherRest || activeMid != otherMid || activeEnd != otherEnd ||
+		activeRest.R <= activeMid.R || activeMid.R <= activeEnd.R {
+		t.Fatalf("heading hover should fade the same way: current %v → %v → %v, other %v → %v → %v", activeRest, activeMid, activeEnd, otherRest, otherMid, otherEnd)
+	}
+}
+
 func TestNoteSheetAnimatesAroundWindowControls(t *testing.T) {
 	a := writingApp(t, "# Walk")
 	tt := ui.NewTester(a.View, 900, 700)

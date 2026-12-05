@@ -3,6 +3,7 @@ package ui
 import (
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -30,18 +31,41 @@ func (p *page) indexHeadings() {
 
 const outlineToggleLabel = "Toggle outline sidebar"
 
+func (p *page) activeHeading() int {
+	first, _ := p.state.VisibleLines()
+	return sort.Search(len(p.headings), func(i int) bool { return p.headings[i].line > first }) - 1
+}
+
 func (a *App) outlineToggle(c *ui.Context, content viewport) {
-	t := c.Theme()
+	const (
+		tickWidth = 10
+		tickGap   = 10
+		maxTicks  = 8
+	)
+	p, t := a.page, c.Theme()
+	count := max(1, min(maxTicks, len(p.headings)))
 	size := content.target(26)
-	fill := ui.Transparent
-	if a.sidebarOpen {
-		fill = t.SurfacePressed
-	}
-	buttonWithFill(c.Key("toggle-sidebar"), outlineToggleLabel, fill).
-		Attach(ui.AnchorLeft, ui.AnchorLeft).ZIndex(4).Size(min(size, content.noteGutter()), size).
+	ui.ButtonBase(c.Key("toggle-sidebar")).Label(outlineToggleLabel).Cursor(ui.CursorPointer).
+		Attach(ui.AnchorLeft, ui.AnchorLeft).ZIndex(4).Size(min(size, content.noteGutter()), max(size, float32(count*tickGap))).
 		KeepFocus().Tooltip(outlineToggleLabel+" ("+shortcut("⇧O")+")").
 		KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Expanded(a.sidebarOpen).
-		Children(func() { icon(c, outlineIcon, 15, t.TextMuted) }).OnClick(a.toggleSidebar)
+		Draw(func(paint *ui.Painter, r ui.Rect) {
+			activeTick := -1
+			if active := p.activeHeading(); active >= 0 {
+				activeTick = active * count / len(p.headings)
+			}
+			centerY := r.Y + (r.H-float32((count-1)*tickGap))/2
+			for i := range count {
+				ink, height := t.Text.Alpha(.40), float32(1)
+				if i == activeTick {
+					ink, height = t.Text.Alpha(.86), 2
+				}
+				paint.Fill(ui.Rect{
+					X: r.X + (r.W-tickWidth)/2, Y: centerY + float32(i*tickGap) - height/2,
+					W: tickWidth, H: height,
+				}, ink, 0)
+			}
+		}).OnClick(a.toggleSidebar)
 }
 
 func (a *App) toggleSidebar() {
@@ -50,9 +74,7 @@ func (a *App) toggleSidebar() {
 }
 
 func (a *App) documentOutline(c *ui.Context, width, progress float32) {
-	p, t := a.page, c.Theme()
-	first, _ := p.state.VisibleLines()
-	active := sort.Search(len(p.headings), func(i int) bool { return p.headings[i].line > first }) - 1
+	t := c.Theme()
 	ui.Column(c.Key("outline-sidebar")).Label("Outline sidebar").
 		Absolute().Left(-(1 - progress) * 12).Top(0).Bottom(0).Width(width).
 		Opacity(progress).IgnoreInput(!a.sidebarOpen).AccessHidden(!a.sidebarOpen).Children(func() {
@@ -60,7 +82,7 @@ func (a *App) documentOutline(c *ui.Context, width, progress float32) {
 		ui.Box(c).Height(max(28, bar.Height, bar.Bottom)).Shrink(0).DragWindow()
 		ui.Text(c, "OUTLINE").FontSize(11).FontWeight(600).TextColor(t.TextMuted).
 			Padding(5, 16, 8, 16).Shrink(0)
-		a.outlineTitles(c, active)
+		a.outlineTitles(c, a.page.activeHeading())
 	})
 }
 
@@ -97,19 +119,14 @@ func (a *App) outlineTitles(c *ui.Context, active int) {
 			left := 10 + float32(max(0, h.level-max(2, base)))*6
 			button := ui.ButtonBase(c.Key(h.line)).Label(h.title).Cursor(ui.CursorPointer).
 				FillWidth().MinHeight(rowH).Justify(ui.Start).Margin(gap, 0, 0, 0).Padding(top, 8, bottom, left)
-			ink := t.TextMuted
-			if button.Hovered() || i == active {
-				ink = t.Text
-			}
 			if i == active {
-				weight = 650
-				button.Current(ui.CurrentLocation).Background(t.Text.Alpha(.06)).Draw(func(paint *ui.Painter, r ui.Rect) {
-					paint.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, t.Text, 0)
-				})
+				button.Current(ui.CurrentLocation)
 			}
-			if i != active && button.Hovered() {
-				button.Background(t.Text.Alpha(.045))
+			ink, fill := t.TextMuted, ui.Transparent
+			if button.Hovered() {
+				ink, fill = t.Text, t.Text.Alpha(.045)
 			}
+			button.Radius(t.Radius).Background(button.AnimateColor("hover", fill, ui.Animation{Duration: 140 * time.Millisecond}))
 			button.Children(func() {
 				ui.Text(c, h.title).FillWidth().MinWidth(0).FontSize(size).LineHeight(lineH / size).FontWeight(weight).TextColor(ink)
 			}).OnClick(func() {

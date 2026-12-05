@@ -68,7 +68,10 @@ func (a *App) View(c *ui.Context) {
 	a.modal(c)
 }
 
-const sheetInset float32 = 8
+const (
+	sheetInset  float32 = 8
+	sheetBorder float32 = 1
+)
 
 func (v viewport) slideOver() bool {
 	return v.touch || v.width < 760
@@ -93,11 +96,16 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 			sheetWidth = a.layout.width - sheetInset - sheetLeft
 		}
 		content := a.layout
-		content.width = max(1, sheetWidth-2) // Account for the sheet border.
-		sheet.Absolute().Left(sheetLeft).Top(sheetInset).Bottom(sheetInset).Width(max(1, sheetWidth)).
-			ZIndex(2).Background(scheme.UI.Background).Radius(radius).Border(1, theme.Hairline).
+		content.width = max(1, sheetWidth-2*sheetBorder)
+		topInset := sheetInset
+		if hasMacWindowControls(c.TitleBar()) {
+			topInset /= c.Zoom()
+		}
+		safeTop, _, _, _ := c.SafeArea()
+		sheet.Absolute().Left(sheetLeft).Top(topInset).Bottom(sheetInset).Width(max(1, sheetWidth)).
+			ZIndex(2).Background(scheme.UI.Background).Radius(radius).Border(sheetBorder, theme.Hairline).
 			Shadow(0, 2, 10, 0, ui.RGB(0, 0, 0).Alpha(0.05)).Clip().Children(func() {
-			a.noteNav(c, content.width, safeLeft+sheetLeft, safeRight)
+			a.noteNav(c, content.width, safeLeft+sheetLeft, safeTop+topInset, safeRight)
 			a.messages(c, state)
 			a.workspace(c, scheme, content)
 			if slideOver && a.sidebarOpen {

@@ -24,18 +24,29 @@ func (a *App) titleDetail(e store.Entry) string {
 	return ""
 }
 
-func (a *App) noteNav(c *ui.Context, width, sheetLeft, safeRight float32) {
+func hasMacWindowControls(bar ui.TitleBar) bool {
+	return runtime.GOOS == "darwin" && bar.Left > 0 && bar.Height > 0
+}
+
+func (a *App) noteNav(c *ui.Context, width, sheetLeft, sheetTop, safeRight float32) {
 	t, bar := c.Theme(), c.TitleBar()
+	scale, bottom := float32(1), float32(0)
 	buttonSize := a.layout.target(26)
 	height := max(34, buttonSize+8)
-	if runtime.GOOS == "darwin" && bar.Left > 0 && bar.Height > 0 {
-		height = max(height, bar.Height-sheetInset)
+	if hasMacWindowControls(bar) {
+		scale = 1 / c.Zoom()
+		buttonSize *= scale
+		height = bar.Height - sheetTop - sheetBorder
+		// The native band centers the traffic lights. Mirror the sheet's
+		// top inset below the toolbar controls to share that center.
+		bottom = sheetTop
 	}
-	left, right := max(10, bar.Left-sheetLeft+6), max(10, bar.Right-safeRight-sheetInset+6)
-	nav := ui.Row(c.Key("note-nav")).Height(height).AlignItems(ui.Center).Padding(0, right, 0, left).Gap(3).Shrink(0).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Text.Alpha(.05))
+	left := max(10*scale, bar.Left-sheetLeft+6*scale)
+	right := max(10*scale, bar.Right-safeRight-sheetInset+6*scale)
+	nav := ui.Row(c.Key("note-nav")).Height(height).AlignItems(ui.Center).Padding(0, right, bottom, left).Gap(3*scale).Shrink(0).
+		BorderWidth(0, 0, sheetBorder, 0).BorderColor(t.Text.Alpha(.05))
 	nav.Children(func() {
-		a.tool(c.Key("home"), backIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
+		toolButton(c.Key("home"), backIcon, "Back to library", buttonSize, 15*scale).KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
 		ui.Box(c).Grow(1).FillHeight().DragWindow()
 		if a.layout.touch && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
@@ -51,7 +62,7 @@ func (a *App) noteNav(c *ui.Context, width, sheetLeft, safeRight float32) {
 			c.After(remaining)
 		}
 		services := c.Services()
-		a.tool(c.Key("copy-note-path"), image, "Copy file path").KeepFocus().OnClick(func() {
+		toolButton(c.Key("copy-note-path"), image, "Copy file path", buttonSize, 15*scale).KeepFocus().OnClick(func() {
 			name, err := a.files.NotePath(a.current)
 			if err != nil {
 				a.report(err)
@@ -66,10 +77,10 @@ func (a *App) noteNav(c *ui.Context, width, sheetLeft, safeRight float32) {
 			entry = store.Entry{Path: a.current}
 		}
 		b := ui.ButtonBase(c.Key("switch")).Label("Switch notes").Cursor(ui.CursorPointer).Background(ui.Transparent).Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).
-			Height(buttonSize).MinWidth(buttonSize).MaxWidth(max(buttonSize, (width-left-right)*.55)).Padding(0, 4, 0, 8).Gap(4)
+			Height(buttonSize).MinWidth(buttonSize).MaxWidth(max(buttonSize, (width-left-right)*.55)).Padding(0, 4*scale, 0, 8*scale).Gap(4 * scale)
 		b.Children(func() {
-			ui.Text(c, entry.Title()).FontSize(13).TextColor(t.TextMuted).SingleLine().MinWidth(0)
-			icon(c, chevronIcon, 12, t.TextMuted)
+			ui.Text(c, entry.Title()).FontSize(13 * scale).TextColor(t.TextMuted).SingleLine().MinWidth(0)
+			icon(c, chevronIcon, 12*scale, t.TextMuted)
 		}).OnClick(func() {
 			a.picker = !a.picker
 			if a.picker {

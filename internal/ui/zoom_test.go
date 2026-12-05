@@ -2,10 +2,39 @@ package ui
 
 import (
 	"math"
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 )
+
+func TestMacNoteToolbarAlignsWithWindowControls(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("uses the macOS traffic light geometry")
+	}
+	app, tt := writingTest(t, "# Field notes")
+	tt.SetSize(1600, 700)
+	bar := ui.TitleBar{Height: 50, Left: 76, Bottom: 32}
+	tt.SetTitleBar(bar)
+	center := float64(bar.Height / 2)
+	for _, step := range []int{-3, 0, 1, 5} {
+		app.AdjustZoom(0)
+		app.AdjustZoom(step)
+		tt.Frame()
+		for range 2 {
+			for _, label := range []string{"Back to library", "Copy file path", "Switch notes"} {
+				r, ok := tt.Find(label)
+				if !ok || math.Abs(float64(r.Y+r.H/2)-center) > 0.5 || math.Abs(float64(r.H-26)) > 0.5 {
+					t.Fatalf("%s at zoom step %d, sidebar open=%t: %+v", label, step, app.sidebarOpen, r)
+				}
+				if label == "Back to library" && r.X < bar.Left+6 {
+					t.Fatalf("return button overlaps traffic lights: %+v", r)
+				}
+			}
+			tt.Key(commandKey()|ui.Shift, ui.KeyO)
+		}
+	}
+}
 
 func TestWindowZoomShortcuts(t *testing.T) {
 	const original = "# Field notes\r\n\r\nA walk along the river.\r\n"

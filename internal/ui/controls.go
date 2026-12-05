@@ -71,9 +71,12 @@ func buttonWithFill(c *ui.Context, label string, fill ui.Color) ui.Element {
 }
 
 func (a *App) tool(c *ui.Context, image *ui.SVG, label string) ui.Element {
-	size := a.layout.target(26)
+	return toolButton(c, image, label, a.layout.target(26), 15)
+}
+
+func toolButton(c *ui.Context, image *ui.SVG, label string, size, iconSize float32) ui.Element {
 	b := quietButton(c, label).Size(size, size).Tooltip(label)
-	return b.Children(func() { icon(c, image, 15, c.Theme().TextMuted) })
+	return b.Children(func() { icon(c, image, iconSize, c.Theme().TextMuted) })
 }
 
 func menuPanel(t *ui.Theme) func(ui.Element) {

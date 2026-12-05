@@ -64,6 +64,9 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 		}
 		switch b.Kind {
 		case parser.Heading:
+			if !t.headingCommitted(i, b) {
+				continue
+			}
 			hasText := t.doc.LineCount(i) > 0
 			var content string
 			var pos int
@@ -89,7 +92,7 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 				t.lines = append(t.lines, editor.LineStyle{Line: line, Font: font, LineHeight: theme.HeadingHeight[b.Level-1] / font.Size})
 			}
 			if !hasText {
-				t.delimiter(b.Start, min(t.text.LineEnd(first), b.Start+b.Level+1))
+				t.delimiter(b.Start, b.Start+b.Level+1)
 			} else {
 				t.delimiter(b.Start, min(pos, b.Start+b.Level+1))
 				if first == last && pos > b.Start {
@@ -218,6 +221,14 @@ func borderedBlock(kind parser.Kind) bool {
 
 func (t *typesetter) blankLine(line int) bool {
 	return strings.TrimSpace(t.text.Line(line)) == ""
+}
+
+func (t *typesetter) headingCommitted(index int, b *parser.Block) bool {
+	if t.doc.LineCount(index) > 0 {
+		return true
+	}
+	raw := t.text.Slice(b.Start, t.text.LineEnd(t.text.LineOf(b.Start)))
+	return len(raw) > b.Level && (raw[b.Level] == ' ' || raw[b.Level] == '\t')
 }
 
 func (t *typesetter) paragraphSpacing(headingStarts, headingEnds map[int]int, heavyStarts, heavyEnds map[int]parser.Kind, listBlanks, paragraphBlanks map[int]bool) {

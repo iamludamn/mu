@@ -843,6 +843,62 @@ func TestNestedListEditingKeepsReadingGrid(t *testing.T) {
 	}
 }
 
+func TestATXHeadingFormattingWaitsForSeparator(t *testing.T) {
+	const prefix = "Paragraph\n\n"
+	a, tt := writingTest(t, prefix)
+	st := &a.page.state
+	bodyHeight := caretRect(t, st, 0).H
+	st.Select(len(prefix), len(prefix))
+	for level := 1; level <= 6; level++ {
+		tt.Type("#")
+		end := len(prefix) + level
+		if a.text != prefix+strings.Repeat("#", level) || st.Selection().Head != end {
+			t.Fatalf("level %d: text=%q, caret=%+v", level, a.text, st.Selection())
+		}
+		if marks := st.Replacements(); len(marks) != 0 {
+			t.Fatalf("level %d: replacements=%+v", level, marks)
+		}
+		if got := caretRect(t, st, end).H; got != bodyHeight {
+			t.Fatalf("level %d: caret height=%v, want %v", level, got, bodyHeight)
+		}
+		if styles := st.LineStyles(); len(styles) != 1 || styles[0].Line != 1 ||
+			styles[0].Font.Size != theme.ParagraphGap || styles[0].LineHeight != 1 {
+			t.Fatalf("level %d: expected only normal paragraph spacing, got %+v", level, styles)
+		}
+	}
+	for range 4 {
+		tt.Key(0, ui.KeyBackspace)
+	}
+	if a.text != prefix+"##" {
+		t.Fatalf("backspace through bare hashes: %q", a.text)
+	}
+	tt.Type(" ")
+	marks := st.Replacements()
+	if len(marks) != 1 || marks[0].Start != len(prefix) || marks[0].End != len(prefix)+3 || marks[0].Text != "" {
+		t.Fatalf("committed H2 replacements=%+v", marks)
+	}
+	if got := caretRect(t, st, len(a.text)).H; got != theme.HeadingHeight[1] {
+		t.Fatalf("committed H2 caret height=%v, want %v", got, theme.HeadingHeight[1])
+	}
+	var headingStyle, headingGap bool
+	for _, style := range st.LineStyles() {
+		headingStyle = headingStyle || style.Line == 2 && style.Font.Size == theme.HeadingSize[1]
+		headingGap = headingGap || style.Line == 1 && style.Font.Size == headingBlankBefore[1]
+	}
+	if !headingStyle || !headingGap {
+		t.Fatalf("committed H2 styles=%+v", st.LineStyles())
+	}
+	tt.Key(0, ui.KeyBackspace)
+	if a.text != prefix || st.Selection().Head != len(prefix) {
+		t.Fatalf("backspace committed H2: text=%q, caret=%+v", a.text, st.Selection())
+	}
+	tt.Type("### ")
+	tt.Key(0, ui.KeyBackspace)
+	if a.text != prefix || st.Selection().Head != len(prefix) {
+		t.Fatalf("backspace committed H3: text=%q, caret=%+v", a.text, st.Selection())
+	}
+}
+
 func TestHeadingDelimiterRevealsAtPrefixStart(t *testing.T) {
 	const raw = "## Heading\n\nNext"
 	a, tt := writingTest(t, raw)

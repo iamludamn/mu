@@ -26,6 +26,9 @@ func TestNewNoteTitleAndRenameOnEnter(t *testing.T) {
 		lines[0].LineHeight != float32(36)/28 || len(marks) != 1 || marks[0].Start != 0 || marks[0].End != 2 || marks[0].Text != "" {
 		t.Fatalf("empty H1: styles=%+v, replacements=%+v", lines, marks)
 	}
+	if got := caretRect(t, &p.state, 2).H; got != 36 {
+		t.Fatalf("empty H1 caret height=%v, want 36", got)
+	}
 	tt.Compose("he", 2)
 	if p.showsTitlePlaceholder() || a.text != store.NewNoteBody {
 		t.Fatal("composition should hide the placeholder without altering the draft")

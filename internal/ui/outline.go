@@ -45,27 +45,33 @@ func (a *App) outlineToggle(c *ui.Context, content viewport) {
 	p, t := a.page, c.Theme()
 	count := max(1, min(maxTicks, len(p.headings)))
 	size := content.target(26)
-	ui.ButtonBase(c.Key("toggle-sidebar")).Label(outlineToggleLabel).Cursor(ui.CursorPointer).
+	button := ui.ButtonBase(c.Key("toggle-sidebar")).Label(outlineToggleLabel).Cursor(ui.CursorPointer).
 		Attach(ui.AnchorLeft, ui.AnchorLeft).ZIndex(4).Size(min(size, content.noteGutter()), max(size, float32(count*tickGap))).
 		KeepFocus().Tooltip(outlineToggleLabel+" ("+shortcut("⇧O")+")").
-		KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Expanded(a.sidebarOpen).
-		Draw(func(paint *ui.Painter, r ui.Rect) {
-			activeTick := -1
-			if active := p.activeHeading(); active >= 0 {
-				activeTick = active * count / len(p.headings)
+		KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Expanded(a.sidebarOpen)
+	target := float32(0)
+	if button.Hovered() {
+		target = 1
+	}
+	hover := button.AnimateTo("hover", target, ui.Animation{Duration: 150 * time.Millisecond})
+	width := tickWidth + 4*hover
+	button.Draw(func(paint *ui.Painter, r ui.Rect) {
+		activeTick := -1
+		if active := p.activeHeading(); active >= 0 {
+			activeTick = active * count / len(p.headings)
+		}
+		centerY := r.Y + (r.H-float32((count-1)*tickGap))/2
+		for i := range count {
+			ink, height := t.Text.Alpha(.40+.14*hover), float32(1)
+			if i == activeTick {
+				ink, height = t.Text.Alpha(.86+.10*hover), 2
 			}
-			centerY := r.Y + (r.H-float32((count-1)*tickGap))/2
-			for i := range count {
-				ink, height := t.Text.Alpha(.40), float32(1)
-				if i == activeTick {
-					ink, height = t.Text.Alpha(.86), 2
-				}
-				paint.Fill(ui.Rect{
-					X: r.X + (r.W-tickWidth)/2, Y: centerY + float32(i*tickGap) - height/2,
-					W: tickWidth, H: height,
-				}, ink, 0)
-			}
-		}).OnClick(a.toggleSidebar)
+			paint.Fill(ui.Rect{
+				X: r.X + (r.W-width)/2, Y: centerY + float32(i*tickGap) - height/2,
+				W: width, H: height,
+			}, ink, 0)
+		}
+	}).OnClick(a.toggleSidebar)
 }
 
 func (a *App) toggleSidebar() {

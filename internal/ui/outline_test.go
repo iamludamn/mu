@@ -267,6 +267,38 @@ func TestOutlineTicksAndHeadingHover(t *testing.T) {
 	}
 }
 
+func TestOutlineToggleHoverAnimatesTickWidth(t *testing.T) {
+	a := writingApp(t, "# Walk")
+	tt := ui.NewTester(a.View, 900, 600)
+	r, ok := tt.Find(outlineToggleLabel)
+	if !ok {
+		t.Fatal("missing outline toggle")
+	}
+	centerX, centerY := r.X+r.W/2, r.Y+r.H/2
+	tickWidth := func() int {
+		pixels := tt.Image()
+		width := 0
+		for x := int(r.X); x < int(r.X+r.W); x++ {
+			if pixels.RGBAAt(x, int(centerY)).R < 215 {
+				width++
+			}
+		}
+		return width
+	}
+	rest := tickWidth()
+	tt.Move(centerX, centerY)
+	tt.Advance(45 * time.Millisecond)
+	mid := tickWidth()
+	tt.Advance(150 * time.Millisecond)
+	hovered := tickWidth()
+	tt.Move(100, centerY)
+	tt.Advance(150 * time.Millisecond)
+	returned := tickWidth()
+	if rest == 0 || rest >= mid || mid >= hovered || returned != rest || a.sidebarOpen {
+		t.Fatalf("tick widths at rest, mid-hover, hover and after leaving: %d, %d, %d, %d (sidebar open=%t)", rest, mid, hovered, returned, a.sidebarOpen)
+	}
+}
+
 func TestNoteSheetAnimatesAroundWindowControls(t *testing.T) {
 	a := writingApp(t, "# Walk")
 	tt := ui.NewTester(a.View, 900, 700)

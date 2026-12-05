@@ -106,9 +106,6 @@ func (t *typesetter) table(i int) {
 		t.marks = append(t.marks, editor.Replacement{
 			Start: t.text.LineStart(row.line), End: t.text.LineEnd(row.line), Width: width, Interactive: true,
 			Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-				if n == 0 {
-					e.Background(c.Theme().SurfaceHover)
-				}
 				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rule).Children(func() {
 					for j, cell := range row.cells {
 						pos := cellPosition{rows[0].line, n, j}

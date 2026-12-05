@@ -42,12 +42,9 @@ func TestDocumentTableGrid(t *testing.T) {
 	scheme := theme.Classic.UI
 	im := tt.Image()
 	x := int(header.X) + 3
-	for _, cell := range []struct {
-		rect ui.Rect
-		fill ui.Color
-	}{{header, scheme.SurfaceHover}, {body, scheme.Background}} {
-		want := cell.fill
-		if px := im.RGBAAt(x, int(cell.rect.Y+cell.rect.H/2)); px != (color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}) {
+	want := scheme.Background
+	for _, cell := range []ui.Rect{header, body} {
+		if px := im.RGBAAt(x, int(cell.Y+cell.H/2)); px != (color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}) {
 			t.Fatalf("cell fill %v, want %v", px, want)
 		}
 	}

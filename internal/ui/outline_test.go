@@ -34,6 +34,14 @@ func TestOutlineIndexesRenderedHeadingsAndJumps(t *testing.T) {
 				if !ok || active.Current != ui.CurrentLocation {
 					t.Fatalf("visible heading should be selected: %+v", active)
 				}
+				if err := tt.Click("Walk"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				title, ok := tt.AccessByRole(ui.RoleButton, "Walk")
+				if !ok || title.Current != ui.CurrentLocation || a.page.state.ScrollY() != a.page.state.LineTop(headings[0].line) {
+					t.Fatalf("pinned heading should jump back and become current: %+v", title)
+				}
 			}
 		})
 	}
@@ -171,20 +179,74 @@ func TestNoteLayers(t *testing.T) {
 	}
 }
 
-func TestOutlineWrapsLongTitlesAndSeparatesChapters(t *testing.T) {
-	long := "墙上那只始终停在七点零六分的钟"
-	_, tt := writingTest(t, "# 渡口的钟\n\n## 去程\n\n### 候船室\n\n#### "+long+"\n\n#### 水声\n\n## 回程\n")
+func TestOutlineAlignsSingleLineRows(t *testing.T) {
+	long := strings.Repeat("墙上那只始终停在七点零六分的钟", 4)
+	_, tt := writingTest(t, "# Document\n\n## Section\n\n### Subsection\n\n#### "+long+"\n\n#### Detail\n\n##### Deep\n\n###### Deeper\n\n## Next")
 	tt.Key(commandKey()|ui.Shift, ui.KeyO)
-	wrapped, ok := tt.Find(long)
-	short, _ := tt.Find("水声")
-	chapter, _ := tt.Find("回程")
-	if !ok || wrapped.H <= short.H || short.Y < wrapped.Y+wrapped.H || chapter.Y < short.Y+short.H+8 {
-		t.Fatalf("outline rows: wrapped=%+v short=%+v chapter=%+v", wrapped, short, chapter)
+	pixels := tt.Image()
+	for _, heading := range []struct {
+		title string
+		x     int
+	}{
+		{"OUTLINE", 16}, {"Document", 16}, {"Section", 16}, {"Subsection", 28},
+		{long, 40}, {"Detail", 40}, {"Deep", 50}, {"Deeper", 50}, {"Next", 16},
+	} {
+		r, ok := tt.Find(heading.title)
+		if !ok {
+			t.Fatalf("missing %q", heading.title)
+		}
+		firstInk := -1
+		for x := 12; x < 60 && firstInk < 0; x++ {
+			for y := int(r.Y) + 1; y < int(r.Y+r.H); y++ {
+				if pixels.RGBAAt(x, y).R < 190 {
+					firstInk = x
+					break
+				}
+			}
+		}
+		// The first glyph can have a small left side bearing.
+		if firstInk < heading.x || firstInk > heading.x+2 {
+			t.Errorf("%q ink starts at X = %v; want text aligned at X = %v", heading.title, firstInk, heading.x)
+		}
+	}
+	for _, pair := range []struct {
+		before, after string
+		gap           float32
+	}{{long, "Detail", 1}, {"Deeper", "Next", 10}} {
+		before, okBefore := tt.Find(pair.before)
+		after, okAfter := tt.Find(pair.after)
+		if !okBefore || !okAfter || before.H != 26 || after.H != 26 || after.Y != before.Y+before.H+pair.gap {
+			t.Errorf("outline rows %q %+v and %q %+v; want 26pt rows with %vpt gap", pair.before, before, pair.after, after, pair.gap)
+		}
+	}
+}
+
+func TestOutlineWithoutLeadingH1(t *testing.T) {
+	_, tt := writingTest(t, "### First section\n\n#### Nested section")
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	panel, ok := tt.Find("Outline headings")
+	first, found := tt.Find("First section")
+	if !ok || !found || first.Y != panel.Y {
+		t.Fatalf("first heading should start the tree: heading %+v, tree %+v", first, panel)
+	}
+}
+
+func TestOutlineWithOnlyH1(t *testing.T) {
+	_, tt := writingTest(t, "# Document")
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	if title, ok := tt.AccessByRole(ui.RoleButton, "Document"); !ok || title.Current != ui.CurrentLocation {
+		t.Fatalf("document title should be current: %+v", title)
+	}
+	for _, label := range []string{"No headings", "Outline headings"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("unexpected %q for a document with only an H1", label)
+		}
 	}
 }
 
 func TestOutlineScrollsLongHeadingList(t *testing.T) {
 	var source strings.Builder
+	source.WriteString("# Document\n\n")
 	for i := range 80 {
 		fmt.Fprintf(&source, "## Heading %02d\n\nParagraph.\n\n", i)
 	}
@@ -195,11 +257,18 @@ func TestOutlineScrollsLongHeadingList(t *testing.T) {
 	if !ok {
 		t.Fatal("missing heading list")
 	}
-	tt.Scroll(panel.X+50, panel.Y+50, 0, 330)
+	pinned, ok := tt.Find("Document")
+	if !ok || pinned.Y+pinned.H >= panel.Y {
+		t.Fatalf("document title %+v should sit above the list %+v", pinned, panel)
+	}
+	tt.Scroll(panel.X+50, panel.Y+50, 0, 470)
+	if after, ok := tt.Find("Document"); !ok || after != pinned {
+		t.Fatalf("document title moved when scrolling: %+v → %+v", pinned, after)
+	}
 	if err := tt.Click("Heading 30"); err != nil {
 		t.Fatal(err)
 	}
-	if !a.sidebarOpen || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[30].line) {
+	if !a.sidebarOpen || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[31].line) {
 		t.Fatal("scrolled heading did not jump and stay open")
 	}
 }
@@ -258,6 +327,29 @@ func TestOutlineTicksAndHeadingHover(t *testing.T) {
 		tt.Advance(150 * time.Millisecond)
 		end = tt.Image().RGBAAt(x, y)
 		return rest, mid, end
+	}
+	pixels := tt.Image()
+	active, _ := tt.Find("Bridge")
+	inactive, _ := tt.Find("Ferry")
+	x, y := int(active.X)+1, int(active.Y+active.H/2)
+	shell := color.RGBA{238, 238, 239, 255}
+	if pixels.RGBAAt(x, y).R >= 100 || pixels.RGBAAt(x+1, y).R >= 100 ||
+		pixels.RGBAAt(x+2, y) != shell || pixels.RGBAAt(x, y-7) != shell ||
+		pixels.RGBAAt(x, int(inactive.Y+inactive.H/2)) != shell ||
+		pixels.RGBAAt(int(active.X+active.W/2), y) != shell {
+		t.Fatal("active heading should have a 2pt left marker on the shell")
+	}
+	darkest := func(r ui.Rect) uint8 {
+		red := uint8(255)
+		for y := int(r.Y); y < int(r.Y+r.H); y++ {
+			for x := int(r.X) + 8; x < int(r.X)+80; x++ {
+				red = min(red, pixels.RGBAAt(x, y).R)
+			}
+		}
+		return red
+	}
+	if darkest(active) >= darkest(inactive) {
+		t.Fatal("active heading text should be darker than resting section text")
 	}
 	activeRest, activeMid, activeEnd := hover("Bridge")
 	otherRest, otherMid, otherEnd := hover("Ferry")

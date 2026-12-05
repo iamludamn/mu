@@ -83,68 +83,96 @@ func (a *App) toggleSidebar() {
 }
 
 func (a *App) documentOutline(c *ui.Context, width, progress float32) {
-	t := c.Theme()
+	p, t := a.page, c.Theme()
 	ui.Column(c.Key("outline-sidebar")).Label("Outline sidebar").
 		Absolute().Left(-(1 - progress) * 12).Top(0).Bottom(0).Width(width).
 		Opacity(progress).IgnoreInput(!a.sidebarOpen).AccessHidden(!a.sidebarOpen).Children(func() {
 		bar := c.TitleBar()
 		ui.Box(c).Height(max(28, bar.Height, bar.Bottom)).Shrink(0).DragWindow()
-		ui.Text(c, "OUTLINE").FontSize(11).FontWeight(600).TextColor(t.TextMuted).
-			Padding(5, 16, 8, 16).Shrink(0)
-		a.outlineTitles(c, a.page.activeHeading())
+		ui.Text(c, "OUTLINE").FontSize(10).FontWeight(600).TextColor(ui.Hex("#8A8E96")).
+			Padding(2, 16, 8, 16).Shrink(0)
+
+		active := p.activeHeading()
+		start := 0
+		if len(p.headings) > 0 && p.headings[0].level == 1 {
+			start = 1
+			button := a.outlineButton(c, p.headings[0]).FillWidth().Shrink(0).
+				Height(a.layout.target(26)).Margin(0, 8, 0, 8).Padding(0, 8, 0, 8)
+			a.outlineLabel(c, button, p.headings[0].title, active == 0, 12.5, 600, ui.Hex("#2B2D33"))
+			ui.Box(c).Height(1).Shrink(0).Background(t.Text.Alpha(.06)).Margin(4, 16, 8, 16)
+		}
+		if start == 0 || start < len(p.headings) {
+			a.outlineTitles(c, p.headings[start:], active-start)
+		}
 	})
 }
 
-func (a *App) outlineTitles(c *ui.Context, active int) {
-	p, t := a.page, c.Theme()
-	rowH := a.layout.target(24)
+func (a *App) outlineTitles(c *ui.Context, headings []documentHeading, active int) {
+	t := c.Theme()
+	rowH := a.layout.target(26)
+	treeBase := 6
+	for _, h := range headings {
+		treeBase = min(treeBase, h.level)
+	}
+	treeBase = max(2, treeBase)
 	ui.Column(c.Key("outline-titles")).Label("Outline headings").Grow(1).MinHeight(0).
-		Padding(0, 12, 8, 16).Children(func() {
-		if len(p.headings) == 0 {
-			ui.Text(c, "No headings").FontSize(13).TextColor(t.TextMuted)
+		Padding(0, 8, 12, 8).Children(func() {
+		if len(headings) == 0 {
+			ui.Text(c, "No headings").FontSize(12).TextColor(t.TextMuted).Padding(0, 8, 0, 8)
 			return
 		}
-		base := 6
-		for _, h := range p.headings {
-			base = min(base, h.level)
-		}
-		row := func(i int) {
-			h := p.headings[i]
-			size, lineH, weight := float32(13), float32(19), 400
-			top, bottom, gap := float32(2.5), float32(2.5), float32(0)
-			switch h.level {
+		ui.List(c, nil, len(headings), func(i int) {
+			h := headings[i]
+			left, size, weight := float32(8), float32(12.5), 500
+			ink, gap := ui.Hex("#2B2D33"), float32(10)
+			switch max(0, h.level-treeBase) {
+			case 0:
 			case 1:
-				size, lineH, weight = 15, 21, 600
-				top, bottom = 5, 6
+				left, size, weight, ink, gap = 20, 12, 400, ui.Hex("#555960"), 1
 			case 2:
-				size, weight = 13.5, 550
-				if i > 0 {
-					gap = 8
-					if p.headings[i-1].level == 1 {
-						gap = 2
-					}
-				}
+				left, size, weight, ink, gap = 32, 12, 400, ui.Hex("#6C7078"), 1
+			default:
+				left, size, weight, ink, gap = 42, 11.5, 400, ui.Hex("#7A7E87"), 1
 			}
-			left := 10 + float32(max(0, h.level-max(2, base)))*6
-			button := ui.ButtonBase(c.Key(h.line)).Label(h.title).Cursor(ui.CursorPointer).
-				FillWidth().MinHeight(rowH).Justify(ui.Start).Margin(gap, 0, 0, 0).Padding(top, 8, bottom, left)
+			if i == 0 {
+				gap = 0
+			}
+			button := a.outlineButton(c, h).FillWidth().Height(rowH).
+				Margin(gap, 0, 0, 0).Padding(0, 8, 0, left)
 			if i == active {
-				button.Current(ui.CurrentLocation)
+				weight = 600
+				button.Draw(func(paint *ui.Painter, r ui.Rect) {
+					paint.Fill(ui.Rect{X: r.X + 1, Y: r.Y + (r.H-12)/2, W: 2, H: 12}, t.Text.Alpha(.75), 1)
+				})
 			}
-			ink, fill := t.TextMuted, ui.Transparent
-			if button.Hovered() {
-				ink, fill = t.Text, t.Text.Alpha(.045)
-			}
-			button.Radius(t.Radius).Background(button.AnimateColor("hover", fill, ui.Animation{Duration: 140 * time.Millisecond}))
-			button.Children(func() {
-				ui.Text(c, h.title).FillWidth().MinWidth(0).FontSize(size).LineHeight(lineH / size).FontWeight(weight).TextColor(ink)
-			}).OnClick(func() {
-				p.scrollTo(h.line)
-				if a.layout.slideOver() {
-					a.sidebarOpen = false
-				}
-			})
-		}
-		ui.List(c, nil, len(p.headings), row).Grow(1).MinHeight(0).Scrollbars(false)
+			a.outlineLabel(c, button, h.title, i == active, size, weight, ink)
+		}).Grow(1).MinHeight(0).Scrollbars(false)
 	})
+}
+
+func (a *App) outlineButton(c *ui.Context, h documentHeading) ui.Element {
+	return ui.ButtonBase(c.Key(h.line)).Label(h.title).Cursor(ui.CursorPointer).
+		Tooltip(h.title).Justify(ui.Start).AlignItems(ui.Center).OnClick(func() {
+		a.page.scrollTo(h.line)
+		if a.layout.slideOver() {
+			a.sidebarOpen = false
+		}
+	})
+}
+
+func (a *App) outlineLabel(c *ui.Context, button ui.Element, title string, active bool, size float32, weight int, ink ui.Color) {
+	t := c.Theme()
+	fill := ui.Transparent
+	if active {
+		button.Current(ui.CurrentLocation)
+		ink = t.Text
+	}
+	if button.Hovered() {
+		ink, fill = t.Text, t.Text.Alpha(.045)
+	}
+	button.Radius(t.Radius).
+		Background(button.AnimateColor("hover", fill, ui.Animation{Duration: 140 * time.Millisecond})).
+		Children(func() {
+			ui.Text(c, title).FillWidth().MinWidth(0).SingleLine().FontSize(size).FontWeight(weight).TextColor(ink)
+		})
 }

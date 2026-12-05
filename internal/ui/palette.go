@@ -103,7 +103,7 @@ func (a *App) filterCommands() {
 	if !a.home {
 		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, false, a.insertTable)
 		add("Back to library", shortcut("\\"), "Back to library", homeIcon, false, a.showHome)
-		add(outlineToggleLabel, shortcut("⇧O"), outlineToggleLabel, sidebarIcon, false, a.toggleSidebar)
+		add(outlineToggleLabel, shortcut("⇧O"), outlineToggleLabel, outlineIcon, false, a.toggleSidebar)
 	}
 	add("Keyboard sound", a.keySound+" ›", "Keyboard sound 键盘声 音效", settingsIcon, true, func() {
 		a.openPalettePage(paletteSounds)

@@ -43,7 +43,7 @@ func (a *App) noteNav(c *ui.Context, width, sheetLeft, safeRight float32) {
 		buttonWithFill(c.Key("toggle-sidebar"), outlineToggleLabel, fill).Size(buttonSize, buttonSize).
 			KeepFocus().Tooltip(outlineToggleLabel+" ("+shortcut("⇧O")+")").
 			KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Expanded(a.sidebarOpen).
-			Children(func() { icon(c, sidebarIcon, 15, t.TextMuted) }).OnClick(a.toggleSidebar)
+			Children(func() { icon(c, outlineIcon, 15, t.TextMuted) }).OnClick(a.toggleSidebar)
 		ui.Box(c).Grow(1).FillHeight().DragWindow()
 		if a.layout.touch && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)

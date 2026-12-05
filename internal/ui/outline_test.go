@@ -74,6 +74,11 @@ func TestTouchOutlineJumpKeepsKeyboardDismissed(t *testing.T) {
 	}
 	tap("Dismiss keyboard")
 	tap(outlineToggleLabel)
+	tap(outlineToggleLabel)
+	if a.sidebarOpen || a.page.state.Focused() {
+		t.Fatal("the side button should close the touch drawer without opening the keyboard")
+	}
+	tap(outlineToggleLabel)
 	tap("Close outline")
 	if a.sidebarOpen || a.page.state.Focused() {
 		t.Fatal("dismiss should restore reading")
@@ -104,12 +109,20 @@ func TestNoteLayers(t *testing.T) {
 				return r
 			}
 			closed := bounds("Note sheet")
+			closedToggle := bounds(outlineToggleLabel)
 			closedMeasure := a.page.last.width
 			if closed != (ui.Rect{X: 8, Y: 8, W: float32(tc.width) - 16, H: 684}) {
 				t.Fatalf("collapsed sheet = %+v", closed)
 			}
 			if _, ok := tt.Find("Outline sidebar"); ok || a.sidebarOpen {
 				t.Fatal("outline is visible by default")
+			}
+			if closedToggle.X != closed.X+1 || closedToggle.Y+closedToggle.H/2 != closed.Y+closed.H/2 ||
+				closedToggle.X+closedToggle.W > bounds("Note body").X {
+				t.Fatalf("toggle %+v does not sit in the center of the sheet's left margin %+v", closedToggle, closed)
+			}
+			if tc.touch && (closedToggle.W < 44 || closedToggle.H < 44) {
+				t.Fatalf("touch toggle is too small: %+v", closedToggle)
 			}
 			if err := tt.Click(outlineToggleLabel); err != nil {
 				t.Fatal(err)
@@ -128,6 +141,10 @@ func TestNoteLayers(t *testing.T) {
 			if sheet.X != tc.openX || sheet.W != wantWidth || sheet.Y != closed.Y || sheet.H != closed.H ||
 				sidebar != (ui.Rect{W: tc.openX, H: 700}) {
 				t.Fatalf("open sheet = %+v, sidebar = %+v", sheet, sidebar)
+			}
+			openToggle := bounds(outlineToggleLabel)
+			if openToggle.X-sheet.X != closedToggle.X-closed.X || openToggle.Y != closedToggle.Y {
+				t.Fatalf("toggle %+v did not follow the sheet %+v", openToggle, sheet)
 			}
 			if !slideOver {
 				body := bounds("Note body")
@@ -195,15 +212,19 @@ func TestNoteSheetAnimatesAroundWindowControls(t *testing.T) {
 	sheet, _ := tt.Find("Note sheet")
 	back, _ := tt.Find("Back to library")
 	button, _ := tt.Find(outlineToggleLabel)
-	if back.X < bar.Left+6 || button.X < back.X+back.W {
-		t.Fatalf("collapsed controls overlap: back %+v, toggle %+v", back, button)
+	if back.X < bar.Left+6 || back.Y+back.H > button.Y {
+		t.Fatalf("collapsed controls misplaced: back %+v, toggle %+v", back, button)
 	}
 	tt.Key(commandKey()|ui.Shift, ui.KeyO)
 	tt.Advance(110 * time.Millisecond)
 	moving, _ := tt.Find("Note sheet")
 	split, ok := tt.Find("Outline sidebar")
+	movingButton, _ := tt.Find(outlineToggleLabel)
 	if moving.X <= sheet.X || moving.X >= 232 || moving.X+moving.W != 892 || !ok || split.W >= 232 {
 		t.Fatalf("opening frame: sheet %+v, sidebar %+v", moving, split)
+	}
+	if movingButton.X-button.X != moving.X-sheet.X || movingButton.Y != button.Y {
+		t.Fatalf("moving toggle %+v does not follow sheet %+v", movingButton, moving)
 	}
 	tt.Advance(130 * time.Millisecond)
 	open, _ := tt.Find("Note sheet")

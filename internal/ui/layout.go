@@ -23,6 +23,17 @@ func (v viewport) target(desktop float32) float32 {
 	return desktop
 }
 
+func (v viewport) noteGutter() float32 {
+	gutter := float32(30)
+	if v.width < 600 {
+		gutter = 18
+	}
+	if v.touch {
+		gutter = max(gutter, v.minTouch)
+	}
+	return gutter
+}
+
 func (v viewport) noteMeasure() float32 {
 	if v.touch {
 		return theme.Measure
@@ -88,12 +99,13 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 			Shadow(0, 2, 10, 0, ui.RGB(0, 0, 0).Alpha(0.05)).Clip().Children(func() {
 			a.noteNav(c, content.width, safeLeft+sheetLeft, safeRight)
 			a.messages(c, state)
-			a.workspace(c, scheme, content.width, content.noteMeasure())
+			a.workspace(c, scheme, content)
 			if slideOver && a.sidebarOpen {
 				ui.ButtonBase(c.Key("dismiss-outline")).Label("Close outline").KeepFocus().
 					Absolute().Left(0).Right(0).Top(0).Bottom(0).ZIndex(3).
 					Background(ui.Transparent).OnClick(a.toggleSidebar)
 			}
+			a.outlineToggle(c, content)
 		})
 		if progress > 0.001 {
 			a.documentOutline(c, sidebarWidth, progress)

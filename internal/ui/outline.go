@@ -30,6 +30,20 @@ func (p *page) indexHeadings() {
 
 const outlineToggleLabel = "Toggle outline sidebar"
 
+func (a *App) outlineToggle(c *ui.Context, content viewport) {
+	t := c.Theme()
+	size := content.target(26)
+	fill := ui.Transparent
+	if a.sidebarOpen {
+		fill = t.SurfacePressed
+	}
+	buttonWithFill(c.Key("toggle-sidebar"), outlineToggleLabel, fill).
+		Attach(ui.AnchorLeft, ui.AnchorLeft).ZIndex(4).Size(min(size, content.noteGutter()), size).
+		KeepFocus().Tooltip(outlineToggleLabel+" ("+shortcut("⇧O")+")").
+		KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Expanded(a.sidebarOpen).
+		Children(func() { icon(c, outlineIcon, 15, t.TextMuted) }).OnClick(a.toggleSidebar)
+}
+
 func (a *App) toggleSidebar() {
 	a.sidebarOpen = !a.sidebarOpen
 	a.picker = false

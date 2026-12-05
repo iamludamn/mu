@@ -68,7 +68,7 @@ type libraryGrid struct {
 	rows    []libraryRow
 }
 
-// Each date starts a fresh row even in a wide grid.
+// Index -1 is the blank note. Each date starts a fresh row even in a wide grid.
 func (g *libraryGrid) arrange(notes []store.Entry, columns int, order store.Order, dates noteDates) []libraryRow {
 	if g.day == dates.today && g.columns == columns {
 		return g.rows
@@ -80,13 +80,16 @@ func (g *libraryGrid) arrange(notes []store.Entry, columns int, order store.Orde
 			heading = ""
 		}
 	}
-	start, heading := 0, ""
-	if order == store.ByModified && len(notes) > 0 {
-		heading = dates.group(notes[0].Modified)
-		for i, note := range notes[1:] {
+	start, heading := -1, ""
+	if order == store.ByModified {
+		heading = "Today"
+		if len(notes) > 0 && !notes[0].Modified.Before(dates.tomorrow) {
+			heading = ""
+		}
+		for i, note := range notes {
 			if next := dates.group(note.Modified); next != heading {
-				add(heading, start, i+1)
-				start, heading = i+1, next
+				add(heading, start, i)
+				start, heading = i, next
 			}
 		}
 	}

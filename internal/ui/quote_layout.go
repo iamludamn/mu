@@ -58,7 +58,7 @@ func (t *typesetter) centerQuotes() {
 			}
 			// Leave a space at either edge. The editor also measures the
 			// trailing spaces of a wrapped row when deciding what fits.
-			layout, offsets := in.projectLine(line, styles, marks, nil, readingColumnWidth(t.key.width)-2*space)
+			layout, offsets := in.projectLine(line, styles, marks, nil, in.wrapWidth-2*space)
 			rows := layout.Lines()
 			trailing := ""
 			for i, row := range rows {
@@ -70,15 +70,16 @@ func (t *typesetter) centerQuotes() {
 					gap -= inlineCodePad / 2.0
 				}
 				units := float64(gap / space)
-				count := int(math.Round(units))
+				available := float64((in.wrapWidth - row.Rect.W) / space)
+				count := int(min(math.Round(units), math.Floor(available)))
 				if i+1 < len(rows) {
 					// Rounding up could push the last glyph into the next row.
-					count = int(math.Floor(units))
+					count = int(math.Floor(min(units, available)))
 				}
 				// Fill the previous row with breakable spaces. Nonbreaking
 				// padding then stays with the text of the new row.
 				padding := trailing + strings.Repeat("\u00a0", max(0, count))
-				remainder := t.key.width - 12 - row.Rect.W - float32(count)*space
+				remainder := in.wrapWidth - row.Rect.W - float32(count)*space
 				if i+1 < len(rows) {
 					trailing = strings.Repeat(" ", max(0, int(remainder/space)))
 				}

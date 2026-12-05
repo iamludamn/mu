@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"path"
 	"time"
@@ -73,6 +74,33 @@ func newPage(body string) *page {
 		}
 	}
 	return p
+}
+
+const codeBlockRightPad = 12
+
+// Match MyGo's textWidth calculation for the writing view. Its column
+// advance comes from shaping printable ASCII together, with kerning.
+func editorWrapWidth(contentWidth float32, font ui.Font) (columns int, width float32) {
+	const ascii = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+	font.Lang, font.LineHeight = "", 0
+	if font.Size <= 0 {
+		font.Size = 13
+	}
+	var advance float32
+	for _, glyph := range ui.Shape(ascii, font) {
+		if glyph.Cluster == len(" !\"#$%&'()*+,-./") {
+			advance = glyph.Advance
+			break
+		}
+	}
+	if advance <= 0 {
+		advance, _ = ui.ShapeText("0", font, 0).Size()
+	}
+	// MyGo floors the result after enforcing its eight-column minimum.
+	columns = max(8, int((readingColumnWidth(contentWidth)-codeBlockRightPad)/advance))
+	available := contentWidth - readingColumnLeft - 4 // no scrollbar or gutter
+	width = float32(math.Floor(float64(max(min(available, float32(columns)*advance), advance*8))))
+	return columns, width
 }
 
 func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
@@ -155,7 +183,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 	}
 	ui.Column(c.Key(p)).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
 		contentWidth := max(1, min(content.noteMeasure(), width-2*gutter))
-		p.inputMethod.width = contentWidth
+		st.WrapColumn, p.inputMethod.wrapWidth = editorWrapWidth(contentWidth, st.Font)
 		p.inputMethod.layoutDocument = func() bool {
 			return p.layoutDocument(contentWidth, a.layout.target(20), a.layout.touch, scheme, a.follow)
 		}

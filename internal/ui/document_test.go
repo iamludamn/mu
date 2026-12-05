@@ -376,7 +376,7 @@ func TestMarksFollowInlineFaces(t *testing.T) {
 	layout, mapping := p.inputMethod.lineGeometry(0)
 	x := layout.Caret(sort.SearchInts(mapping, strings.Index(raw, "tide"))).X
 	spans := []ui.Span{{Text: "Here is "}, {Text: "MMMMM WWWWW", Weight: 700}, {Text: " and tide."}}
-	expected := ui.ShapeRichText(spans, p.state.Font, p.inputMethod.width-12).Caret(len("Here is MMMMM WWWWW and ")).X
+	expected := ui.ShapeRichText(spans, p.state.Font, p.inputMethod.wrapWidth).Caret(len("Here is MMMMM WWWWW and ")).X
 	if math.Abs(float64(x-expected)) > 1 {
 		t.Fatalf("strike starts at %g, formatted text starts at %g", x, expected)
 	}
@@ -893,6 +893,109 @@ func TestReadingColumnBlockEdges(t *testing.T) {
 		if math.Abs(float64(minX-left)) > 1 || math.Abs(float64(maxX-right)) > 1 {
 			t.Errorf("%q spans X %d–%d, want %d–%d", block.start, minX, maxX, left, right)
 		}
+	}
+}
+
+func TestCodeBlockWrapKeepsRightPadding(t *testing.T) {
+	const packages = `"@dshwork/brand-oss", "@dshwork/artifact-annotations", "@dshwork/oss-telemetry"`
+	const url = `"https://artifacts-keeper.zenlix.internal/dsh-plugins"`
+	const comment = "// 消费 OSS 已发布 npm 制品（按版本锁定，零源码拷贝）"
+	lines := append(make([]string, 9), packages+", "+url+", "+packages, strings.Repeat(comment+" ", 4))
+	for i := range 9 {
+		lines[i] = "{}"
+	}
+	code := strings.Join(lines, "\n")
+	for _, tc := range []struct {
+		name      string
+		width     int
+		zoom      int
+		note      string
+		editFence bool
+	}{
+		{"desktop", 920, 0, "```json\n" + code + "\n```", false},
+		{"narrow", 440, 0, "```json\n" + code + "\n```", false},
+		{"edited fence", 440, 0, "```json " + packages + " " + url + "\n" + code + "\n```", true},
+		{"zoomed", 440, 3, "```json\n" + code + "\n```", false},
+		{"indented", 440, 0, "    " + strings.ReplaceAll(code, "\n", "\n    "), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := writingTest(t, tc.note+"\n\nAfter")
+			a.zoomStep = tc.zoom
+			tt.SetSize(tc.width, 1400)
+			tt.Frame()
+			body, ok := tt.Find("Note body")
+			if !ok || len(a.page.decoration.boxes) != 1 {
+				t.Fatal("missing code block or editor")
+			}
+			scale := zoomFactors[actualSizeIndex+tc.zoom]
+			measure := readingColumnWidth(body.W / scale)
+			left := body.X + readingColumnLeft*scale
+			right := left + measure*scale
+			st := &a.page.state
+			buf := st.Buffer.Snapshot()
+			starts := []int{strings.LastIndex(tc.note, packages), strings.Index(tc.note, comment)}
+			if tc.editFence {
+				tt.ClickAt(left+4, body.Y+5)
+				st.Select(4, 4)
+				tt.Frame()
+				if !st.Focused() {
+					t.Fatal("opening fence is not being edited")
+				}
+				starts = append(starts, 0)
+			}
+			pixels := tt.Image()
+			outside := int(math.Ceil(float64(right + scale)))
+			base := pixels.RGBAAt(outside, int(body.Y))
+			block := a.page.decoration.boxes[0]
+			firstRow := caretRect(t, st, buf.LineStart(block.first))
+			lastRow := caretRect(t, st, buf.LineEnd(block.last))
+			top, bottom := firstRow.Y, lastRow.Y+lastRow.H
+			if block.padded {
+				top -= codePaddingY
+				bottom += codePaddingY
+			}
+			for y := max(int(body.Y), int(body.Y+top*scale)); y < int(body.Y+bottom*scale); y++ {
+				for x := outside; x < int(body.X+body.W); x++ {
+					if pixels.RGBAAt(x, y) != base {
+						t.Fatalf("ink beyond the right border at (%d, %d)", x, y)
+					}
+				}
+			}
+			for _, start := range starts {
+				line := buf.LineOf(start)
+				first := caretRect(t, st, buf.LineStart(line))
+				last := caretRect(t, st, buf.LineEnd(line))
+				if last.Y <= first.Y {
+					t.Fatalf("line %d did not wrap", line)
+				}
+
+				top := int(math.Ceil(float64(body.Y + first.Y*scale)))
+				if start == 0 {
+					// Skip the rounded top edge of the box when the fence is visible.
+					top += int(math.Ceil(float64(7 * scale)))
+				}
+				bottom := int(math.Floor(float64(body.Y + (last.Y+last.H)*scale)))
+				padStart := int(math.Ceil(float64(right - (codeBlockRightPad-2)*scale)))
+				padEnd := int(math.Floor(float64(right - 2*scale)))
+				if bottom > int(body.Y+body.H) || padEnd <= padStart ||
+					start != 0 && darkInk(pixels, image.Rect(int(left), top, padStart, bottom)).Empty() {
+					t.Fatalf("line %d lacks visible text or padding: body=%+v first=%+v last=%+v scan=%d:%d", line, body, first, last, top, bottom)
+				}
+				for y := top; y < bottom; y++ {
+					for x := padStart; x < padEnd; x++ {
+						if pixels.RGBAAt(x, y) != base {
+							t.Fatalf("ink in the inner padding at (%d, %d)", x, y)
+						}
+					}
+				}
+				for i := range buf.Line(line) {
+					caret := caretRect(t, st, buf.LineStart(line)+i)
+					if caret.X > readingColumnLeft+measure-codeBlockRightPad+1 {
+						t.Fatalf("line %d caret at %.2f intrudes into the right padding", line, caret.X)
+					}
+				}
+			}
+		})
 	}
 }
 

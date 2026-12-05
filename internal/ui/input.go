@@ -20,7 +20,7 @@ type textInput struct {
 	marked         *ui.TextInputRange
 	original       editor.Selection
 	viewport       *compositionViewport
-	width          float32
+	wrapWidth      float32
 	gutters        map[int]string
 	quotePads      map[int][]editor.Inlay
 	writeKey       func(string) bool
@@ -280,7 +280,7 @@ func (in *textInput) commitMarkedText(positions ...*int) {
 // Project a visible source line with the same replacements as the editor.
 // Each UTF-16 hit-test position maps back to a byte in the source.
 func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
-	return in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], in.width-12)
+	return in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], in.wrapWidth)
 }
 
 func (in *textInput) lineFont(line int, styles []editor.LineStyle) ui.Font {

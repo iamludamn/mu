@@ -55,8 +55,8 @@ var (
 // ClassicLibraryLight places white note cards on a cool gray library canvas.
 var ClassicLibraryLight = func() *ui.Theme {
 	t := *Classic.Light.UI
-	t.Background, t.Surface = ui.Hex("#F4F4F5"), ui.Hex("#FFFFFF")
-	t.Border, t.TextMuted = ui.Hex("#E4E4E4"), ui.Hex("#737375")
+	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#EEEEEF"), ui.Hex("#FFFFFF"), ui.Hex("#F7F8F8")
+	t.Border, t.TextMuted = ui.Hex("#DFE0E3"), ui.Hex("#555960")
 	return &t
 }()
 
@@ -98,8 +98,8 @@ func paperScheme(dark bool) Scheme {
 
 func classicScheme(dark bool) Scheme {
 	t := ui.LightTheme()
-	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#FFFFFF"), ui.Hex("#FAFAFA"), ui.Hex("#F4F4F5")
-	t.Text, t.TextMuted, t.Border = ui.Hex("#1A1A1A"), ui.Hex("#525254"), ui.Hex("#D4D4D8")
+	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#F7F8F8"), ui.Hex("#EEEEEF"), ui.Hex("#E5E6E8")
+	t.Text, t.TextMuted, t.Border = ui.Hex("#1E1E24"), ui.Hex("#555960"), ui.Hex("#D8DADF")
 	t.Accent, t.AccentText, t.Focus = ui.Hex("#18181B"), ui.Hex("#FFFFFF"), ui.Hex("#1D4ED8")
 	keyword, kind, call, value := ui.Hex("#6D28D9"), ui.Hex("#0369A1"), ui.Hex("#0F766E"), ui.Hex("#9A3412")
 	if dark {

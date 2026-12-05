@@ -554,7 +554,7 @@ func TestPaletteSwitchAndRestore(t *testing.T) {
 	}{
 		{theme.Stone, "#DAD6CD", "#27241D"},
 		{theme.Slate, "#6B6F76", "#21242A"},
-		{theme.Classic, "#FFFFFF", "#111113"},
+		{theme.Classic, "#F7F8F8", "#111113"},
 		{theme.Paper, "#F3F1EC", "#252420"},
 	} {
 		click("Back to library")

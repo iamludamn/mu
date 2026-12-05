@@ -11,22 +11,40 @@ import (
 func TestSlateAndStoneTextContrast(t *testing.T) {
 	for _, p := range []*Palette{Slate, Stone} {
 		for _, s := range []Scheme{p.Light, p.Dark} {
-			check := func(ink, surface ui.Color) {
-				t.Helper()
-				a, b := luminance(ink), luminance(surface)
-				if ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05); ratio < 4.5 {
-					t.Errorf("%s text %v on %v has %.2f:1 contrast", p.Name, ink, surface, ratio)
-				}
-			}
 			for _, bg := range []ui.Color{s.UI.Background, s.UI.Surface, s.UI.SurfaceHover} {
-				check(s.UI.Text, bg)
-				check(s.UI.TextMuted, bg)
-				check(s.UI.Focus, bg)
+				checkContrast(t, p.Name, s.UI.Text, bg)
+				checkContrast(t, p.Name, s.UI.TextMuted, bg)
+				checkContrast(t, p.Name, s.UI.Focus, bg)
 			}
 			for _, bg := range []ui.Color{s.UI.Accent, s.UI.AccentHover, s.UI.AccentPressed} {
-				check(s.UI.AccentText, bg)
+				checkContrast(t, p.Name, s.UI.AccentText, bg)
 			}
 		}
+	}
+}
+
+func TestClassicLightTextContrast(t *testing.T) {
+	s := Classic.Light
+	for _, bg := range []ui.Color{s.UI.Background, s.UI.Surface, s.UI.SurfaceHover} {
+		checkContrast(t, "Classic light", s.UI.Text, bg)
+		checkContrast(t, "Classic light", s.UI.TextMuted, bg)
+		checkContrast(t, "Classic light", s.UI.Focus, bg)
+	}
+	checkContrast(t, "Classic light accent", s.UI.AccentText, s.UI.Accent)
+	for _, style := range s.Editor.Tokens {
+		checkContrast(t, "Classic light editor", style.Color, s.UI.Background)
+	}
+	library := ClassicLibraryLight
+	for _, bg := range []ui.Color{library.Background, library.Surface, library.SurfaceHover, library.SurfacePressed} {
+		checkContrast(t, "Classic light library", library.TextMuted, bg)
+	}
+}
+
+func checkContrast(t *testing.T, name string, ink, surface ui.Color) {
+	t.Helper()
+	a, b := luminance(ink), luminance(surface)
+	if ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05); ratio < 4.5 {
+		t.Errorf("%s text %v on %v has %.2f:1 contrast", name, ink, surface, ratio)
 	}
 }
 

@@ -44,7 +44,6 @@ func TestCenteredQuoteTypingAndClick(t *testing.T) {
 	const first = "> 靠近河面可以听见水声"
 	const rest = "\n\n正文"
 	a, tt := writingTest(t, first+rest)
-	a.setAppearance(theme.Classic, false)
 	p := a.page
 	p.state.Select(len(first), len(first))
 	tt.Key(ui.Shift, ui.KeyEnter)
@@ -99,7 +98,6 @@ func TestCenteredQuoteSoftWrap(t *testing.T) {
 	}{{440, strings.Repeat("河", 35)}, {410, strings.Repeat("House of the rising sun. Water from the riverbed is lost. 靠近河面。 ", 3)}} {
 		src := "> 江岸\n> " + tc.text + "\n\n正文"
 		a, tt := writingTest(t, src)
-		a.setAppearance(theme.Classic, false)
 		p := a.page
 		p.state.Select(len(src), len(src))
 		tt.SetSize(tc.width, 740)

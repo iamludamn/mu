@@ -359,7 +359,7 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	must(t, err)
 	b, err := workspace(t).Prepare(config, true)
 	must(t, err)
-	settings := Session{Current: "Journal.md", Palette: "Slate", Dark: true, Order: ByModified}
+	settings := Session{Current: "Journal.md", SidebarOpen: true, Order: ByModified}
 	must(t, a.Save(settings))
 	got, err := a.Load()
 	must(t, err)
@@ -371,23 +371,11 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	if got != (Session{}) {
 		t.Fatal("preferences leaked to another workspace", got)
 	}
-	must(t, os.WriteFile(a.path, []byte(`{"current":"Journal.md","mode":"split","dark":true}`), 0o600))
+	must(t, os.WriteFile(a.path, []byte(`{"current":"Journal.md","mode":"split","dark":true,"palette":"Slate","classic":true}`), 0o600))
 	legacy, err := a.Load()
 	must(t, err)
-	if legacy.Current != "Journal.md" || !legacy.Dark {
+	if legacy != (Session{Current: "Journal.md"}) {
 		t.Fatal("old workspace session lost", legacy)
-	}
-	for _, tc := range []struct{ json, want string }{
-		{`{"classic":true}`, "Classic"},
-		{`{"classic":false}`, ""},
-		{`{"classic":true,"palette":"Stone"}`, "Stone"},
-	} {
-		must(t, os.WriteFile(a.path, []byte(tc.json), 0o600))
-		session, err := a.Load()
-		must(t, err)
-		if session.Palette != tc.want {
-			t.Fatalf("palette from %s = %q, want %q", tc.json, session.Palette, tc.want)
-		}
 	}
 	must(t, os.WriteFile(a.path, []byte("{broken"), 0o600))
 	if got, err := a.Load(); err == nil || got != (Session{}) {
@@ -412,7 +400,7 @@ func TestPortableSessionSurvivesContainerRelocation(t *testing.T) {
 	}
 	state, err := s.prepare(filepath.Join(alias, "Library", "Mu"), true, true)
 	must(t, err)
-	must(t, state.Save(Session{Dark: true}))
+	must(t, state.Save(Session{SidebarOpen: true}))
 	must(t, s.Delete("Methods"))
 	must(t, s.Delete("Rain on Three Roofs.md"))
 	must(t, s.Close())
@@ -426,7 +414,7 @@ func TestPortableSessionSurvivesContainerRelocation(t *testing.T) {
 	must(t, err)
 	c, err := s.Scan(nil)
 	must(t, err)
-	if !got.Dark || len(c) != 0 {
+	if !got.SidebarOpen || len(c) != 0 {
 		t.Fatal(got, c)
 	}
 }

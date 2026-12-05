@@ -70,22 +70,7 @@ func run(dir string, useProfileFolder bool) error {
 	defer app.StopCloud()
 	mygo.App.SetName("Mu")
 	mygo.App.SetLanguages("en")
-	var background string
-	app.ThemeChanged = func(scheme theme.Scheme) {
-		source := mygo.ThemeLight
-		color := scheme.UI.Background
-		background = fmt.Sprintf("#%02X%02X%02X", color.R, color.G, color.B)
-		if scheme.UI.Dark {
-			source = mygo.ThemeDark
-		}
-		mygo.Theme.SetSource(source)
-		if window != nil {
-			if err := window.SetBackgroundColor(background); err != nil {
-				log.Print(err)
-			}
-		}
-	}
-	app.ThemeChanged(app.Scheme())
+	mygo.Theme.SetSource(mygo.ThemeLight)
 	save := func(session store.Session) error {
 		if session != lastSaved {
 			if err := settings.Save(session); err != nil {
@@ -117,9 +102,9 @@ func run(dir string, useProfileFolder bool) error {
 		window = mygo.NewWindow(mygo.WindowOptions{
 			Title: "Mu", Width: width, Height: height, MinWidth: min(440, width), MinHeight: min(360, height),
 			DisableResize: initialSizeHint,
-			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 40, AutoHideMenuBar: true,
-			TrafficLightPosition: &mygo.Point{X: 12, Y: 13},
-			BackgroundColor:      background, Content: ui.View(func(c *ui.Context) {
+			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 44, AutoHideMenuBar: true,
+			TrafficLightPosition: &mygo.Point{X: 16, Y: 18},
+			BackgroundColor:      "#EEEEEF", Content: ui.View(func(c *ui.Context) {
 				app.View(c)
 				if session := app.Session(); session != lastView {
 					lastView = session

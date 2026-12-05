@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/iamludamn/mu/internal/theme"
 )
 
 func TestQuoteStaysInPlaceDuringComposition(t *testing.T) {
@@ -14,7 +13,6 @@ func TestQuoteStaysInPlaceDuringComposition(t *testing.T) {
 	// from the estimate the editor has before it measures a new IME buffer.
 	note := "# 笔记\n\n" + strings.Repeat("沿河散步的记录和水声。", 10) + "\n\n>" + strings.Repeat("木桥旁有水声", 7)
 	app := writingApp(t, note)
-	app.setAppearance(theme.Classic, false)
 	var tt *ui.Tester
 	var body ui.Rect
 	var want image.Rectangle

@@ -72,7 +72,7 @@ func (t *typesetter) table(i int) {
 		}
 		widths[j], snapped = next-snapped, next
 	}
-	rule := t.scheme.UI.Background.Mix(t.scheme.UI.Text, 0.20)
+	rule := t.scheme.UI.Border
 	p := t.page
 	// A note can open with its caret at the very start of a table.
 	// Keep that first row clickable, while retaining source editing when
@@ -106,6 +106,9 @@ func (t *typesetter) table(i int) {
 		t.marks = append(t.marks, editor.Replacement{
 			Start: t.text.LineStart(row.line), End: t.text.LineEnd(row.line), Width: width, Interactive: true,
 			Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
+				if n == 0 {
+					e.Background(c.Theme().SurfaceHover)
+				}
 				e.Row().Role(ui.RoleRow).AlignItems(ui.Stretch).BorderWidth(top, 0, 1, 1).BorderColor(rule).Children(func() {
 					for j, cell := range row.cells {
 						pos := cellPosition{rows[0].line, n, j}

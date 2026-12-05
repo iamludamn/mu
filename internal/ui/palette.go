@@ -8,14 +8,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
-	"github.com/iamludamn/mu/internal/theme"
 )
 
 type palettePage uint8
 
 const (
 	paletteRoot palettePage = iota
-	paletteThemes
 	paletteSounds
 )
 
@@ -54,23 +52,6 @@ func (a *App) filterCommands() {
 	}
 	initialSelection := 0
 	switch d.page {
-	case paletteThemes:
-		for _, p := range theme.Palettes {
-			iconImg := sunIcon
-			hint := ""
-			if p == a.palette {
-				iconImg = checkIcon
-				hint = "Current"
-				if query == "" {
-					initialSelection = len(d.results)
-				}
-			}
-			add(p.Name, hint, p.Name+" palette theme 主题 配色", iconImg, false, func() { a.setAppearance(p, a.dark) })
-		}
-		slices.SortStableFunc(d.results, func(a, b command) int { return cmp.Compare(b.score, a.score) })
-		d.selection = initialSelection
-		d.list.ScrollIntoView(d.selection)
-		return
 	case paletteSounds:
 		for _, name := range keySoundNames {
 			iconImg := settingsIcon
@@ -122,15 +103,8 @@ func (a *App) filterCommands() {
 	if !a.home {
 		add("Insert table", "", "Insert table 表格 插入表格", composeIcon, false, a.insertTable)
 		add("Back to library", shortcut("\\"), "Back to library", homeIcon, false, a.showHome)
+		add(outlineToggleLabel, shortcut("⇧O"), outlineToggleLabel, sidebarIcon, false, a.toggleSidebar)
 	}
-	label, image := "Switch to dark mode", moonIcon
-	if a.dark {
-		label, image = "Switch to light mode", sunIcon
-	}
-	add(label, "", label, image, false, a.toggleTheme)
-	add("Color palette", a.palette.Name+" ›", "Color palette theme 主题 配色", sunIcon, true, func() {
-		a.openPalettePage(paletteThemes)
-	})
 	add("Keyboard sound", a.keySound+" ›", "Keyboard sound 键盘声 音效", settingsIcon, true, func() {
 		a.openPalettePage(paletteSounds)
 	})
@@ -141,12 +115,6 @@ func (a *App) filterCommands() {
 		add("Cloud sync", "", "Cloud sync settings", cloudIcon, false, func() { a.form(cloudSettings, "") })
 	}
 	if query != "" {
-		for _, p := range theme.Palettes {
-			if p != a.palette {
-				label := "Use " + p.Name + " palette"
-				add(label, "", label, sunIcon, false, func() { a.setAppearance(p, a.dark) })
-			}
-		}
 		for _, name := range keySoundNames {
 			if name != a.keySound {
 				label := "Keyboard sound: " + name
@@ -199,8 +167,6 @@ func (a *App) paletteView(c *ui.Context) {
 	t, d := c.Theme(), &a.dialog
 	placeholder := "Find a command or note…"
 	switch d.page {
-	case paletteThemes:
-		placeholder = "Choose color palette…"
 	case paletteSounds:
 		placeholder = "Choose keyboard sound…"
 	}

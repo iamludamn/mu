@@ -16,8 +16,7 @@ import (
 )
 
 type App struct {
-	ThemeChanged func(theme.Scheme)
-	cloud        cloudSync
+	cloud cloudSync
 
 	files                   *store.Store
 	rootName                string
@@ -35,8 +34,7 @@ type App struct {
 	version                 uint64
 	draft                   *store.Draft
 	lastWrite               time.Time
-	home, list, dark        bool
-	palette                 *theme.Palette
+	home, list, sidebarOpen bool
 	keySound                string
 	sound                   keySoundEngine
 	zoomStep                int
@@ -57,7 +55,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	a := &App{
 		cloud: cloudSync{url: saved.CloudURL, migration: cloud.Migration{From: saved.CloudPreviousURL, Workspace: saved.CloudWorkspace}},
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
-		palette: theme.PaletteNamed(saved.Palette), keySound: keySoundNamed(saved.KeySound), dark: saved.Dark, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
+		keySound: keySoundNamed(saved.KeySound), sidebarOpen: saved.SidebarOpen, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: runtime.GOOS == "ios"},
 	}
 	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
@@ -79,10 +77,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 }
 
 func (a *App) Session() store.Session {
-	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, Dark: a.dark, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
-	if a.palette != theme.Paper {
-		s.Palette = a.palette.Name
-	}
+	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, SidebarOpen: a.sidebarOpen, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
 	if a.keySound != keySoundOff {
 		s.KeySound = a.keySound
 	}

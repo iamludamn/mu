@@ -68,20 +68,20 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 			t.Fatalf("note navigation %s: %+v", name, r)
 		}
 	}
-	for _, name := range []string{"Sidebar", "Toggle sidebar", "Search notes", "0 words", "UNSAVED", "Switch to dark mode"} {
+	for _, name := range []string{"Sidebar", "Toggle sidebar", "Search notes", "0 words", "UNSAVED"} {
 		if _, ok := tt.Find(name); ok {
 			t.Fatalf("%q on writing surface", name)
 		}
 	}
-	if _, ok := tt.Find("Document outline"); ok {
-		t.Fatal("empty note has outline marks")
+	if _, ok := tt.Find("Outline sidebar"); ok {
+		t.Fatal("outline should start collapsed")
 	}
 	tap("Note body")
 	tt.Type("An unfinished sentence")
 	tt.SetSize(1133, 744)
 	body := bounds("Note body")
 	centeredX := float32(1133-theme.Measure) / 2
-	if body.W != theme.Measure || body.X < centeredX-1 || body.X > centeredX+1 || body.H < 575 {
+	if body.W != theme.Measure || body.X < centeredX-1 || body.X > centeredX+1 || body.H < 550 {
 		t.Fatalf("landscape body %+v", body)
 	}
 	tap("Switch notes")
@@ -154,7 +154,7 @@ func TestTouchTableAndTasksInWritingSurface(t *testing.T) {
 	if err := files.Create("A.md", src); err != nil {
 		t.Fatal(err)
 	}
-	app, err := New(files, nil, store.Session{Dark: true, Current: "A.md"})
+	app, err := New(files, nil, store.Session{Current: "A.md"})
 	if err != nil {
 		t.Fatal(err)
 	}

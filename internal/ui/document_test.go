@@ -20,7 +20,7 @@ import (
 func writingTest(t *testing.T, body string) (*App, *ui.Tester) {
 	t.Helper()
 	app := writingApp(t, body)
-	return app, ui.NewTester(app.View, 920, 740)
+	return app, ui.NewTesterWith(app.View, 920, 740, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 }
 
 func writingApp(t *testing.T, body string) *App {
@@ -51,9 +51,8 @@ func TestOpenNoteReflowsOnDesktopResize(t *testing.T) {
 		if !ok || math.Abs(float64(2*body.X+body.W-float32(width))) > 1 {
 			t.Fatalf("window %d: body %+v", width, body)
 		}
-		rail, ok := tt.Find("Document outline")
-		if !ok || rail.X+rail.W > body.X {
-			t.Fatalf("window %d: outline %+v, body %+v", width, rail, body)
+		if _, ok := tt.Find("Outline sidebar"); ok {
+			t.Fatalf("window %d: outline should start collapsed", width)
 		}
 		return body.W, app.page.state.LineTop(3) - app.page.state.LineTop(2)
 	}
@@ -138,7 +137,6 @@ func TestQuoteStyleAndShiftReturn(t *testing.T) {
 func TestQuoteBackgroundFillsTheWritingColumn(t *testing.T) {
 	const note = "> 岸边\n\n河水\n> 靠近河面可以听见水声\n> 鸟群刚醒"
 	a, tt := writingTest(t, note)
-	a.setAppearance(theme.Classic, false)
 	caret := strings.Index(note, "河水")
 	a.page.state.Select(caret, caret)
 	for _, width := range []int{920, 440} {
@@ -525,73 +523,43 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 	}
 }
 
-func TestPaletteSwitchAndRestore(t *testing.T) {
-	const body = "# Ferry\n\n[Timetable](times.md)\n"
-	a, tt := writingTest(t, body)
-	if a.page.state.Theme != theme.Paper.Light.Editor || a.Scheme().UI.Background != ui.Hex("#F3F1EC") {
-		t.Fatal("the first note did not open on Paper")
+func TestSidebarRestoresAcrossNotesAndSessions(t *testing.T) {
+	a, tt := writingTest(t, "# Ferry")
+	tt.Key(commandKey(), ui.KeyK)
+	tt.Type(outlineToggleLabel)
+	tt.Key(0, ui.KeyEnter)
+	if a.dialog.open || !a.sidebarOpen {
+		t.Fatal("palette did not open the sidebar")
 	}
-	var native theme.Scheme
-	a.ThemeChanged = func(s theme.Scheme) { native = s }
-	click := func(label string) {
-		t.Helper()
-		if err := tt.Click(label); err != nil {
-			t.Fatal(err)
-		}
+	if err := a.files.Create("B.md", "# Crossing"); err != nil {
+		t.Fatal(err)
 	}
-	command := func(label string) {
-		tt.Key(commandKey(), ui.KeyK)
-		tt.Type(label)
-		tt.Key(0, ui.KeyEnter)
+	a.Refresh()
+	if err := a.open("B.md"); err != nil {
+		t.Fatal(err)
 	}
-	session, err := a.files.Prepare(t.TempDir(), true)
+	tt.Frame()
+	if _, ok := tt.Find("Crossing"); !ok {
+		t.Fatal("sidebar did not follow the current note")
+	}
+	session, err := a.files.Prepare(t.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		palette    *theme.Palette
-		day, night string
-	}{
-		{theme.Stone, "#DAD6CD", "#27241D"},
-		{theme.Slate, "#6B6F76", "#21242A"},
-		{theme.Classic, "#F7F8F8", "#111113"},
-		{theme.Paper, "#F3F1EC", "#252420"},
-	} {
-		click("Back to library")
-		click("Settings")
-		if err := tt.ChooseMenuItem("Color palette", tc.palette.Name); err != nil {
-			t.Fatal(err)
-		}
-		click("A.md")
-		if native.UI.Background != ui.Hex(tc.day) || a.page.state.Theme != native.Editor || a.Session().Dark {
-			t.Fatalf("library menu did not apply %s in light mode", tc.palette.Name)
-		}
-		command("Switch to dark mode")
-		// Switch away and back from inside the note, preserving its brightness.
-		if tc.palette != theme.Paper {
-			command("Use Paper palette")
-		} else {
-			command("Use Stone palette")
-		}
-		command("Use " + tc.palette.Name + " palette")
-		if native.UI.Background != ui.Hex(tc.night) || a.page.state.Theme != native.Editor || !a.Session().Dark {
-			t.Fatalf("command did not apply %s in dark mode", tc.palette.Name)
-		}
-		if err := session.Save(a.Session()); err != nil {
-			t.Fatal(err)
-		}
-		saved, err := session.Load()
-		if err != nil {
-			t.Fatal(err)
-		}
-		reopened, err := New(a.files, nil, saved)
-		if err != nil || reopened.Scheme() != tc.palette.Dark || reopened.current != "A.md" {
-			t.Fatal("workspace did not restore its palette and note", saved, err)
-		}
-		command("Switch to light mode")
+	if err := session.Save(a.Session()); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := a.files.Read("A.md"); err != nil || got != body {
-		t.Fatal("appearance changed the Markdown", err)
+	saved, err := session.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := New(a.files, nil, saved)
+	if err != nil || !reopened.sidebarOpen || reopened.current != "B.md" {
+		t.Fatal("workspace did not restore its sidebar and note", saved, err)
+	}
+	view := ui.NewTester(reopened.View, 900, 600)
+	if _, ok := view.Find("Outline sidebar"); !ok {
+		t.Fatal("restored sidebar is missing from the first frame")
 	}
 }
 
@@ -698,7 +666,6 @@ func TestProseStrongClickAndEdit(t *testing.T) {
 func TestProseStrongSharesBodyBaseline(t *testing.T) {
 	const raw = "H **H** H\nnext"
 	app, tt := writingTest(t, raw)
-	app.setAppearance(theme.Classic, false)
 	p := app.page
 	p.state.Select(len(raw), len(raw))
 	tt.Frame()
@@ -791,7 +758,6 @@ func caretRect(t *testing.T, st *editor.State, at int) ui.Rect {
 func TestHeadingAndListReadingRail(t *testing.T) {
 	const raw = "# Heading one\n\n## Heading two\n\n### Heading three\n\nParagraph\n\n- Bullet\n\n1. First\n2. Second\n3. Third\n\n- [ ] Task"
 	a, tt := writingTest(t, raw)
-	a.setAppearance(theme.Classic, false)
 	st := &a.page.state
 	st.Select(len(raw), len(raw))
 	tt.Frame()
@@ -853,7 +819,6 @@ func markerInkX(t *testing.T, pixels *image.RGBA, body, row ui.Rect, rail float3
 func TestNestedListEditingKeepsReadingGrid(t *testing.T) {
 	const raw = "- Parent\n  1. First\n  2. Second\n     continuation\n  3. Third\n\n  - [ ] Task"
 	a, tt := writingTest(t, raw)
-	a.setAppearance(theme.Classic, false)
 	st := &a.page.state
 	st.Select(len(raw), len(raw))
 	tt.Frame()
@@ -903,7 +868,6 @@ func TestHeadingDelimiterRevealsAtPrefixStart(t *testing.T) {
 func TestReadingColumnBlockEdges(t *testing.T) {
 	const raw = "Paragraph\n\n> Quote\n\n---\n\n```go\ncode\n```\n\n| A | B |\n| --- | --- |\n| C | D |\n\nEnd"
 	a, tt := writingTest(t, raw)
-	a.setAppearance(theme.Classic, false)
 	st := &a.page.state
 	st.Select(len(raw), len(raw))
 	tt.Frame()

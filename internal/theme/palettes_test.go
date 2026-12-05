@@ -8,24 +8,9 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-func TestSlateAndStoneTextContrast(t *testing.T) {
-	for _, p := range []*Palette{Slate, Stone} {
-		for _, s := range []Scheme{p.Light, p.Dark} {
-			for _, bg := range []ui.Color{s.UI.Background, s.UI.Surface, s.UI.SurfaceHover} {
-				checkContrast(t, p.Name, s.UI.Text, bg)
-				checkContrast(t, p.Name, s.UI.TextMuted, bg)
-				checkContrast(t, p.Name, s.UI.Focus, bg)
-			}
-			for _, bg := range []ui.Color{s.UI.Accent, s.UI.AccentHover, s.UI.AccentPressed} {
-				checkContrast(t, p.Name, s.UI.AccentText, bg)
-			}
-		}
-	}
-}
-
 func TestClassicLightTextContrast(t *testing.T) {
-	s := Classic.Light
-	for _, bg := range []ui.Color{s.UI.Background, s.UI.Surface, s.UI.SurfaceHover} {
+	s := Classic
+	for _, bg := range []ui.Color{Shell, s.UI.Background, s.UI.SurfaceHover, s.UI.SurfacePressed} {
 		checkContrast(t, "Classic light", s.UI.Text, bg)
 		checkContrast(t, "Classic light", s.UI.TextMuted, bg)
 		checkContrast(t, "Classic light", s.UI.Focus, bg)
@@ -34,10 +19,7 @@ func TestClassicLightTextContrast(t *testing.T) {
 	for _, style := range s.Editor.Tokens {
 		checkContrast(t, "Classic light editor", style.Color, s.UI.Background)
 	}
-	library := ClassicLibraryLight
-	for _, bg := range []ui.Color{library.Background, library.Surface, library.SurfaceHover, library.SurfacePressed} {
-		checkContrast(t, "Classic light library", library.TextMuted, bg)
-	}
+
 }
 
 func checkContrast(t *testing.T, name string, ink, surface ui.Color) {
@@ -68,17 +50,11 @@ func TestProseHierarchyAndInk(t *testing.T) {
 			t.Fatalf("heading sizes do not decrease: %v", HeadingSize)
 		}
 	}
-	for _, p := range []*Palette{Classic, Stone, Slate} {
-		for _, s := range []Scheme{p.Light, p.Dark} {
-			ink := s.UI.Text
-			if s.Editor.Text == ink || s.Editor.Tokens[editor.TokenText].Color != s.Editor.Text ||
-				s.Editor.Tokens[editor.TokenHeading].Color != ink || s.Editor.Tokens[editor.TokenStrong].Color != ink {
-				t.Errorf("%s: expected softened prose and full-ink headings and strong text", p.Name)
-			}
-			a, b := luminance(s.Editor.Text), luminance(s.UI.Background)
-			if ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05); ratio < 4.5 {
-				t.Errorf("%s: prose has %.2f:1 contrast on its canvas", p.Name, ratio)
-			}
-		}
+	s := Classic
+	ink := s.UI.Text
+	if s.Editor.Text == ink || s.Editor.Tokens[editor.TokenText].Color != s.Editor.Text ||
+		s.Editor.Tokens[editor.TokenHeading].Color != ink || s.Editor.Tokens[editor.TokenStrong].Color != ink {
+		t.Error("expected softened prose and full-ink headings and strong text")
 	}
+	checkContrast(t, "prose", s.Editor.Text, s.UI.Background)
 }

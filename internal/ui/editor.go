@@ -19,25 +19,22 @@ import (
 const writingScrollMargin = 3
 
 type page struct {
-	pathCopiedUntil      time.Time
-	cell                 *cellInput
-	slash                slashMenu
-	cue                  styleCue
-	refocusBody          bool
-	state                editor.State
-	input                ui.Handle
-	markdown             *parser.Document
-	inputMethod          *textInput
-	outlineOpen          bool
-	outlineWasHovered    bool
-	suppressOutlineHover bool
-	headings             []documentHeading
-	ready                bool
-	last                 pageLayout
-	decoration           documentPaint
-	assets               map[string]ui.ImageSource
-	imageFile            func(string) ([]byte, error)
-	onKeySound           func(keySoundKind)
+	pathCopiedUntil time.Time
+	cell            *cellInput
+	slash           slashMenu
+	cue             styleCue
+	refocusBody     bool
+	state           editor.State
+	input           ui.Handle
+	markdown        *parser.Document
+	inputMethod     *textInput
+	headings        []documentHeading
+	ready           bool
+	last            pageLayout
+	decoration      documentPaint
+	assets          map[string]ui.ImageSource
+	imageFile       func(string) ([]byte, error)
+	onKeySound      func(keySoundKind)
 }
 
 type pageLayout struct {
@@ -71,8 +68,7 @@ func newPage(body string) *page {
 	return p
 }
 
-func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
-	width := a.layout.width
+func (a *App) workspace(c *ui.Context, scheme theme.Scheme, width, measure float32) {
 	gutter := float32(30)
 	if width < 600 {
 		gutter = 18
@@ -153,12 +149,8 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 	if width < 600 || a.layout.height < 540 {
 		top, bottom = 16, 24
 	}
-	left := gutter
-	if a.layout.touch && len(p.headings) > 0 {
-		left = max(left, a.outlineEdge()+a.layout.target(44))
-	}
-	ui.Column(c.Key(a.current)).Width(width).FillHeight().MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, left).Children(func() {
-		contentWidth := max(1, min(measure, width-left-gutter))
+	ui.Column(c.Key(a.current)).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
+		contentWidth := max(1, min(measure, width-2*gutter))
 		p.inputMethod.width = contentWidth
 		p.inputMethod.layoutDocument = func() bool {
 			return p.layoutDocument(contentWidth, a.layout.target(20), scheme, a.follow)
@@ -189,7 +181,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, measure float32) {
 			a.slashOverlay(c, contentWidth)
 			p.styleCueOverlay(c)
 		})
-		if a.layout.touch && !a.dialog.open && !a.picker {
+		if a.layout.touch && !a.dialog.open && !a.picker && !a.sidebarOpen {
 			a.backEdge(c, gutter)
 		}
 	})

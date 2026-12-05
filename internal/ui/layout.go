@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"io/fs"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
@@ -36,54 +37,68 @@ func (a *App) View(c *ui.Context) {
 	zoom := zoomFactors[actualSizeIndex+a.zoomStep]
 	c.SetZoom(zoom)
 	a.layout.minTouch = max(44, 44/zoom)
-	scheme := a.Scheme()
-	if a.home && a.palette == theme.Classic && !a.dark {
-		scheme.UI = theme.ClassicLibraryLight
-	}
+	scheme := theme.Classic
 	c.SetTheme(scheme.UI)
 	w, h := c.Size()
 	top, right, bottom, left := c.SafeArea()
 	a.layout.width, a.layout.height = w-left-right, h-top-bottom
-	measure := a.layout.noteMeasure()
 	state := a.state()
 	if !a.dialog.open {
 		a.shortcuts(c)
 	}
-	root := ui.Column(c).Fill().Background(scheme.UI.Background).Role(ui.RoleMain)
-	if tile := scheme.PaperTile(); tile != nil {
-		root.Draw(func(p *ui.Painter, r ui.Rect) {
-			const size = theme.PaperTileSize
-			for y := float32(0); y < r.H; y += size {
-				for x := float32(0); x < r.W; x += size {
-					part := ui.Rect{W: min(size, r.W-x), H: min(size, r.H-y)}
-					p.ImageRegion(tile, part, ui.Rect{X: r.X + x, Y: r.Y + y, W: part.W, H: part.H}, ui.ImageOptions{})
-				}
-			}
-			if !a.home && r.W >= measure+200 {
-				margin := (r.W - measure - 96) / 2
-				color := scheme.UI.Text.Alpha(0.065)
-				if a.dark {
-					color = ui.RGB(0, 0, 0).Alpha(0.22)
-				}
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: margin, H: r.H}, color, 0)
-				p.Fill(ui.Rect{X: r.X + r.W - margin, Y: r.Y, W: margin, H: r.H}, color, 0)
-			}
-		})
-	}
-	root.Children(func() {
+	ui.Column(c).Fill().Background(theme.Shell).Role(ui.RoleMain).Clip().Children(func() {
 		if a.home {
 			a.messages(c, state)
 			a.homepage(c)
-		} else {
-			a.noteNav(c)
-			a.messages(c, state)
-			ui.Row(c).Fill().MinHeight(0).Children(func() {
-				a.workspace(c, scheme, measure)
-				a.documentOutline(c, measure)
-			})
+			return
 		}
+		a.noteLayers(c, scheme, state, left, right)
 	})
 	a.modal(c)
+}
+
+const sheetInset float32 = 8
+
+func (v viewport) slideOver() bool {
+	return v.touch || v.width < 760
+}
+
+func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveState, safeLeft, safeRight float32) {
+	target := float32(0)
+	if a.sidebarOpen {
+		target = 1
+	}
+	ui.Column(c.Key("note-layers")).Fill().MinHeight(0).Children(func() {
+		sheet := ui.Column(c.Key("note-sheet")).Label("Note sheet")
+		progress := sheet.AnimateTo("outline", target, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
+		slideOver := a.layout.slideOver()
+		sidebarWidth, radius := float32(232), float32(10)
+		if slideOver {
+			sidebarWidth, radius = max(sheetInset, min(264, a.layout.width-56)), 8
+		}
+		sheetLeft := sheetInset + progress*(sidebarWidth-sheetInset)
+		sheetWidth := a.layout.width - 2*sheetInset
+		if !slideOver {
+			sheetWidth = a.layout.width - sheetInset - sheetLeft
+		}
+		content := a.layout
+		content.width = max(1, sheetWidth-2) // Account for the sheet border.
+		sheet.Absolute().Left(sheetLeft).Top(sheetInset).Bottom(sheetInset).Width(max(1, sheetWidth)).
+			ZIndex(2).Background(scheme.UI.Background).Radius(radius).Border(1, theme.Hairline).
+			Shadow(0, 2, 10, 0, ui.RGB(0, 0, 0).Alpha(0.05)).Clip().Children(func() {
+			a.noteNav(c, content.width, safeLeft+sheetLeft, safeRight)
+			a.messages(c, state)
+			a.workspace(c, scheme, content.width, content.noteMeasure())
+			if slideOver && a.sidebarOpen {
+				ui.ButtonBase(c.Key("dismiss-outline")).Label("Close outline").KeepFocus().
+					Absolute().Left(0).Right(0).Top(0).Bottom(0).ZIndex(3).
+					Background(ui.Transparent).OnClick(a.toggleSidebar)
+			}
+		})
+		if progress > 0.001 {
+			a.documentOutline(c, sidebarWidth, progress)
+		}
+	})
 }
 
 func (a *App) shortcuts(c *ui.Context) {
@@ -99,6 +114,16 @@ func (a *App) shortcuts(c *ui.Context) {
 	bind(ui.KeyN, a.newNote)
 	bind(ui.KeyS, func() { a.report(a.Flush()) })
 	bind(ui.KeyBackslash, a.showHome)
+	if !a.home {
+		c.OnWindowShortcut(commandKey()|ui.Shift, ui.KeyO, func() {
+			if !c.ShortcutRepeated() {
+				a.toggleSidebar()
+			}
+		})
+		if a.sidebarOpen {
+			c.OnWindowShortcut(0, ui.KeyEscape, func() { a.sidebarOpen = false })
+		}
+	}
 }
 
 func (a *App) messages(c *ui.Context, state store.SaveState) {
@@ -127,22 +152,4 @@ func (a *App) messages(c *ui.Context, state store.SaveState) {
 			a.tool(c, closeIcon, "Dismiss").OnClick(func() { a.notice = "" })
 		}
 	})
-}
-
-func (a *App) Scheme() theme.Scheme {
-	if a.dark {
-		return a.palette.Dark
-	}
-	return a.palette.Light
-}
-
-func (a *App) setAppearance(palette *theme.Palette, dark bool) {
-	a.palette, a.dark = palette, dark
-	if a.ThemeChanged != nil {
-		a.ThemeChanged(a.Scheme())
-	}
-}
-
-func (a *App) toggleTheme() {
-	a.setAppearance(a.palette, !a.dark)
 }

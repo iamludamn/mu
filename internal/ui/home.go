@@ -28,11 +28,6 @@ func (a *App) homepage(c *ui.Context) {
 					a.tool(c, cloudIcon, "Cloud sync").OnClick(func() { a.form(cloudSettings, "") })
 				}
 				a.settingsButton(c)
-				image, label := moonIcon, "Switch to dark mode"
-				if a.dark {
-					image, label = sunIcon, "Switch to light mode"
-				}
-				a.tool(c, image, label).OnClick(a.toggleTheme)
 			})
 			ui.Box(c).Height(22).Shrink(0)
 			compact := width < 465
@@ -73,13 +68,6 @@ func (a *App) homepage(c *ui.Context) {
 func (a *App) settingsButton(c *ui.Context) {
 	t := c.Theme()
 	a.tool(c, settingsIcon, "Settings").PopoverMenuButton(func(m *ui.Menu) {
-		m.Submenu("Color palette", func(sub *ui.Menu) {
-			for _, palette := range theme.Palettes {
-				if sub.Item(palette.Name).Checked(a.palette == palette).Chosen() {
-					a.setAppearance(palette, a.dark)
-				}
-			}
-		})
 		m.Submenu("Keyboard sound", func(sub *ui.Menu) {
 			for _, name := range keySoundNames {
 				if sub.Item(name).Checked(a.keySound == name).Chosen() {
@@ -102,7 +90,7 @@ func (a *App) searchBox(c *ui.Context, width float32) {
 
 func (a *App) viewSwitch(c *ui.Context) {
 	t := c.Theme()
-	ui.Row(c).Padding(2).Radius(theme.Radius).Border(1, t.Border).Background(t.Surface).Children(func() {
+	ui.Row(c).Padding(2).Radius(theme.Radius).Border(1, t.Border).Background(t.Background).Children(func() {
 		for _, v := range []struct {
 			label string
 			icon  *ui.SVG
@@ -221,23 +209,10 @@ func (a *App) libraryButton(c *ui.Context, label string, fill ui.Color) ui.Eleme
 	if a.list {
 		radius = 3
 	}
-	if a.palette == theme.Paper && fill == t.Surface {
-		fill = ui.RGB(255, 254, 250).Alpha(0.46)
-		if a.dark {
-			fill = ui.RGB(255, 253, 248).Alpha(0.075)
-		}
-	}
 	b := ui.ButtonBase(c).Label(label).Cursor(ui.CursorPointer).Radius(radius).
-		Background(fill).Border(1, t.Border).FocusRing(true).FocusRingColor(t.Focus).FocusRingOffset(-2)
-	ink := ui.RGB(30, 27, 24).Alpha(0.14)
+		Background(fill).Border(1, theme.Hairline).FocusRing(true).FocusRingColor(t.Focus).FocusRingOffset(-2)
+	ink := ui.RGB(0, 0, 0).Alpha(0.06)
 	highlight := ui.RGB(255, 255, 255).Alpha(0.45)
-	if t == theme.ClassicLibraryLight {
-		ink = ui.RGB(0, 0, 0).Alpha(0.06)
-	}
-	if a.dark {
-		ink = ui.RGB(0, 0, 0).Alpha(0.36)
-		highlight = ui.RGB(255, 255, 255).Alpha(0.10)
-	}
 	switch {
 	case b.Pressed():
 		b.BorderColor(t.Border.Mix(t.TextMuted, 0.48)).InsetShadow(0, 1, 3, 0, ink)
@@ -253,7 +228,7 @@ func (a *App) blankNote(c *ui.Context, width, height float32) {
 	t := c.Theme()
 	fill := ui.Transparent
 	if a.list {
-		fill = t.Surface
+		fill = t.Background
 	}
 	b := a.libraryButton(c.Key("compose"), "New note", fill).Height(height).Center().Tooltip("New note "+shortcut("N")).
 		KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
@@ -269,7 +244,7 @@ func (a *App) blankNote(c *ui.Context, width, height float32) {
 
 func (a *App) noteButton(c *ui.Context, e store.Entry) ui.Element {
 	t := c.Theme()
-	b := a.libraryButton(c.Key(e.Path), e.Path, t.Surface).Description(e.Title()).Tooltip(e.Path)
+	b := a.libraryButton(c.Key(e.Path), e.Path, t.Background).Description(e.Title()).Tooltip(e.Path)
 	b.PopoverMenu(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, ui.PopoverMenuOptions{Panel: menuPanel(t)})
 	return b.OnClick(func() { a.report(a.open(e.Path)) })
 }
@@ -292,7 +267,7 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 }
 
 func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string) {
-	excerptColor := a.Scheme().UI.TextMuted
+	excerptColor := c.Theme().TextMuted
 	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10)
 	b.Children(func() {
 		label := e.Title()

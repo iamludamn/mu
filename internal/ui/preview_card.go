@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
 )
 
 func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stamp string) {
@@ -34,15 +35,12 @@ func (a *App) noteCard(c *ui.Context, e store.Entry, width, height float32, stam
 		frame.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 			{Color: ui.RGB(255, 255, 255), At: 0}, {Color: ui.RGB(255, 255, 255), At: .70}, {Color: ui.Transparent, At: 1},
 		}})
-		opts := ui.Local(frame, struct {
-			path    string
-			palette *ui.Theme
-		}{e.Path, t}, func() *markdown.Options {
+		opts := ui.Local(frame, e.Path, func() *markdown.Options {
 			th := markdown.DefaultTheme(t)
 			th.FontSize, th.LineHeight, th.BlockSpacing = 10, 1.35, .65
 			th.Text, th.QuoteText, th.Link = t.TextMuted, t.TextMuted, t.Focus
 			th.QuoteBar, th.Rule, th.QuoteBarWidth = t.Border, t.Border, 1
-			th.CodeColors = a.Scheme().Editor
+			th.CodeColors = theme.Classic.Editor
 			for i := range th.Headings {
 				th.Headings[i] = markdown.HeadingStyle{Size: 1.16, Weight: 600, Color: t.Text, Top: .65, Bottom: .3}
 			}

@@ -24,16 +24,26 @@ func (a *App) titleDetail(e store.Entry) string {
 	return ""
 }
 
-func (a *App) noteNav(c *ui.Context) {
+func (a *App) noteNav(c *ui.Context, width, sheetLeft, safeRight float32) {
 	t, bar := c.Theme(), c.TitleBar()
 	buttonSize := a.layout.target(26)
-	height := max(40, buttonSize+8)
+	height := max(34, buttonSize+8)
 	if runtime.GOOS == "darwin" && bar.Left > 0 && bar.Height > 0 {
-		height = bar.Height
+		height = max(height, bar.Height-sheetInset)
 	}
-	nav := ui.Row(c.Key("note-nav")).Height(height).AlignItems(ui.Center).Padding(0, bar.Right+12, 0, bar.Left+8).Gap(3).Shrink(0)
+	left, right := max(10, bar.Left-sheetLeft+6), max(10, bar.Right-safeRight-sheetInset+6)
+	nav := ui.Row(c.Key("note-nav")).Height(height).AlignItems(ui.Center).Padding(0, right, 0, left).Gap(3).Shrink(0).
+		BorderWidth(0, 0, 1, 0).BorderColor(t.Text.Alpha(.05))
 	nav.Children(func() {
 		a.tool(c.Key("home"), backIcon, "Back to library").KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
+		fill := ui.Transparent
+		if a.sidebarOpen {
+			fill = t.SurfacePressed
+		}
+		buttonWithFill(c.Key("toggle-sidebar"), outlineToggleLabel, fill).Size(buttonSize, buttonSize).
+			KeepFocus().Tooltip(outlineToggleLabel+" ("+shortcut("⇧O")+")").
+			KeyShortcuts(commandKey()|ui.Shift, ui.KeyO).Expanded(a.sidebarOpen).
+			Children(func() { icon(c, sidebarIcon, 15, t.TextMuted) }).OnClick(a.toggleSidebar)
 		ui.Box(c).Grow(1).FillHeight().DragWindow()
 		if a.layout.touch && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
@@ -64,7 +74,7 @@ func (a *App) noteNav(c *ui.Context) {
 			entry = store.Entry{Path: a.current}
 		}
 		b := ui.ButtonBase(c.Key("switch")).Label("Switch notes").Cursor(ui.CursorPointer).Background(ui.Transparent).Bind(&a.readingFocus).HasPopup(ui.PopupListBox).Expanded(a.picker).
-			Height(buttonSize).MinWidth(buttonSize).MaxWidth(max(buttonSize, (a.layout.width-bar.Left-bar.Right)*.55)).Padding(0, 4, 0, 8).Gap(4)
+			Height(buttonSize).MinWidth(buttonSize).MaxWidth(max(buttonSize, (width-left-right)*.55)).Padding(0, 4, 0, 8).Gap(4)
 		b.Children(func() {
 			ui.Text(c, entry.Title()).FontSize(13).TextColor(t.TextMuted).SingleLine().MinWidth(0)
 			icon(c, chevronIcon, 12, t.TextMuted)
@@ -82,7 +92,7 @@ func (a *App) noteNav(c *ui.Context) {
 			row := a.layout.target(30)
 			height := min(float32(1+len(a.recent))*row+13, min(404, max(68, a.layout.height-70)))
 			panel.Column().AttachTo(b, ui.AnchorBottomEnd, ui.AnchorTopEnd).Label("Recent notes").Width(min(250, a.layout.width-24)).
-				Margin(8, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Background.Mix(t.Text, .24)).Clip()
+				Margin(8, 0).Height(height).Padding(5).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 			quietButton(c.Key("compose"), "New note").Height(row).Shrink(0).FillWidth().Justify(ui.Start).Padding(0, 9).Gap(6).KeyShortcuts(commandKey(), ui.KeyN).Children(func() {
 				icon(c, plusIcon, 13, t.TextMuted)
 				ui.Text(c, "New note").FontSize(13)
@@ -112,7 +122,7 @@ func (a *App) noteNav(c *ui.Context) {
 // The writing margin keeps the gesture outside selectable text.
 func (a *App) backEdge(c *ui.Context, gutter float32) {
 	zoom := zoomFactors[actualSizeIndex+a.zoomStep]
-	edge := ui.Box(c.Key("back-edge")).Absolute().Left(0).Top(0).Bottom(0).Width(min(gutter, a.outlineEdge()))
+	edge := ui.Box(c.Key("back-edge")).Absolute().Left(0).Top(0).Bottom(0).Width(min(gutter, 24/zoom))
 	edge.PointerPosition()
 	type swipe struct {
 		start  ui.Point

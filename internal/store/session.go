@@ -17,8 +17,7 @@ type Session struct {
 	CloudWorkspace   string `json:"cloudWorkspace,omitempty"`
 	Current          string `json:"current"`
 	Order            Order  `json:"order"`
-	Dark             bool   `json:"dark"`
-	Palette          string `json:"palette,omitempty"`
+	SidebarOpen      bool   `json:"sidebarOpen,omitempty"`
 	KeySound         string `json:"keySound,omitempty"`
 	Home             bool   `json:"home,omitempty"`
 	List             bool   `json:"list,omitempty"`
@@ -88,17 +87,11 @@ func (f SessionFile) Load() (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	var saved struct {
-		Session
-		Classic bool `json:"classic"` // Used by Mu 0.9.
-	}
+	var saved Session
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return Session{}, err
 	}
-	if saved.Palette == "" && saved.Classic {
-		saved.Palette = "Classic"
-	}
-	return saved.Session, nil
+	return saved, nil
 }
 
 func (f SessionFile) Save(session Session) error {

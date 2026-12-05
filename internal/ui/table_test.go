@@ -38,34 +38,26 @@ func TestDocumentTableGrid(t *testing.T) {
 	}
 	wide := geometry()
 	shortHeight := bounds("Fog").H
-	for _, palette := range theme.Palettes {
-		for _, dark := range []bool{false, true} {
-			app.setAppearance(palette, dark)
-			tt.Frame()
-			header, body := bounds("Station"), bounds("River")
-			scheme := palette.Light
-			if dark {
-				scheme = palette.Dark
-			}
-			want := scheme.UI.Background
-			canvas := color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}
-			im := tt.Image()
-			x := int(header.X) + 3
-			for _, r := range []ui.Rect{header, body} {
-				if px := im.RGBAAt(x, int(r.Y+r.H/2)); px != canvas && !(palette == theme.Paper && sandpaperPixel(px, want)) {
-					t.Fatalf("%s dark=%t: shaded cell %v, want page color %v", palette.Name, dark, px, canvas)
-				}
-			}
-			line := scheme.UI.Background.Mix(scheme.UI.Text, .20)
-			if px := im.RGBAAt(x, int(body.Y)-1); px != (color.RGBA{R: line.R, G: line.G, B: line.B, A: 255}) {
-				t.Fatalf("%s dark=%t: horizontal rule %v, want %v", palette.Name, dark, px, line)
-			}
-			columnX := int(header.X+header.W) - 1
-			rowY := int(header.Y) + 3
-			if px := im.RGBAAt(columnX, rowY); px != im.RGBAAt(x, int(body.Y)-1) || im.RGBAAt(columnX-1, rowY) == px || im.RGBAAt(columnX+1, rowY) == px {
-				t.Fatalf("%s dark=%t: column divider must be one pixel wide and match the horizontal rule", palette.Name, dark)
-			}
+	header, body := bounds("Station"), bounds("River")
+	scheme := theme.Classic.UI
+	im := tt.Image()
+	x := int(header.X) + 3
+	for _, cell := range []struct {
+		rect ui.Rect
+		fill ui.Color
+	}{{header, scheme.SurfaceHover}, {body, scheme.Background}} {
+		want := cell.fill
+		if px := im.RGBAAt(x, int(cell.rect.Y+cell.rect.H/2)); px != (color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}) {
+			t.Fatalf("cell fill %v, want %v", px, want)
 		}
+	}
+	line := scheme.Border
+	if px := im.RGBAAt(x, int(body.Y)-1); px != (color.RGBA{R: line.R, G: line.G, B: line.B, A: 255}) {
+		t.Fatalf("horizontal rule %v, want %v", px, line)
+	}
+	columnX, rowY := int(header.X+header.W)-1, int(header.Y)+3
+	if px := im.RGBAAt(columnX, rowY); px != im.RGBAAt(x, int(body.Y)-1) || im.RGBAAt(columnX-1, rowY) == px || im.RGBAAt(columnX+1, rowY) == px {
+		t.Fatal("column divider must be one pixel wide and match the horizontal rule")
 	}
 	tt.SetSize(340, 740)
 	if narrow := geometry(); narrow.H <= wide.H || narrow.W >= wide.W {

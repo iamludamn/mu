@@ -66,7 +66,7 @@ func (a *App) modal(c *ui.Context) {
 		a.zoomShortcuts(c)
 		t := c.Theme()
 		top, right, bottom, left := c.SafeArea()
-		back.Padding(top, right, bottom, left).Background(a.palette.Dark.UI.Background.Alpha(0.22))
+		back.Padding(top, right, bottom, left).Background(t.Text.Alpha(0.22))
 		panel.Width(410).MaxWidthPercent(94).Radius(theme.Radius).Background(t.Background).Border(1, t.Border).Clip()
 		if d.kind == cloudSettings {
 			a.cloudPanel(c, panel)

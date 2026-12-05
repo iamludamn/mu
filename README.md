@@ -23,20 +23,18 @@ The window opens in A4 portrait proportions and can be resized. The command-line
 
 An empty workspace opens with two linked field notes, [Rain on Three Roofs](internal/store/examples/Rain%20on%20Three%20Roofs.md) and [Sound Archive](internal/store/examples/Methods/Sound%20Archive.md). Mu adds them on the first visit. If you delete them, the folder stays empty.
 
-Paper uses a fine sandpaper grain in the library and editor in both light and dark mode.
+Classic Light places white note sheets and library cards on a cool gray canvas.
 
 ## Write and browse
 
 - Click the **+** tile or the blank first row to start writing. The first line becomes the display title. On disk, Mu uses `Untitled.md`, `Untitled 2.md`, and so on until you rename the file.
 - The library groups notes by their last edit, starting with today and yesterday. Cards show a miniature Markdown preview below the title and edit date. Switch between cards and a compact list, search filenames and text, filter by folder, or sort by filename.
 - The back arrow returns to the library. Click the title at the top right to create a note in the same folder or switch to a recently edited note.
-- Short marks in the left writing margin show the document outline. Hover over the marks on desktop or tap them on a touch screen to see the headings. Choose a heading to scroll there while keeping your selection.
+- Use the sidebar button next to the back arrow or press **⌘⇧O** / **Ctrl+Shift+O** to toggle the outline. Choose a heading to jump there without changing your selection. On narrow windows and touch devices, the editor slides aside and returns when you select a heading or tap the sheet. Mu remembers whether the sidebar is open.
 - Headings, emphasis, quotes, links, tables, and line-numbered code blocks take shape on the page as you type. Type `[]` and a space to start a task, then click the checkbox to mark it complete. Enter continues a list or quote. Enter on the first empty bullet or numbered item keeps it and starts the next item. Enter on a later empty item starts a paragraph. Tables use compact sans-serif type, a fine square grid, and columns sized to their contents. Click a cell to edit it directly. In the command palette (⌘K on Mac), choose **Insert table** to start with two columns. Tab and Shift+Tab move between cells, Enter moves down, and Tab in the last cell adds a row. Right-click a cell to insert or delete rows and columns. Escape returns to the note.
 - In a list, press **Shift+Enter** to add a detail under the current item. Press **Enter** on that line to start the next item. **Tab** nests the current item under the previous one, and **Shift+Tab** brings it back one level. Child items and their detail lines move together. You can also select several sibling items and move them together.
 - To turn a phrase into a link, copy an HTTP or HTTPS address, select the words on one line, and press **⌘V** / **Ctrl+V**. Undo restores the selected words.
 - On desktop, the centered writing column grows and shrinks with the window, rewrapping the open note as you resize. On touch devices, the column is at most 560 px wide. Body text is 15.5 px with a 27 px line height, 8 px between adjacent list items, and 16 px between paragraphs. Quotation text is centered on each line within a full-width background. Lists, tables and code inside a quote keep their own alignment. The interface, prose, and tables use the system sans-serif stack. On Apple devices, Core Text matches SF Pro with PingFang SC for Simplified Chinese. Code uses the system monospaced face on Apple devices and installed monospace fonts elsewhere.
-- Choose a palette from the library or press `⌘K` / `Ctrl+K` and type its name. **Paper** (the default) pairs warm ivory with charcoal. **Stone** uses a limestone canvas (`#DAD6CD`) with dark brown ink. **Slate** uses a cool gray canvas (`#6B6F76`) with white ink. **Classic** uses neutral grays with blue accents. The sun or moon switches each palette to its light or dark variant. Mu remembers both choices for each workspace.
-- The library and the editor share the same canvas. Cards, grouped list rows, the search field, and menus use the palette’s secondary surface. The selected library view uses its contrasting ink color.
 - Click the link icon beside the open note’s title to copy its absolute local Markdown file path. Paste the path into a local agent to edit that file.
 - Link to another note by relative path or to a heading by its anchor. Place an image on its own line for a centered preview. Images can reference a workspace file or an HTTP(S) URL. Inline image references stay editable as Markdown text.
 - Create folders from the folder filter. Right-click a note or open its **…** menu to rename, move, or delete it. Moving a note accepts a workspace-relative path. Deleting a folder that also contains attachments or hidden files asks you to move those items first.
@@ -137,7 +135,7 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Action | macOS / iPad keyboard | Windows / Linux |
 | --- | --- | --- |
 | Open the command palette | `⌘K` | `Ctrl+K` |
-| Open the document outline | `⌘⇧O` | `Ctrl+Shift+O` |
+| Toggle the outline sidebar | `⌘⇧O` | `Ctrl+Shift+O` |
 | Create a note | `⌘N` | `Ctrl+N` |
 | Save now | `⌘S` | `Ctrl+S` |
 | Return to the library | `⌘\` | `Ctrl+\` |

@@ -29,8 +29,7 @@ var (
 	sortIcon     = glyph(`<path d="M4 6h11M4 11h8M4 16h5m9-9v13m-3-3 3 3 3-3"/>`)
 	settingsIcon = glyph(`<path d="M4 7h4m4 0h8M4 12h10m4 0h2M4 17h6m4 0h6"/><circle cx="10" cy="7" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="12" cy="17" r="2"/>`)
 	moreIcon     = glyph(`<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>`)
-	moonIcon     = glyph(`<path d="M20 14a8.5 8.5 0 0 1-10-10 8.5 8.5 0 1 0 10 10Z"/>`)
-	sunIcon      = glyph(`<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>`)
+	sidebarIcon  = glyph(`<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>`)
 	searchIcon   = glyph(`<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>`)
 	closeIcon    = glyph(`<path d="m6 6 12 12M6 18 18 6"/>`)
 )
@@ -78,5 +77,5 @@ func (a *App) tool(c *ui.Context, image *ui.SVG, label string) ui.Element {
 }
 
 func menuPanel(t *ui.Theme) func(ui.Element) {
-	return func(panel ui.Element) { panel.NoShadow().Radius(theme.Radius).Background(t.Surface) }
+	return func(panel ui.Element) { panel.NoShadow().Radius(theme.Radius).Background(t.Background) }
 }

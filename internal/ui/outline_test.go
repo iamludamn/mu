@@ -2,35 +2,40 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/iamludamn/mu/internal/theme"
 )
 
 func TestOutlineIndexesRenderedHeadingsAndJumps(t *testing.T) {
-	gap := strings.Repeat("Riverbank.\n\n", 36)
-	a, tt := writingTest(t, "# Walk\n\n```md\n## Code sample\n```\n\n"+gap+"River **notes**\n------------\n\n### Bridge\n\n"+gap+"## Bridge\n\n"+gap)
-	tt.SetSize(760, 800)
-	headings := a.page.headings
-	if len(headings) != 4 || headings[1].title != "River notes" || headings[1].level != 2 || headings[2].title != "Bridge" || headings[3].title != "Bridge" || headings[2].line >= headings[3].line {
-		t.Fatalf("unexpected outline: %+v", headings)
-	}
-	before, _ := tt.Find("Note body")
-	selection := a.page.state.Selection()
-	tt.Key(commandKey()|ui.Shift, ui.KeyO)
-	panel, ok := tt.Find("Outline headings")
-	body, _ := tt.Find("Note body")
-	if !ok || body != before || panel.X+panel.W <= body.X {
-		t.Fatal("narrow outline should overlay the editor without moving it", panel, body)
-	}
-	if err := tt.Click("River notes"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if st := &a.page.state; st.ScrollY() != st.LineTop(headings[1].line) || st.Selection() != selection || a.page.outlineOpen {
-		t.Fatalf("jump: scroll=%v want=%v selection=%+v open=%t", st.ScrollY(), st.LineTop(headings[1].line), st.Selection(), a.page.outlineOpen)
+	for _, width := range []int{759, 760} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			gap := strings.Repeat("Riverbank.\n\n", 36)
+			a, tt := writingTest(t, "# Walk\n\n```md\n## Code sample\n```\n\n"+gap+"River **notes**\n------------\n\n### Bridge\n\n"+gap+"## Bridge\n\n"+gap)
+			tt.SetSize(width, 800)
+			headings := a.page.headings
+			if len(headings) != 4 || headings[1].title != "River notes" || headings[1].level != 2 || headings[2].title != "Bridge" || headings[3].title != "Bridge" || headings[2].line >= headings[3].line {
+				t.Fatalf("unexpected outline: %+v", headings)
+			}
+			selection := a.page.state.Selection()
+			tt.Key(commandKey()|ui.Shift, ui.KeyO)
+			if err := tt.Click("River notes"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if st := &a.page.state; st.ScrollY() != st.LineTop(headings[1].line) || st.Selection() != selection || a.sidebarOpen != (width == 760) {
+				t.Fatalf("jump: scroll=%v want=%v selection=%+v open=%t", st.ScrollY(), st.LineTop(headings[1].line), st.Selection(), a.sidebarOpen)
+			}
+			if width == 760 {
+				active, ok := tt.AccessByRole(ui.RoleButton, "River notes")
+				if !ok || active.Current != ui.CurrentLocation {
+					t.Fatalf("visible heading should be selected: %+v", active)
+				}
+			}
+		})
 	}
 }
 
@@ -45,7 +50,7 @@ func TestOutlineReflectsUnsavedEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("# Fresh title")
-	if err := tt.Click("Document outline"); err != nil {
+	if err := tt.Click(outlineToggleLabel); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := tt.Find("Fresh title"); !ok {
@@ -68,55 +73,84 @@ func TestTouchOutlineJumpKeepsKeyboardDismissed(t *testing.T) {
 		tt.FingerUp(x, y)
 	}
 	tap("Dismiss keyboard")
-	marker, _ := tt.Find("Document outline")
-	if marker.X < a.outlineEdge() || marker.W < 44 {
-		t.Fatal("outline overlaps the back gesture or has a small target", marker)
-	}
-	tt.Move(marker.X+marker.W/2, marker.Y+8)
-	if _, ok := tt.Find("Outline headings"); ok {
-		t.Fatal("touch outline opened on hover")
-	}
-	tap("Document outline")
-	tap("Dismiss outline")
-	if a.page.outlineOpen || a.page.state.Focused() {
+	tap(outlineToggleLabel)
+	tap("Close outline")
+	if a.sidebarOpen || a.page.state.Focused() {
 		t.Fatal("dismiss should restore reading")
 	}
-	tap("Document outline")
+	tap(outlineToggleLabel)
 	tap("Next stop")
-	if a.page.outlineOpen || a.page.state.Focused() || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[1].line) {
+	if a.sidebarOpen || a.page.state.Focused() || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[1].line) {
 		t.Fatal("touch jump did not return to the target in reading mode")
 	}
 }
 
-func TestHoverOutlineLeavesPageInPlace(t *testing.T) {
-	a, tt := writingTest(t, "# Walk\n\n## Bridge\n")
-	tt.SetSize(900, 800)
-	mark, ok := tt.Find("Document outline")
-	if !ok {
-		t.Fatal("missing markers")
-	}
-	back, ok := tt.Find("Back to library")
-	if !ok || mark.Y+mark.H/2 != (800+2*back.Y+back.H)/2 {
-		t.Fatalf("outline not centered between navigation and window bottom: mark=%+v back=%+v", mark, back)
-	}
-	body, _ := tt.Find("Note body")
-	tt.Move(mark.X+mark.W/2, mark.Y+6)
-	panel, ok := tt.Find("Outline headings")
-	if !ok {
-		t.Fatal("hover did not show headings")
-	}
-	expandedMark, _ := tt.Find("Document outline")
-	if expandedMark != mark || panel.Y+panel.H/2 != mark.Y+mark.H/2 {
-		t.Fatalf("opening outline moved its center: before=%+v after=%+v panel=%+v", mark, expandedMark, panel)
-	}
-	tt.Move(panel.X+10, panel.Y+12)
-	if _, ok := tt.Find("Outline headings"); !ok {
-		t.Fatal("cannot move into headings")
-	}
-	tt.Move(body.X+body.W-10, body.Y+200)
-	after, _ := tt.Find("Note body")
-	if _, ok := tt.Find("Outline headings"); ok || after != body || a.page.outlineOpen {
-		t.Fatal("hover should close without reflow")
+func TestNoteLayers(t *testing.T) {
+	for _, tc := range []struct {
+		width int
+		touch bool
+		openX float32
+	}{{900, false, 232}, {620, false, 264}, {900, true, 264}, {280, true, 224}} {
+		t.Run(fmt.Sprintf("%d/touch=%t", tc.width, tc.touch), func(t *testing.T) {
+			a, tt := writingTest(t, "# Walk\n\n## Bridge")
+			a.layout.touch = tc.touch
+			tt.SetSize(tc.width, 700)
+			bounds := func(label string) ui.Rect {
+				t.Helper()
+				r, ok := tt.Find(label)
+				if !ok {
+					t.Fatalf("missing %q", label)
+				}
+				return r
+			}
+			closed := bounds("Note sheet")
+			closedMeasure := a.page.last.width
+			if closed != (ui.Rect{X: 8, Y: 8, W: float32(tc.width) - 16, H: 684}) {
+				t.Fatalf("collapsed sheet = %+v", closed)
+			}
+			if _, ok := tt.Find("Outline sidebar"); ok || a.sidebarOpen {
+				t.Fatal("outline is visible by default")
+			}
+			if err := tt.Click(outlineToggleLabel); err != nil {
+				t.Fatal(err)
+			}
+			sheet, sidebar := bounds("Note sheet"), bounds("Outline sidebar")
+			slideOver := tc.touch || tc.width < 760
+			wantWidth := float32(tc.width) - tc.openX - 8
+			if slideOver {
+				// The tester clips bounds at the window edge. The prose
+				// measure still comes from the full sheet width.
+				wantWidth = float32(tc.width) - tc.openX
+				if a.page.last.width != closedMeasure {
+					t.Fatalf("slide-over rewrapped the note: %.1f → %.1f", closedMeasure, a.page.last.width)
+				}
+			}
+			if sheet.X != tc.openX || sheet.W != wantWidth || sheet.Y != closed.Y || sheet.H != closed.H ||
+				sidebar != (ui.Rect{W: tc.openX, H: 700}) {
+				t.Fatalf("open sheet = %+v, sidebar = %+v", sheet, sidebar)
+			}
+			if !slideOver {
+				body := bounds("Note body")
+				if body.X+body.W/2 != sheet.X+sheet.W/2 {
+					t.Fatalf("body %+v is not centered in sheet %+v", body, sheet)
+				}
+			}
+			pixels := tt.Image()
+			if got := pixels.RGBAAt(2, 300); got != (color.RGBA{238, 238, 239, 255}) {
+				t.Fatalf("shell = %v", got)
+			}
+			if got := pixels.RGBAAt(int(sheet.X)+12, 300); got != (color.RGBA{255, 255, 255, 255}) {
+				t.Fatalf("sheet = %v", got)
+			}
+			if slideOver && !tc.touch {
+				tt.ClickAt(sheet.X+30, 300)
+			} else {
+				tt.Key(0, ui.KeyEscape)
+			}
+			if _, ok := tt.Find("Outline sidebar"); ok || bounds("Note sheet") != closed {
+				t.Fatal("dismiss did not restore the collapsed layout")
+			}
+		})
 	}
 }
 
@@ -129,83 +163,6 @@ func TestOutlineWrapsLongTitlesAndSeparatesChapters(t *testing.T) {
 	chapter, _ := tt.Find("回程")
 	if !ok || wrapped.H <= short.H || short.Y < wrapped.Y+wrapped.H || chapter.Y < short.Y+short.H+8 {
 		t.Fatalf("outline rows: wrapped=%+v short=%+v chapter=%+v", wrapped, short, chapter)
-	}
-}
-
-func TestOutlineMarginaliaAcrossAppearances(t *testing.T) {
-	for _, palette := range theme.Palettes {
-		for _, dark := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/dark=%t", palette.Name, dark), func(t *testing.T) {
-				prose := strings.Repeat("MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM\n\n", 30)
-				a, tt := writingTest(t, "# Walk\n\n"+prose+"## Bridge")
-				a.setAppearance(palette, dark)
-				tt.SetSize(1200, 800)
-				mark, _ := tt.Find("Document outline")
-				body, _ := tt.Find("Note body")
-				before := tt.Image()
-				tt.Move(mark.X+mark.W/2, mark.Y+mark.H/2)
-				panel, ok := tt.Find("Outline headings")
-				if !ok || panel.X+panel.W > body.X {
-					t.Fatalf("wide outline crosses the reading column: panel=%+v body=%+v", panel, body)
-				}
-				tt.Move(panel.X, mark.Y+mark.H/2)
-				tt.Move(panel.X+12, panel.Y+12)
-				if _, ok := tt.Find("Outline headings"); !ok {
-					t.Fatal("outline collapsed between the rail and headings")
-				}
-				after := tt.Image()
-				// The trailing edge sits over the original paper or margin wash.
-				x := int(panel.X + panel.W - 1)
-				for y := int(panel.Y); y < int(panel.Y+panel.H); y++ {
-					if after.RGBAAt(x, y) != before.RGBAAt(x, y) {
-						t.Fatalf("wide outline painted over the page at (%d, %d)", x, y)
-					}
-				}
-				tt.Key(0, ui.KeyEscape)
-				if _, ok := tt.Find("Outline headings"); ok {
-					t.Fatal("Escape did not suppress outline hover")
-				}
-
-				tt.SetSize(760, 800)
-				tt.Move(700, 400)
-				body, _ = tt.Find("Note body")
-				before = tt.Image()
-				tt.Key(commandKey()|ui.Shift, ui.KeyO)
-				panel, ok = tt.Find("Outline headings")
-				after = tt.Image()
-				if current, _ := tt.Find("Note body"); !ok || current != body {
-					t.Fatal("narrow outline moved the reading column")
-				}
-				// Compare pixels well above the list where the scrim covers prose.
-				// At its right edge it reveals the original pixels over 40 points.
-				right := int(panel.X + panel.W)
-				covered, feathered := false, false
-				for y := int(body.Y) + 50; y < int(panel.Y)-10; y++ {
-					page := after.RGBAAt(1, y)
-					for x := int(body.X); x < right+48; x++ {
-						base, open := before.RGBAAt(x, y), after.RGBAAt(x, y)
-						switch {
-						case x < right:
-							if open != page {
-								t.Fatalf("scrim differs from page background at (%d, %d)", x, y)
-							}
-							covered = covered || open != base
-						case x < right+40:
-							feathered = feathered || open != base && open != page
-						case open != base:
-							t.Fatalf("scrim painted past the fade at (%d, %d)", x, y)
-						}
-					}
-				}
-				if !covered || !feathered {
-					t.Fatal("expected opaque scrim and a blended edge over the prose")
-				}
-				tt.ClickAt(body.X+body.W-10, body.Y+100)
-				if _, ok := tt.Find("Outline headings"); ok {
-					t.Fatal("clicking outside did not dismiss the outline")
-				}
-			})
-		}
 	}
 }
 
@@ -225,7 +182,54 @@ func TestOutlineScrollsLongHeadingList(t *testing.T) {
 	if err := tt.Click("Heading 30"); err != nil {
 		t.Fatal(err)
 	}
-	if a.page.outlineOpen || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[30].line) {
-		t.Fatal("scrolled heading did not jump and dismiss")
+	if !a.sidebarOpen || a.page.state.ScrollY() != a.page.state.LineTop(a.page.headings[30].line) {
+		t.Fatal("scrolled heading did not jump and stay open")
+	}
+}
+
+func TestNoteSheetAnimatesAroundWindowControls(t *testing.T) {
+	a := writingApp(t, "# Walk")
+	tt := ui.NewTester(a.View, 900, 700)
+	bar := ui.TitleBar{Left: 76, Height: 44, Bottom: 30}
+	tt.SetTitleBar(bar)
+	sheet, _ := tt.Find("Note sheet")
+	back, _ := tt.Find("Back to library")
+	button, _ := tt.Find(outlineToggleLabel)
+	if back.X < bar.Left+6 || button.X < back.X+back.W {
+		t.Fatalf("collapsed controls overlap: back %+v, toggle %+v", back, button)
+	}
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	tt.Advance(110 * time.Millisecond)
+	moving, _ := tt.Find("Note sheet")
+	split, ok := tt.Find("Outline sidebar")
+	if moving.X <= sheet.X || moving.X >= 232 || moving.X+moving.W != 892 || !ok || split.W >= 232 {
+		t.Fatalf("opening frame: sheet %+v, sidebar %+v", moving, split)
+	}
+	tt.Advance(130 * time.Millisecond)
+	open, _ := tt.Find("Note sheet")
+	back, _ = tt.Find("Back to library")
+	if open.X != 232 || back.X != open.X+11 {
+		t.Fatalf("open controls: sheet %+v, back %+v", open, back)
+	}
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	tt.Advance(110 * time.Millisecond)
+	moving, _ = tt.Find("Note sheet")
+	if moving.X <= sheet.X || moving.X >= open.X {
+		t.Fatalf("closing frame: %+v", moving)
+	}
+	tt.Advance(130 * time.Millisecond)
+	if _, ok := tt.Find("Outline sidebar"); ok {
+		t.Fatal("sidebar still built after closing")
+	}
+}
+
+func TestNoteSheetRespectsTouchSafeArea(t *testing.T) {
+	a, tt := writingTest(t, "# Walk")
+	a.layout.touch = true
+	tt.SetSize(480, 700)
+	tt.SetInsets(24, 12, 40, 16)
+	sheet, _ := tt.Find("Note sheet")
+	if sheet != (ui.Rect{X: 24, Y: 32, W: 436, H: 620}) {
+		t.Fatalf("sheet in safe area = %+v", sheet)
 	}
 }

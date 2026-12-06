@@ -8,13 +8,12 @@ import (
 )
 
 const (
-	Measure      = 560
-	BodySize     = 15.5
-	Leading      = 28.0 / BodySize
-	ParagraphGap = 16
-	CodeSize     = 13.5
-	CodeLeading  = 20.0 / CodeSize
-	Radius       = 6
+	Measure     = 560
+	BodySize    = 15.5
+	Leading     = 28.0 / BodySize
+	CodeSize    = 13.5
+	CodeLeading = 20.0 / CodeSize
+	Radius      = 6
 )
 
 var (

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -30,10 +31,11 @@ type tableRow struct {
 	cells []tableCell
 }
 
-func (t *typesetter) table(i int) {
-	align := t.doc.Block(i).Align
+func (t *typesetter) table(i int) int {
+	block := t.doc.Block(i)
+	align := block.Align
 	if len(align) == 0 {
-		return
+		return t.text.LineOf(block.End)
 	}
 	width := readingColumnWidth(t.key.width)
 	room := max(1, width-1) // The row owns the left rule; each cell owns its right rule.
@@ -41,7 +43,18 @@ func (t *typesetter) table(i int) {
 	inset := 2*padX + 1
 	widths := make([]float32, len(align))
 	var rows []tableRow
+	// GFM accepts bare text as a one-cell row. Keep trailing lines without
+	// a pipe in the prose layout so typing below a table leaves its end fixed.
+	lastRow := i + 1
 	for r := range t.doc.Children(i) {
+		if strings.Contains(t.text.Line(t.text.LineOf(t.doc.Block(r).Start)), "|") {
+			lastRow = r
+		}
+	}
+	for r := range t.doc.Children(i) {
+		if r > lastRow {
+			break
+		}
 		b := t.doc.Block(r)
 		row := tableRow{line: t.text.LineOf(b.Start), font: ui.Font{
 			Family: theme.TableFont, Size: tableSize, Weight: 400, LineHeight: tableLeading,
@@ -264,7 +277,9 @@ func (t *typesetter) table(i int) {
 			},
 		})
 	}
-	t.foldLine(rows[0].line + 1)
+	separator := rows[0].line + 1
+	t.foldLine(separator)
+	return max(separator, rows[len(rows)-1].line)
 }
 
 // Expand columns proportionally when they all fit. Otherwise leave short

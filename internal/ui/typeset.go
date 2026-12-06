@@ -55,28 +55,15 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 	var items []listItem
 	var spacing []editor.Block
 	headingStarts, headingEnds := map[int]int{}, map[int]int{}
-	heavyStarts, heavyEnds := map[int]parser.Kind{}, map[int]parser.Kind{}
-	listBlanks, paragraphBlanks := map[int]bool{}, map[int]bool{}
+	borderedStarts, borderedEnds := map[int]bool{}, map[int]bool{}
 	addSpacing := func(line int, above bool, height float32) {
-		spacing = append(spacing, editor.Block{Line: line, Above: above, Height: height, Content: documentSpacer})
+		if height > 0 {
+			spacing = append(spacing, editor.Block{Line: line, Above: above, Height: height, Content: documentSpacer})
+		}
 	}
 	for i := 1; i < t.doc.Len(); i++ {
 		b := t.doc.Block(i)
 		first, last := t.text.LineOf(b.Start), t.text.LineOf(b.End)
-		if b.Parent == 0 {
-			switch b.Kind {
-			case parser.Table, parser.CodeBlock, parser.Quote, parser.ThematicBreak:
-				heavyStarts[first] = b.Kind
-				end := last
-				if b.Kind == parser.Quote {
-					end = quoteLastLine(t.text, last, 1)
-				}
-				heavyEnds[end] = b.Kind
-			}
-		}
-		if b.Parent == 0 || b.Kind == parser.Paragraph {
-			paragraphBlanks[first-1] = true
-		}
 		switch b.Kind {
 		case parser.Heading:
 			if !t.headingCommitted(i, b) {
@@ -128,17 +115,13 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 		case parser.Paragraph:
 			t.inlines(t.doc.Inlines(i), t.page.state.Font)
 		case parser.List:
-			for line := first + 1; line < last; line++ {
-				if t.blankLine(line) {
-					listBlanks[line] = true
-				}
-			}
 			ordinal := b.Number
 			depth, width := t.listGutter(i, b)
 			for child := i + 1; child < b.Next; child = t.doc.Block(child).Next {
 				item := t.doc.Block(child)
 				line := t.text.LineOf(item.Start)
-				if (child != i+1 || depth > 0) && line > 0 && !t.blankLine(line-1) {
+				// A prose edit between items can split the parsed list.
+				if line > 0 {
 					addSpacing(line, true, 4)
 				}
 				items = append(items, listItem{child, ordinal, depth, width})
@@ -153,8 +136,9 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 				}})
 			}
 		case parser.CodeBlock:
-			for line := first; line <= last; line++ {
-				delete(listBlanks, line)
+			if b.Parent == 0 && b.Kind == parser.CodeBlock {
+				borderedStarts[first] = true
+				borderedEnds[last] = true
 			}
 			t.codeBlock(b, first, last)
 			if !b.Fenced {
@@ -162,7 +146,11 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 				addSpacing(last, false, codePaddingY)
 			}
 		case parser.Table:
-			t.table(i)
+			end := t.table(i)
+			if b.Parent == 0 {
+				borderedStarts[first] = true
+				borderedEnds[end] = true
+			}
 			i = b.Next - 1
 		}
 	}
@@ -185,31 +173,26 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 	})
 	p.state.SetReplacements(t.marks)
 	for line, level := range headingStarts {
-		if line > 0 && !t.blankLine(line-1) {
-			gap := headingTightBefore[level-1]
-			if headingEnds[line-1] != 0 {
-				gap = 12
-			}
-			addSpacing(line, true, gap)
+		if line > 0 {
+			addSpacing(line, true, headingBefore[level-1])
 		}
 	}
 	lineCount := t.text.LineCount()
 	for line, level := range headingEnds {
-		if line+1 < lineCount && !t.blankLine(line+1) && headingStarts[line+1] == 0 {
+		if line+1 < lineCount && headingStarts[line+1] == 0 {
 			addSpacing(line, false, headingAfter[level-1])
 		}
 	}
-	for line, kind := range heavyStarts {
-		if borderedBlock(kind) && line > 0 && !t.blankLine(line-1) && headingEnds[line-1] == 0 {
-			addSpacing(line, true, 12)
+	for line := range borderedStarts {
+		if line > 0 && headingEnds[line-1] == 0 {
+			addSpacing(line, true, 8)
 		}
 	}
-	for line, kind := range heavyEnds {
-		if borderedBlock(kind) && line+1 < lineCount && !t.blankLine(line+1) && headingStarts[line+1] == 0 && !borderedBlock(heavyStarts[line+1]) {
-			addSpacing(line, false, 12)
+	for line := range borderedEnds {
+		if line+1 < lineCount && headingStarts[line+1] == 0 && !borderedStarts[line+1] {
+			addSpacing(line, false, 8)
 		}
 	}
-	t.paragraphSpacing(headingStarts, headingEnds, heavyStarts, heavyEnds, listBlanks, paragraphBlanks)
 	p.state.SetLineStyles(append(t.quoteStyles, t.lines...))
 	for _, quote := range t.paint.quotes {
 		spacing = append(spacing,
@@ -238,18 +221,9 @@ func documentSpacer(_ *ui.Context, e ui.Element, b editor.Block) {
 }
 
 var (
-	headingBlankBefore = [...]float32{36, 32, 24, 20, 16, 16}
-	headingTightBefore = [...]float32{32, 28, 20, 16, 12, 12}
-	headingAfter       = [...]float32{12, 8, 8, 8, 4, 4}
+	headingBefore = [...]float32{12, 8, 4, 4, 0, 0}
+	headingAfter  = [...]float32{8, 6, 4, 4, 0, 0}
 )
-
-func borderedBlock(kind parser.Kind) bool {
-	return kind == parser.Table || kind == parser.CodeBlock
-}
-
-func (t *typesetter) blankLine(line int) bool {
-	return strings.TrimSpace(t.text.Line(line)) == ""
-}
 
 func (t *typesetter) headingCommitted(index int, b *parser.Block) bool {
 	if t.doc.LineCount(index) > 0 {
@@ -257,33 +231,6 @@ func (t *typesetter) headingCommitted(index int, b *parser.Block) bool {
 	}
 	raw := t.text.Slice(b.Start, t.text.LineEnd(t.text.LineOf(b.Start)))
 	return len(raw) > b.Level && (raw[b.Level] == ' ' || raw[b.Level] == '\t')
-}
-
-func (t *typesetter) paragraphSpacing(headingStarts, headingEnds map[int]int, heavyStarts, heavyEnds map[int]parser.Kind, listBlanks, paragraphBlanks map[int]bool) {
-	previous := -1
-	for line := 0; line < t.text.LineCount(); line++ {
-		if !t.blankLine(line) {
-			previous = line
-			continue
-		}
-		nextHeading, prevHeading := headingStarts[line+1], headingEnds[previous]
-		gap := float32(theme.ParagraphGap)
-		switch {
-		case nextHeading != 0 && prevHeading != 0:
-			gap = 12
-		case nextHeading != 0:
-			gap = headingBlankBefore[nextHeading-1]
-		case line == previous+1 && prevHeading != 0:
-			gap = headingAfter[prevHeading-1]
-		case heavyStarts[line+1] != 0 || heavyEnds[line-1] != 0:
-			gap = 20
-		case listBlanks[line]:
-			gap = 12
-		case !paragraphBlanks[line]:
-			continue
-		}
-		t.lines = append(t.lines, editor.LineStyle{Line: line, Font: ui.Font{Size: gap}, LineHeight: 1})
-	}
 }
 
 func (t *typesetter) quote(b *parser.Block, first, last int) {
@@ -336,7 +283,6 @@ func (t *typesetter) codeBlock(b *parser.Block, first, last int) {
 		style := editor.LineStyle{Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.CodeSize, Weight: 400}, LineHeight: theme.CodeLeading}
 		if fence && !t.editingLine(line) {
 			t.hide(t.text.LineStart(line), t.text.LineEnd(line))
-			style.Font.Size, style.LineHeight = 12, 1
 		} else if !fence {
 			label := fmt.Sprintf("  %*d   ", digits, line-from+1)
 			t.gutters[line] = label

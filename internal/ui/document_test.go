@@ -969,9 +969,8 @@ func TestATXHeadingFormattingWaitsForSeparator(t *testing.T) {
 		if got := caretRect(t, st, end).H; got != bodyHeight {
 			t.Fatalf("level %d: caret height=%v, want %v", level, got, bodyHeight)
 		}
-		if styles := st.LineStyles(); len(styles) != 1 || styles[0].Line != 1 ||
-			styles[0].Font.Size != theme.ParagraphGap || styles[0].LineHeight != 1 {
-			t.Fatalf("level %d: expected only normal paragraph spacing, got %+v", level, styles)
+		if styles := st.LineStyles(); len(styles) != 0 || caretRect(t, st, end).Y-caretRect(t, st, 0).Y != 2*bodyHeight {
+			t.Fatalf("level %d: bare heading marker changed row layout, styles=%+v", level, styles)
 		}
 	}
 	for range 4 {
@@ -988,13 +987,8 @@ func TestATXHeadingFormattingWaitsForSeparator(t *testing.T) {
 	if got := caretRect(t, st, len(a.text)).H; got != theme.HeadingHeight[1] {
 		t.Fatalf("committed H2 caret height=%v, want %v", got, theme.HeadingHeight[1])
 	}
-	var headingStyle, headingGap bool
-	for _, style := range st.LineStyles() {
-		headingStyle = headingStyle || style.Line == 2 && style.Font.Size == theme.HeadingSize[1]
-		headingGap = headingGap || style.Line == 1 && style.Font.Size == headingBlankBefore[1]
-	}
-	if !headingStyle || !headingGap {
-		t.Fatalf("committed H2 styles=%+v", st.LineStyles())
+	if got := caretRect(t, st, len(a.text)).Y - caretRect(t, st, 0).Y; got != 2*bodyHeight+headingBefore[1] {
+		t.Fatalf("committed H2 row offset=%v", got)
 	}
 	tt.Key(0, ui.KeyBackspace)
 	if a.text != prefix || st.Selection().Head != len(prefix) {

@@ -78,7 +78,7 @@ func (a *App) View(c *ui.Context) {
 }
 
 const (
-	sheetInset  float32 = 8
+	sheetInset  float32 = 4
 	sheetBorder float32 = 1
 )
 
@@ -95,9 +95,9 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 		sheet := ui.Column(c.Key("note-sheet")).Label("Note sheet")
 		progress := sheet.AnimateTo("outline", target, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
 		slideOver := a.layout.slideOver()
-		sidebarWidth, radius := float32(232), float32(10)
+		sidebarWidth := float32(232)
 		if slideOver {
-			sidebarWidth, radius = max(sheetInset, min(264, a.layout.width-56)), 8
+			sidebarWidth = max(sheetInset, min(264, a.layout.width-56))
 		}
 		sheetLeft := sheetInset + progress*(sidebarWidth-sheetInset)
 		sheetWidth := a.layout.width - 2*sheetInset
@@ -113,7 +113,7 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 		}
 		safeTop, _, _, _ := c.SafeArea()
 		sheet.Absolute().Left(sheetLeft).Top(topInset).Bottom(sheetInset).Width(max(1, sheetWidth)).
-			ZIndex(2).Background(scheme.UI.Background).Radius(radius).Border(sheetBorder, theme.Hairline).
+			ZIndex(2).Background(scheme.UI.Background).Radius(8).Border(sheetBorder, theme.Hairline).
 			Shadow(0, 2, 10, 0, ui.RGB(0, 0, 0).Alpha(0.05)).Clip().Children(func() {
 			a.noteNav(c, content.width, safeLeft+sheetLeft, safeTop+topInset, safeRight)
 			a.messages(c, state)

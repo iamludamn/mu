@@ -119,7 +119,7 @@ func TestNoteLayers(t *testing.T) {
 			closed := bounds("Note sheet")
 			closedToggle := bounds(outlineToggleLabel)
 			closedMeasure := a.page.last.width
-			if closed != (ui.Rect{X: 8, Y: 8, W: float32(tc.width) - 16, H: 684}) {
+			if closed != (ui.Rect{X: 4, Y: 4, W: float32(tc.width) - 8, H: 692}) {
 				t.Fatalf("collapsed sheet = %+v", closed)
 			}
 			if _, ok := tt.Find("Outline sidebar"); ok || a.sidebarOpen {
@@ -137,7 +137,7 @@ func TestNoteLayers(t *testing.T) {
 			}
 			sheet, sidebar := bounds("Note sheet"), bounds("Outline sidebar")
 			slideOver := tc.touch || tc.width < 760
-			wantWidth := float32(tc.width) - tc.openX - 8
+			wantWidth := float32(tc.width) - tc.openX - 4
 			if slideOver {
 				// The tester clips bounds at the window edge. The prose
 				// measure still comes from the full sheet width.
@@ -407,7 +407,7 @@ func TestNoteSheetAnimatesAroundWindowControls(t *testing.T) {
 	moving, _ := tt.Find("Note sheet")
 	split, ok := tt.Find("Outline sidebar")
 	movingButton, _ := tt.Find(outlineToggleLabel)
-	if moving.X <= sheet.X || moving.X >= 232 || moving.X+moving.W != 892 || !ok || split.W >= 232 {
+	if moving.X <= sheet.X || moving.X >= 232 || moving.X+moving.W != 896 || !ok || split.W >= 232 {
 		t.Fatalf("opening frame: sheet %+v, sidebar %+v", moving, split)
 	}
 	if movingButton.X-button.X != moving.X-sheet.X || movingButton.Y != button.Y {
@@ -437,7 +437,7 @@ func TestNoteSheetRespectsTouchSafeArea(t *testing.T) {
 	tt.SetSize(480, 700)
 	tt.SetInsets(24, 12, 40, 16)
 	sheet, _ := tt.Find("Note sheet")
-	if sheet != (ui.Rect{X: 24, Y: 32, W: 436, H: 620}) {
+	if sheet != (ui.Rect{X: 20, Y: 28, W: 444, H: 628}) {
 		t.Fatalf("sheet in safe area = %+v", sheet)
 	}
 }

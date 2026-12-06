@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"io/fs"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
@@ -55,6 +54,7 @@ func (a *App) View(c *ui.Context) {
 	top, right, bottom, left := c.SafeArea()
 	a.layout.width, a.layout.height = w-left-right, h-top-bottom
 	a.edited()
+	a.refreshEvents()
 	if p := a.page; !a.home && !a.dialog.open && p != nil && store.IsUntitled(a.current) && p.inputMethod.marked == nil {
 		pastTitle := p.state.Buffer.Pos(p.state.Selection().Head).Line > 0
 		if pastTitle && !p.pastTitle {
@@ -93,8 +93,22 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 	}
 	ui.Column(c.Key("note-layers")).Fill().MinHeight(0).Children(func() {
 		sheet := ui.Column(c.Key("note-sheet")).Label("Note sheet")
-		progress := sheet.AnimateTo("outline", target, ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut})
+		progress := sheet.AnimateTo("outline", target, sheetSlide)
 		slideOver := a.layout.slideOver()
+		streamWidth := float32(collabWidth)
+		if slideOver {
+			streamWidth = max(1, min(collabWidth, a.layout.width-44))
+		}
+		streamTarget := float32(0)
+		if a.collabOpen && (!slideOver || a.diffEventID == "") {
+			streamTarget = 1
+		}
+		var streamProgress float32
+		if a.edgeDrag.active && !slideOver {
+			streamProgress = sheet.Jump("timeline", a.edgeDrag.progress)
+		} else {
+			streamProgress = sheet.AnimateTo("timeline", streamTarget, sheetSlide)
+		}
 		sidebarWidth := float32(232)
 		if slideOver {
 			sidebarWidth = max(sheetInset, min(264, a.layout.width-56))
@@ -102,7 +116,7 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 		sheetLeft := sheetInset + progress*(sidebarWidth-sheetInset)
 		sheetWidth := a.layout.width - 2*sheetInset
 		if !slideOver {
-			sheetWidth = a.layout.width - sheetInset - sheetLeft
+			sheetWidth = a.layout.width - sheetInset - sheetLeft - streamProgress*streamWidth
 		}
 		content := a.layout
 		content.width = max(1, sheetWidth-2*sheetBorder)
@@ -117,11 +131,20 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 			Shadow(0, 2, 10, 0, ui.RGB(0, 0, 0).Alpha(0.05)).Clip().Children(func() {
 			a.noteNav(c, content.width, safeLeft+sheetLeft, safeTop+topInset, safeRight)
 			a.messages(c, state)
-			a.workspace(c, scheme, content)
+			if a.diffEventID != "" {
+				a.diffWorkspace(c, content)
+			} else {
+				a.workspace(c, scheme, content)
+			}
 			if slideOver && a.sidebarOpen {
 				ui.ButtonBase(c.Key("dismiss-outline")).Label("Close outline").KeepFocus().
 					Absolute().Left(0).Right(0).Top(0).Bottom(0).ZIndex(3).
 					Background(ui.Transparent).OnClick(a.toggleSidebar)
+			}
+			if slideOver && a.collabOpen && a.diffEventID == "" {
+				ui.ButtonBase(c.Key("dismiss-timeline")).Label("关闭事件流").KeepFocus().
+					Absolute().Left(0).Top(a.streamOverlayTop(c)).Bottom(0).Right(streamWidth - sheetInset).ZIndex(3).
+					Background(ui.Transparent).OnClick(a.toggleCollab)
 			}
 			a.outlineToggle(c, content)
 		})
@@ -130,6 +153,12 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 			// Give its exposed title-bar area the same window gestures.
 			ui.Box(c.Key("note-title-edge")).Absolute().Left(0).Right(0).Top(0).
 				Height(max(topInset, bar.Height-safeTop)).DragWindow()
+		}
+		if streamProgress > .001 {
+			a.eventStream(c, streamWidth, streamProgress, slideOver)
+		}
+		if !slideOver {
+			a.collabEdge(c, sheetLeft+sheetWidth, max(35, bar.Height-safeTop), streamWidth, streamProgress)
 		}
 		if progress > 0.001 {
 			a.documentOutline(c, sidebarWidth, progress)
@@ -149,8 +178,17 @@ func (a *App) shortcuts(c *ui.Context) {
 	bind(ui.KeyK, a.openPalette)
 	bind(ui.KeyN, a.newNote)
 	bind(ui.KeyS, func() { a.report(a.Flush()) })
-	bind(ui.KeyBackslash, a.showHome)
+	bind(ui.KeyBracketLeft, a.showHome)
 	if !a.home {
+		bind(ui.KeyBackslash, a.toggleCollab)
+		c.OnWindowShortcut(commandKey()|ui.Shift, ui.KeyM, a.beginComment)
+		if a.diffEventID != "" {
+			c.OnWindowShortcut(0, ui.KeyUp, func() { a.jumpDiff(-1) })
+			c.OnWindowShortcut(0, ui.KeyDown, func() { a.jumpDiff(1) })
+			c.OnWindowShortcut(0, ui.KeyEscape, a.closeDiff)
+		} else if a.collabOpen && !a.comment.open {
+			c.OnWindowShortcut(0, ui.KeyEscape, a.toggleCollab)
+		}
 		c.OnWindowShortcut(commandKey()|ui.Shift, ui.KeyO, func() {
 			if !c.ShortcutRepeated() {
 				a.toggleSidebar()

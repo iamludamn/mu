@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/iamludamn/mu/internal/store"
@@ -21,7 +22,21 @@ type PathRename struct {
 	To   string
 }
 
-type Store struct{ db *bolt.DB }
+type Store struct {
+	db       *bolt.DB
+	revision atomic.Uint64
+}
+
+// Revision changes after a timeline transaction commits.
+func (s *Store) Revision() uint64 { return s.revision.Load() }
+
+func (s *Store) update(fn func(*bolt.Tx) error) error {
+	if err := s.db.Update(fn); err != nil {
+		return err
+	}
+	s.revision.Add(1)
+	return nil
+}
 
 type timeline struct {
 	Events  []Event
@@ -44,7 +59,7 @@ func Open(file string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db}, nil
+	return &Store{db: db}, nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -104,7 +119,7 @@ func (s *Store) edit(path string, fn func(*timeline) (bool, error)) error {
 	if err := store.ValidateNotePath(path); err != nil {
 		return err
 	}
-	return s.db.Update(func(tx *bolt.Tx) error {
+	return s.update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(timelines)
 		t, err := load(b, path)
 		if err != nil {
@@ -217,7 +232,7 @@ func (s *Store) rename(oldPath, newPath string, queue bool) error {
 	if strings.HasPrefix(newPath, oldPath+"/") {
 		return store.ErrPath
 	}
-	return s.db.Update(func(tx *bolt.Tx) error {
+	return s.update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(timelines)
 		for _, from := range matching(b, oldPath) {
 			to := newPath + strings.TrimPrefix(from, oldPath)
@@ -307,7 +322,7 @@ func (s *Store) Delete(path string) error {
 	if !validPrefix(path) {
 		return store.ErrPath
 	}
-	return s.db.Update(func(tx *bolt.Tx) error {
+	return s.update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(timelines)
 		for _, key := range matching(b, path) {
 			if err := b.Delete([]byte(key)); err != nil {

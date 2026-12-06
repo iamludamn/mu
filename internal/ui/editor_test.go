@@ -94,6 +94,7 @@ func TestRestoreSessionAndKeepLibraryFilter(t *testing.T) {
 	}
 	s := store.Session{Current: nested, SidebarOpen: true, Order: store.ByModified}
 	app, err := New(files, nil, s)
+	s.SidebarOpen = false
 	if err != nil || app.Session() != s {
 		t.Fatal(app, err)
 	}
@@ -112,7 +113,7 @@ func TestRestoreSessionAndKeepLibraryFilter(t *testing.T) {
 	}
 	s.Current, s.Order = "../bad.md", 42
 	app, err = New(files, nil, s)
-	if err != nil || app.current != "A.md" || app.order != store.ByName || !app.sidebarOpen {
+	if err != nil || app.current != "A.md" || app.order != store.ByName || app.sidebarOpen {
 		t.Fatal(app, err)
 	}
 	app.follow("missing.md", ui.Services{})

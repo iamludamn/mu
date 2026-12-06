@@ -110,6 +110,28 @@ func (d *Draft) FlushWithSummary(summary string) error {
 	return d.state.Err
 }
 
+// ReplaceWithSummary saves a reviewed snapshot as one named draft boundary.
+func (d *Draft) ReplaceWithSummary(text, summary string) (saved bool, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stopTimer()
+	d.save()
+	if d.state.Err != nil {
+		return false, d.state.Err
+	}
+	d.pending, d.summary = text, summary
+	d.state.Dirty = text != d.saved
+	d.save()
+	if d.state.Dirty {
+		// The visible draft still holds the old text. Keep the failed
+		// replacement out of ordinary autosaves.
+		err := d.state.Err
+		d.pending, d.summary, d.state.Dirty, d.state.Err = d.saved, "", false, nil
+		return false, err
+	}
+	return true, d.state.Err
+}
+
 // Reload discards pending edits only when the disk version (or its removal) is known.
 func (d *Draft) Reload() (string, error) {
 	d.mu.Lock()

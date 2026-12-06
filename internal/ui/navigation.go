@@ -50,9 +50,9 @@ func (a *App) noteNav(c *ui.Context, width, sheetLeft, sheetTop, safeRight float
 		nav.DragWindow().ZIndex(4)
 	}
 	nav.Children(func() {
-		toolButton(c.Key("home"), backIcon, "Back to library", buttonSize, 15*scale).KeyShortcuts(commandKey(), ui.KeyBackslash).OnClick(a.showHome)
+		toolButton(c.Key("home"), backIcon, "Back to library", buttonSize, 15*scale).KeyShortcuts(commandKey(), ui.KeyBracketLeft).OnClick(a.showHome)
 		ui.Box(c).Grow(1)
-		if a.layout.touch && a.page.state.Focused() {
+		if a.layout.touch && a.diffEventID == "" && a.page.state.Focused() {
 			done := quietButton(c.Key("done"), "Dismiss keyboard").KeepFocus().Height(a.layout.target(28)).MinWidth(a.layout.target(44)).Padding(0, 6)
 			done.Children(func() { ui.Text(c, "Done").FontSize(14).FontWeight(600) }).OnClick(func() {
 				a.page.inputMethod.UnmarkText()
@@ -126,6 +126,7 @@ func (a *App) noteNav(c *ui.Context, width, sheetLeft, sheetTop, safeRight float
 				}).OnClick(func() { a.picker = false; a.report(a.open(e.Path)) })
 			}).Scrollbars(false).Grow(1).MinHeight(0)
 		})
+		a.collabToggle(c, buttonSize, scale)
 	})
 }
 

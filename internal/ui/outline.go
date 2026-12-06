@@ -79,6 +79,9 @@ func (a *App) outlineToggle(c *ui.Context, content viewport) {
 
 func (a *App) toggleSidebar() {
 	a.sidebarOpen = !a.sidebarOpen
+	if a.sidebarOpen {
+		a.setCollabOpen(false)
+	}
 	if p := a.page; a.sidebarOpen && p != nil {
 		active := p.activeHeading()
 		if len(p.headings) > 0 && p.headings[0].level == 1 {

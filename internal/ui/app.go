@@ -17,6 +17,7 @@ import (
 
 type App struct {
 	cloud cloudSync
+	collaborationView
 
 	files                   *store.Store
 	rootName                string
@@ -55,7 +56,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	a := &App{
 		cloud: cloudSync{url: saved.CloudURL, migration: cloud.Migration{From: saved.CloudPreviousURL, Workspace: saved.CloudWorkspace}},
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
-		keySound: keySoundNamed(saved.KeySound), sidebarOpen: saved.SidebarOpen, list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
+		keySound: keySoundNamed(saved.KeySound), list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: runtime.GOOS == "ios"},
 	}
 	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
@@ -77,7 +78,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 }
 
 func (a *App) Session() store.Session {
-	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, SidebarOpen: a.sidebarOpen, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
+	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
 	if a.keySound != keySoundOff {
 		s.KeySound = a.keySound
 	}
@@ -146,6 +147,7 @@ func (a *App) showHome() {
 		return
 	}
 	a.closePicture()
+	a.clearCollaboration()
 	a.home, a.picker, a.focusEditor = true, false, false
 	a.rebuildLibrary()
 	if a.order == store.ByModified && len(a.library) > 0 && a.library[0].Path == a.current {
@@ -216,6 +218,13 @@ func (a *App) open(name string) error {
 
 func (a *App) bind(name, body string) {
 	a.closePicture()
+	if name != a.current {
+		a.clearCollaboration()
+		a.streamScroll = ui.ScrollState{}
+	} else {
+		a.comment = selectionComment{}
+	}
+
 	a.current, a.text = name, body
 	a.draft, a.page = nil, nil
 	a.lastWrite = time.Time{}

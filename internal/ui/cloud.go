@@ -37,6 +37,7 @@ func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile stri
 	s := &a.cloud
 	s.stateFile, s.timelines = stateFile, timelines
 	a.trackDraft()
+	a.refreshEvents()
 	if setupFile != "" {
 		a.ImportCloudSetup(setupFile, save)
 		if s.request != nil {
@@ -177,19 +178,7 @@ func (a *App) runCloud(client *cloud.Client) {
 				if ctx.Err() != nil {
 					return
 				}
-				s.status = result.String()
-				if err != nil {
-					s.status = "Cloud sync · " + err.Error()
-				}
-				if result.Pulled > 0 || len(result.Copies) > 0 {
-					a.Refresh()
-				}
-				if err != nil || len(result.Copies) > 0 {
-					a.notice = s.status
-				}
-				if a.wake != nil {
-					a.wake()
-				}
+				a.applyCloudResult(result, err)
 			})
 			select {
 			case <-ctx.Done():
@@ -199,6 +188,31 @@ func (a *App) runCloud(client *cloud.Client) {
 			}
 		}
 	}()
+}
+
+func (a *App) applyCloudResult(result cloud.Result, err error) {
+	s := &a.cloud
+	s.status = result.String()
+	if err != nil {
+		s.status = "Cloud sync · " + err.Error()
+	}
+	if result.Pulled > 0 || len(result.Copies) > 0 {
+		a.Refresh()
+	}
+	a.refreshEvents()
+	if err != nil || len(result.Copies) > 0 {
+		a.notice = s.status
+	}
+	if a.wake != nil {
+		a.wake()
+	}
+}
+
+func (a *App) requestCloudSync() {
+	select {
+	case a.cloud.request <- struct{}{}:
+	default:
+	}
 }
 
 func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
@@ -242,10 +256,7 @@ func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
 					d.message = err.Error()
 					return
 				}
-				select {
-				case s.request <- struct{}{}:
-				default:
-				}
+				a.requestCloudSync()
 				s.status = "Syncing…"
 			})
 		} else if s.profileURL == "" {

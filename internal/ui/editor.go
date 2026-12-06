@@ -23,6 +23,8 @@ const writingScrollMargin = 3
 type page struct {
 	pastTitle              bool
 	pathCopiedUntil        time.Time
+	commentPulse           string
+	commentPulseUntil      time.Time
 	cell                   *cellInput
 	slash                  slashMenu
 	cue                    styleCue
@@ -115,12 +117,19 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 	services := c.Services()
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
+	a.commentHighlights(c)
 	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	p.onKeySound = a.playKeySound
 	p.inputMethod.onKeySound = a.playKeySound
 	p.inputMethod.onSlash = p.triggerSlash
 	p.inputMethod.refreshSlash = p.syncSlash
 	st.OnInput = func(ev ui.InputEvent) bool {
+		if ev.Kind == ui.InputKeyDown && ev.Mods == commandKey() && ev.Key == ui.KeyBracketLeft {
+			if !ev.Repeat {
+				a.showHome()
+			}
+			return true
+		}
 		a.playInputSound(ev)
 		if ev.Kind == ui.InputPointerDown {
 			p.closeSlash()
@@ -135,6 +144,9 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 			return true
 		}
 		if p.inputMethod.marked == nil && a.slashKey(ev) {
+			return true
+		}
+		if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape && ev.Mods == 0 && a.dismissCommentTrigger() {
 			return true
 		}
 		if ev.Kind == ui.InputText && ev.Text == "/" {
@@ -235,6 +247,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 			p.syncSlash()
 			a.slashOverlay(c, contentWidth)
 			p.styleCueOverlay(c)
+			a.commentOverlay(c, e)
 		})
 		if a.layout.touch && !a.dialog.open && !a.picker && !a.sidebarOpen {
 			a.backEdge(c, gutter)

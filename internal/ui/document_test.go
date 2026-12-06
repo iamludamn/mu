@@ -632,7 +632,7 @@ func TestDocumentImagePreview(t *testing.T) {
 	}
 }
 
-func TestSidebarRestoresAcrossNotesAndSessions(t *testing.T) {
+func TestSidebarFollowsNotesAndStartsClosedEachSession(t *testing.T) {
 	a, tt := writingTest(t, "# Ferry")
 	tt.Key(commandKey(), ui.KeyK)
 	tt.Type(outlineToggleLabel)
@@ -663,12 +663,12 @@ func TestSidebarRestoresAcrossNotesAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened, err := New(a.files, nil, saved)
-	if err != nil || !reopened.sidebarOpen || reopened.current != "B.md" {
-		t.Fatal("workspace did not restore its sidebar and note", saved, err)
+	if err != nil || reopened.sidebarOpen || reopened.current != "B.md" {
+		t.Fatal("workspace did not restore its note with the sidebar closed", saved, err)
 	}
 	view := ui.NewTester(reopened.View, 900, 600)
-	if _, ok := view.Find("Outline sidebar"); !ok {
-		t.Fatal("restored sidebar is missing from the first frame")
+	if _, ok := view.Find("Outline sidebar"); ok {
+		t.Fatal("sidebar was visible on the first frame")
 	}
 }
 

@@ -1,0 +1,461 @@
+package ui
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/iamludamn/mu/internal/backend"
+	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/collab"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func collaborationTest(t *testing.T, body string, reduceMotion bool) (*App, *ui.Tester, *collab.Store) {
+	t.Helper()
+	a := writingApp(t, body)
+	timelines, err := collab.Open(filepath.Join(t.TempDir(), "events.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := a.Flush(); err != nil {
+			t.Error(err)
+		}
+		timelines.Close()
+	})
+	a.StartCloud(filepath.Join(t.TempDir(), "sync.db"), nil, "", nil, timelines)
+	tt := ui.NewTesterWith(a.View, 920, 740, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: reduceMotion}})
+	return a, tt, timelines
+}
+
+func TestCollaborationLayersAndShortcuts(t *testing.T) {
+	a, tt, _ := collaborationTest(t, "# Crossing\n\nSome prose.", false)
+	sheet, _ := tt.Find("Note sheet")
+	if a.sidebarOpen || a.collabOpen || a.Session().SidebarOpen {
+		t.Fatal("panels must start closed")
+	}
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	tt.Advance(230 * time.Millisecond)
+	tt.Key(commandKey(), ui.KeyBackslash)
+	tt.Advance(110 * time.Millisecond)
+	moving, _ := tt.Find("Note sheet")
+	right := func(r ui.Rect) float32 { return r.X + r.W }
+	if a.sidebarOpen || !a.collabOpen || right(moving) >= right(sheet) || right(moving) <= right(sheet)-collabWidth {
+		t.Fatalf("opening frame: sheet=%+v moving=%+v left=%t right=%t", sheet, moving, a.sidebarOpen, a.collabOpen)
+	}
+	tt.Advance(160 * time.Millisecond)
+	open, _ := tt.Find("Note sheet")
+	if open.X != sheet.X || right(open) != right(sheet)-collabWidth {
+		t.Fatalf("open sheet: %+v", open)
+	}
+	tt.Key(commandKey(), ui.KeyBackslash)
+	tt.Advance(230 * time.Millisecond)
+	if a.collabOpen {
+		t.Fatal("keyboard did not close stream")
+	}
+
+	tt.Move(right(sheet)-5, 300)
+	if tt.Cursor() != ui.CursorResizeEW {
+		t.Fatalf("edge cursor: %v", tt.Cursor())
+	}
+	tt.Press(right(sheet)-5, 300)
+	tt.Move(right(sheet)-110, 300)
+	dragged, _ := tt.Find("Note sheet")
+	if right(dragged) >= right(sheet) || right(dragged) <= right(open) {
+		t.Fatalf("edge did not follow pointer: %+v", dragged)
+	}
+	tt.Release(right(sheet)-110, 300)
+	tt.Advance(230 * time.Millisecond)
+	if !a.collabOpen {
+		t.Fatal("left drag did not open stream")
+	}
+	tt.Press(right(open)-5, 300)
+	tt.Move(right(open)+100, 300)
+	tt.Release(right(open)+100, 300)
+	tt.Advance(230 * time.Millisecond)
+	if a.collabOpen {
+		t.Fatal("right drag did not close stream")
+	}
+
+	tt.Key(commandKey(), ui.KeyK)
+	tt.Type("Toggle timeline")
+	tt.Key(0, ui.KeyEnter)
+	if !a.collabOpen || a.dialog.open {
+		t.Fatal("palette did not open stream")
+	}
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	if a.collabOpen || !a.sidebarOpen {
+		t.Fatal("outline and stream are not mutually exclusive")
+	}
+	tt.Key(commandKey(), ui.KeyBracketLeft)
+	if !a.home {
+		t.Fatal("keyboard did not return to library")
+	}
+}
+
+func TestSelectionCommentAndAgentSync(t *testing.T) {
+	for _, tool := range []string{"post_comment", "write_note"} {
+		t.Run(tool, func(t *testing.T) {
+			const phrase = "渡口"
+			const body = "# Route\n\n沿着<u>渡口</u>走。"
+			a, tt, timelines := collaborationTest(t, body, true)
+			notebook, err := backend.Open(filepath.Join(t.TempDir(), "server.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer notebook.Close()
+			handler := notebook.Handler("test")
+			server := httptest.NewServer(handler)
+			defer server.Close()
+			client, err := cloud.NewClient(server.URL, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sync := func() cloud.Result {
+				t.Helper()
+				res, err := client.SyncWithOptions(t.Context(), a.files, a.cloud.stateFile, cloud.SyncOptions{Collaboration: timelines})
+				if err != nil {
+					t.Fatal(err)
+				}
+				a.applyCloudResult(res, nil)
+				tt.Frame()
+				return res
+			}
+			sync()
+
+			start := strings.Index(body, phrase)
+			a.page.state.Select(start, start+len(phrase))
+			tt.Frame()
+			pill, ok := tt.Find("评论")
+			area, _ := tt.Find("Note body")
+			caret, _ := a.page.state.Rect(start)
+			if !ok || pill.Y >= area.Y+caret.Y || pill.X < area.X || pill.X+pill.W > area.X+area.W {
+				t.Fatalf("selection pill %+v not above selection in editor %+v, caret %+v, selection %+v, eligible %t, comment %+v", pill, area, caret, a.page.state.Selection(), a.canComment(), a.comment)
+			}
+			if err := tt.Click("评论"); err != nil || !tt.Focused("写下评论") {
+				t.Fatalf("composer did not get focus: %v", err)
+			}
+			tt.Type("draft to cancel")
+			tt.Key(0, ui.KeyEscape)
+			if a.comment.open || a.page.state.Selection().Empty() || a.page.state.Buffer.String() != body {
+				t.Fatal("Escape disturbed the selected document")
+			}
+			tt.Key(commandKey()|ui.Shift, ui.KeyM)
+			if !a.comment.open || !tt.Focused("写下评论") {
+				t.Fatal("shortcut did not reopen the composer")
+			}
+			tt.ClickAt(area.X+area.W-10, area.Y+area.H-10)
+			if a.comment.open {
+				t.Fatal("outside click did not dismiss the composer")
+			}
+
+			a.page.state.Select(start, start+len(phrase))
+			tt.Frame()
+			tt.Key(commandKey()|ui.Shift, ui.KeyM)
+			a.cloud.request = make(chan struct{}, 1)
+			tt.Type("Check the crossing")
+			tt.Key(0, ui.KeyEnter)
+			select {
+			case <-a.cloud.request:
+			default:
+				t.Fatal("comment did not request immediate sync")
+			}
+			events, err := timelines.Events(a.current)
+			if err != nil || len(events) != 1 || events[0].Kind != collab.KindComment ||
+				events[0].Quote != phrase || events[0].Body != "Check the crossing" || a.comment.open {
+				t.Fatalf("posted events: %+v, %v", events, err)
+			}
+			want := editor.TextBackground{Start: start, End: start + len(phrase), Color: ui.RGBA(251, 222, 108, 107)}
+			if bg := a.page.state.TextBackgrounds; len(bg) != 1 || bg[0] != want {
+				t.Fatalf("exact source highlight: %+v", bg)
+			}
+			sync()
+
+			agent := mcp.NewClient(&mcp.Implementation{Name: "agent", Version: "1"}, nil)
+			transport := &mcp.StreamableClientTransport{
+				Endpoint: server.URL + "/mcp", HTTPClient: &http.Client{Transport: testAgentTransport{}},
+			}
+			session, err := agent.Connect(t.Context(), transport, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			args := map[string]string{"path": a.current}
+			if tool == "post_comment" {
+				args["body"] = "Checked the crossing"
+			} else {
+				args["content"], args["revision"] = body+" Reviewed.", cloud.Revision(body)
+				args["summary"] = "Review the crossing"
+			}
+			result, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
+			if err != nil || result.IsError {
+				t.Fatalf("%s: %+v %v", tool, result, err)
+			}
+			if res := sync(); !res.EventsChanged {
+				t.Fatalf("Agent timeline not pulled: %+v", res)
+			}
+			if len(a.events) != 2 || !a.events[0].Addressed || len(a.page.state.TextBackgrounds) != 0 || !a.unreadAgent {
+				t.Fatalf("live refresh failed: %+v highlights=%+v unread=%t", a.events, a.page.state.TextBackgrounds, a.unreadAgent)
+			}
+			if tool == "write_note" && a.page.state.Buffer.String() != args["content"] {
+				t.Fatal("live prose did not refresh")
+			}
+			tt.Key(commandKey(), ui.KeyBackslash)
+			if a.unreadAgent {
+				t.Fatal("viewing the stream should clear unread state")
+			}
+			if err := tt.Click("「" + phrase + "」"); err != nil || a.page.commentPulse != phrase {
+				t.Fatalf("quote did not locate original prose: %v", err)
+			}
+			if bg := a.page.state.TextBackgrounds; len(bg) != 1 || bg[0] != want {
+				t.Fatalf("temporary highlight: %+v", bg)
+			}
+			a.page.commentPulseUntil = time.Now().Add(-time.Second)
+			tt.Frame()
+			if len(a.page.state.TextBackgrounds) != 0 {
+				t.Fatal("temporary highlight did not clear")
+			}
+		})
+	}
+}
+
+type testAgentTransport struct{}
+
+func (rt testAgentTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	req := r.Clone(r.Context())
+	req.Header.Set("Authorization", "Bearer test")
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func TestBlockDiffReviewAndLosslessRestore(t *testing.T) {
+	const initial = "# Note\n\nFirst draft.\n\nShared.\n\nOld ending."
+	const middle = "# Note\n\nSecond draft.\n\nShared.\n\nOld ending."
+	const latest = "# Note\n\nThird draft.\n\nShared.\n\nNew ending."
+	a, tt, timelines := collaborationTest(t, latest, true)
+	add := func(ev collab.Event) collab.Event {
+		t.Helper()
+		ev, err := timelines.Append(a.current, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ev
+	}
+	earlier := add(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorUser,
+		Before: initial, After: middle, Summary: "更新了正文"})
+	current := add(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent,
+		Before: middle, After: latest, Summary: "Revise introduction and ending"})
+	add(collab.Event{Kind: collab.KindComment, Author: collab.AuthorUser,
+		Quote: "Shared.", Body: "Keep this paragraph"})
+	add(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: "Kept it"})
+	tt.Key(commandKey(), ui.KeyBackslash)
+
+	for _, entry := range tt.AccessAll() {
+		if entry.Name == "你" || entry.Name == "助手" || entry.Name == shortcut("\\") {
+			t.Fatalf("unexpected visible label %q", entry.Name)
+		}
+		if entry.Role == ui.RoleTextField && entry.Name != "Note body" {
+			t.Fatalf("stream contains an input: %q", entry.Name)
+		}
+	}
+	if button, ok := tt.AccessByRole(ui.RoleButton, collabLabel); !ok || button.Description != collabLabel+" ("+shortcut("\\")+")" {
+		t.Fatalf("timeline shortcut should be in the tooltip: %+v", button)
+	}
+
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	find := func(label string) {
+		t.Helper()
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("missing %q", label)
+		}
+	}
+	a.page.state.Select(3, 6)
+	tt.Frame()
+	sel := a.page.state.Selection()
+	click(current.Summary)
+	if a.diffEventID != current.ID || a.diff.count != 2 {
+		t.Fatalf("opened diff: %+v", a.diff)
+	}
+	if _, ok := tt.Find("Note body"); ok {
+		t.Fatal("editable body visible during review")
+	}
+	for _, label := range []string{"1 / 2", "∧", "∨", "撤销此次改动", "关闭",
+		"Second draft.", "Third draft.", "New ending.", current.CreatedAt.Local().Format("15:04") + " · 正在查看改动"} {
+		find(label)
+	}
+	tt.Type("cannot edit")
+	if a.page.state.Buffer.String() != latest {
+		t.Fatal("review changed the note")
+	}
+	tt.Key(0, ui.KeyDown)
+	find("2 / 2")
+	click("∧")
+	find("1 / 2")
+	click("∨")
+	find("2 / 2")
+	tt.Key(0, ui.KeyUp)
+	find("1 / 2")
+	tt.Key(0, ui.KeyEscape)
+	find("Note body")
+	if a.diffEventID != "" || a.page.state.Selection() != sel {
+		t.Fatalf("review exit lost the selection: %+v", a.page.state.Selection())
+	}
+	click(current.Summary)
+	click(current.Summary)
+	find("Note body")
+	click(current.Summary)
+	click("关闭")
+	find("Note body")
+	click(current.Summary)
+	click("「Shared.」")
+	find("Note body")
+	if a.page.commentPulse != "Shared." {
+		t.Fatal("quote did not scroll back to prose")
+	}
+	click(current.Summary)
+	tt.Key(commandKey()|ui.Shift, ui.KeyO)
+	if a.diffEventID != "" || a.collabOpen || !a.sidebarOpen {
+		t.Fatal("opening outline did not exit review and stream")
+	}
+
+	tt.Key(commandKey(), ui.KeyBackslash)
+	a.page.state.Select(len(latest), len(latest))
+	a.page.state.Insert(" Unsaved prose.")
+	// Open review and undo without waiting for the autosave timer.
+	click(current.Summary)
+	click("撤销此次改动")
+	if a.diffEventID != "" {
+		t.Fatal("undo did not close review")
+	}
+	assertBody := func(want string) {
+		t.Helper()
+		saved, err := a.files.Read(a.current)
+		if got := a.page.state.Buffer.String(); got != want || saved != want || err != nil {
+			t.Fatalf("buffer %q, disk %q, want %q (%v)", got, saved, want, err)
+		}
+	}
+	assertBody(middle)
+	events, err := timelines.Events(a.current)
+	const unsaved = latest + " Unsaved prose."
+	if err != nil || len(events) != 6 || events[0].ID != earlier.ID || events[1].ID != current.ID ||
+		events[4].Before != latest || events[4].After != unsaved || events[4].Summary != collab.DefaultSummary ||
+		events[5].Before != unsaved || events[5].After != middle || events[5].Summary != "撤销了上一次改动" {
+		t.Fatalf("history after undo: %+v (%v)", events, err)
+	}
+
+	click(current.Summary)
+	find("恢复到此版")
+	click("恢复到此版")
+	assertBody(latest)
+	if err := a.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	events, err = timelines.Events(a.current)
+	if err != nil || len(events) != 7 || events[6].Before != middle || events[6].After != latest ||
+		events[6].Summary != "恢复了 "+current.CreatedAt.Local().Format("15:04")+" 的内容" {
+		t.Fatalf("history after restore: %+v (%v)", events, err)
+	}
+}
+
+func TestMarkdownDiffBlocks(t *testing.T) {
+	const heading = "# Start"
+	const list = "- one\n- two"
+	const code = "```go\nfirst()\n\nsecond()\n```"
+	const table = "| A | B |\n| - | - |\n| X | Y |"
+	before := strings.Join([]string{heading, list, code, "A paragraph", table, "> Removed"}, "\n\n")
+	after := strings.Join([]string{heading, list, code, "A revised paragraph", table, "New ending", "Another block"}, "\n\n")
+	blocks := diffBlocks(before, after)
+	if len(blocks) != 6 || blocks[0].common != heading || blocks[1].common != list || blocks[2].common != code ||
+		blocks[4].common != table || len(blocks[3].before) != 1 || len(blocks[3].after) != 1 ||
+		len(blocks[5].before) != 1 || len(blocks[5].after) != 2 {
+		t.Fatalf("block diff: %+v", blocks)
+	}
+	for _, pair := range [][2]string{{"", code}, {code, ""}} {
+		pure := diffBlocks(pair[0], pair[1])
+		if len(pure) != 1 || strings.Join(pure[0].before, "") != pair[0] || strings.Join(pure[0].after, "") != pair[1] {
+			t.Fatalf("one-sided hunk: %+v", pure)
+		}
+	}
+}
+
+func TestCompactStreamAndReview(t *testing.T) {
+	const latest = "# Note\n\nNew prose"
+	a, tt, timelines := collaborationTest(t, latest, true)
+	tt.SetSize(390, 740)
+	event, err := timelines.Append(a.current, collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent,
+		Before: "# Note\n\nOld prose", After: latest, Summary: "Revise the prose"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet, _ := tt.Find("Note sheet")
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click(collabLabel)
+	panel, visible := tt.AccessByRole(ui.RoleGroup, collabLabel)
+	open, _ := tt.Find("Note sheet")
+	if !a.collabOpen || !visible || open != sheet || panel.Bounds.X <= open.X || panel.Bounds.W != collabWidth {
+		t.Fatalf("expected overlay on the paper: sheet=%+v panel=%+v", open, panel)
+	}
+	click(collabLabel)
+	if a.collabOpen {
+		t.Fatal("toggle must remain accessible above the overlay")
+	}
+	click(collabLabel)
+	click(event.Summary)
+	controls, ok := tt.Find("撤销此次改动")
+	if a.diffEventID != event.ID || !ok || controls.X+controls.W > open.X+open.W {
+		t.Fatalf("compact review controls out of reach: %+v", controls)
+	}
+	click("关闭")
+	if a.diffEventID != "" || !a.collabOpen {
+		t.Fatal("closing review should return to the compact stream")
+	}
+	click("关闭事件流")
+	if a.collabOpen {
+		t.Fatal("clicking outside the compact stream did not close it")
+	}
+}
+
+func TestDiffReviewPreservesScrolledSelection(t *testing.T) {
+	body := "# Heading\n\n" + strings.Repeat("Long enough to scroll.\n\n", 100)
+	a, tt, timelines := collaborationTest(t, body, true)
+	tt.Key(commandKey(), ui.KeyBackslash)
+	ev, err := timelines.Append(a.current, collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent,
+		Before: "# Old heading" + strings.TrimPrefix(body, "# Heading"), After: body, Summary: "Change the heading"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.page.scrollTo(140)
+	sel := a.page.state.Buffer.Snapshot().LineStart(145)
+	a.page.state.Select(sel, sel+4)
+	tt.Frame()
+	state := &a.page.state
+	scroll, selection := state.ScrollY(), state.Selection()
+	if scroll <= 0 {
+		t.Fatal("test did not establish a scrolled editor")
+	}
+	if err := tt.Click(ev.Summary); err != nil {
+		t.Fatal(err)
+	}
+	if a.diffEventID != ev.ID {
+		t.Fatal("review did not open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if state.ScrollY() != scroll || state.Selection() != selection {
+		t.Fatalf("editor position changed: scroll %v → %v, selection %+v → %+v", scroll, state.ScrollY(), selection, state.Selection())
+	}
+}

@@ -36,6 +36,7 @@ type page struct {
 	decoration      documentPaint
 	assets          map[string]ui.ImageSource
 	imageFile       func(string) ([]byte, error)
+	onPicture       func(picturePreview)
 	onKeySound      func(keySoundKind)
 }
 

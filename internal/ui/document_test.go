@@ -523,6 +523,114 @@ func TestLocalDocumentImageAndFootnote(t *testing.T) {
 	}
 }
 
+func TestDocumentImagePreview(t *testing.T) {
+	const raw = "# Image\n\n![Shoreline](Shoreline.svg)\n\nAfter"
+	const label = "Shoreline"
+	for _, tc := range []struct {
+		name string
+		act  func(*testing.T, *App, *ui.Tester)
+	}{
+		{"escape", func(_ *testing.T, _ *App, tt *ui.Tester) { tt.Key(0, ui.KeyEscape) }},
+		{"space", func(_ *testing.T, _ *App, tt *ui.Tester) { tt.TypeKey(0, ui.KeySpace, " ") }},
+		{"close button", func(t *testing.T, _ *App, tt *ui.Tester) {
+			if err := tt.Click("Close image preview"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"backdrop", func(_ *testing.T, _ *App, tt *ui.Tester) { tt.ClickAt(24, 370) }},
+		{"edit Markdown", func(t *testing.T, _ *App, tt *ui.Tester) {
+			if err := tt.Click("Edit Markdown"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"switch note", func(t *testing.T, a *App, _ *ui.Tester) {
+			if err := a.files.Create("B.md", "# Another note"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.open("B.md"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, tt := writingTest(t, raw)
+			if err := os.WriteFile(filepath.Join(a.files.Dir(), "Shoreline.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#445566"/></svg>`), 0600); err != nil {
+				t.Fatal(err)
+			}
+			a.Refresh()
+			tt.Frame()
+			thumb, ok := tt.Find(label)
+			if !ok || thumb.W != 120 || thumb.H != 60 {
+				t.Fatalf("unexpected thumbnail bounds: %+v", thumb)
+			}
+			st := &a.page.state
+			before := st.Selection()
+			start, end := strings.Index(raw, "!["), strings.LastIndex(raw, ")")+1
+			rendered := func() bool {
+				return slices.ContainsFunc(st.Replacements(), func(r editor.Replacement) bool {
+					return r.Start == start && r.End == end && r.Content != nil
+				})
+			}
+			tt.ClickAt(thumb.X+thumb.W+20, thumb.Y+thumb.H/2)
+			if a.dialog.open || rendered() {
+				t.Fatal("clicking the margin should enter the source without opening a preview")
+			}
+			st.Select(before.Anchor, before.Head)
+			tt.Frame()
+			tt.ClickAt(thumb.X+thumb.W/2, thumb.Y+thumb.H/2)
+			if !a.dialog.open || a.dialog.kind != imagePreview || st.Selection() != before || !rendered() {
+				t.Fatalf("image click changed the editor or failed to open the preview: %+v", st.Selection())
+			}
+
+			tt.ClickAt(460, 370)
+			if !a.dialog.open {
+				t.Fatal("clicking the enlarged image dismissed the preview")
+			}
+			pixels := tt.Image()
+			var bounds image.Rectangle
+			for y := 300; y < 440; y++ {
+				for x := 330; x < 590; x++ {
+					if pixel := pixels.RGBAAt(x, y); pixel.R == 0x44 && pixel.G == 0x55 && pixel.B == 0x66 {
+						bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+					}
+				}
+			}
+			if want := image.Rect(340, 310, 580, 430); bounds != want {
+				t.Fatalf("enlarged image bounds = %v, want %v", bounds, want)
+			}
+			tc.act(t, a, tt)
+			tt.Frame()
+			if _, ok := tt.Find("Image preview"); a.dialog.open || ok {
+				t.Fatal("image preview stayed visible")
+			}
+			switch tc.name {
+			case "edit Markdown":
+				if st.Cursor() != end || !st.Focused() || rendered() {
+					t.Fatalf("source did not become editable at %d: cursor=%d, focused=%v", end, st.Cursor(), st.Focused())
+				}
+				tt.Type("!")
+				if st.Buffer.String() != raw[:end]+"!"+raw[end:] {
+					t.Fatal("typing did not edit the Markdown image line")
+				}
+			case "switch note":
+				if a.current != "B.md" {
+					t.Fatalf("current note = %q", a.current)
+				}
+			default:
+				if st.Selection() != before || !rendered() || st.Buffer.String() != raw {
+					t.Fatal("dismissal changed the selection, source, or thumbnail")
+				}
+				st.Select(start-1, start-1)
+				tt.Frame()
+				tt.Key(0, ui.KeyDown)
+				if st.Cursor() < start || st.Cursor() > end || rendered() {
+					t.Fatalf("Down arrow did not reveal Markdown at cursor %d", st.Cursor())
+				}
+			}
+		})
+	}
+}
+
 func TestSidebarRestoresAcrossNotesAndSessions(t *testing.T) {
 	a, tt := writingTest(t, "# Ferry")
 	tt.Key(commandKey(), ui.KeyK)

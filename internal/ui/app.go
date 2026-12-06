@@ -145,6 +145,7 @@ func (a *App) showHome() {
 		a.report(err)
 		return
 	}
+	a.closePicture()
 	a.home, a.picker, a.focusEditor = true, false, false
 	a.rebuildLibrary()
 	if a.order == store.ByModified && len(a.library) > 0 && a.library[0].Path == a.current {
@@ -208,11 +209,13 @@ func (a *App) open(name string) error {
 	if a.home && !a.layout.touch {
 		a.focusEditor = true
 	}
+	a.closePicture()
 	a.home, a.picker = false, false
 	return nil
 }
 
 func (a *App) bind(name, body string) {
+	a.closePicture()
 	a.current, a.text = name, body
 	a.draft, a.page = nil, nil
 	a.lastWrite = time.Time{}
@@ -220,6 +223,7 @@ func (a *App) bind(name, body string) {
 	if name != "" {
 		a.draft = a.files.Draft(name, body, a.wake)
 		a.page = newPage(body)
+		a.page.onPicture = a.openPicture
 		a.page.imageFile = func(rel string) ([]byte, error) { return a.files.ReadImage(path.Join(path.Dir(name), rel)) }
 		a.version = a.page.state.Buffer.Version()
 	}

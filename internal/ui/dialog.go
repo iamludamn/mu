@@ -21,6 +21,7 @@ const (
 	saveCopy
 	discardDraft
 	cloudSettings
+	imagePreview
 )
 
 func (kind dialogKind) confirmation() bool { return kind == deleteItem || kind == discardDraft }
@@ -37,6 +38,7 @@ type dialog struct {
 	selection int
 	results   []command
 	list      ui.ListState
+	picture   picturePreview
 }
 
 func (a *App) form(kind dialogKind, target string) {
@@ -60,6 +62,10 @@ func (a *App) form(kind dialogKind, target string) {
 func (a *App) modal(c *ui.Context) {
 	d := &a.dialog
 	if !d.open {
+		return
+	}
+	if d.kind == imagePreview {
+		a.pictureModal(c)
 		return
 	}
 	ui.DialogBase(c.Key(int(d.kind)), &d.open, func(back, panel ui.Element) {

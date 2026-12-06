@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
 )
@@ -1244,5 +1245,32 @@ func TestInlineCodeAtCaretBoundary(t *testing.T) {
 	tt.Key(0, ui.KeyBackspace)
 	if got := st.Buffer.String(); got != source[:end-1] || st.Cursor() != end-1 {
 		t.Fatalf("backspace removed more than the closing backtick: %q at %d", got, st.Cursor())
+	}
+}
+
+func TestDraftAndUndoRecordCoarseCollaborationUpdates(t *testing.T) {
+	app, tt := writingTest(t, "original")
+	timelines, err := collab.Open(filepath.Join(t.TempDir(), "timeline.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { timelines.Close() })
+	app.StartCloud("", nil, "", nil, timelines)
+	buffer := app.page.state.Buffer
+	buffer.Edit(editor.Edit{Start: 0, End: len("original"), Text: "first"})
+	app.edited()
+	buffer.Edit(editor.Edit{Start: 0, End: len("first"), Text: "second"})
+	app.edited()
+	tt.Key(commandKey(), ui.KeyZ)
+	events, err := timelines.Events("A.md")
+	if err != nil || len(events) != 2 {
+		t.Fatalf("undo timeline: %+v %v", events, err)
+	}
+	if events[0].Before != "original" || events[0].After != "second" || events[0].Summary != collab.DefaultSummary ||
+		events[1].Before != "second" || events[1].After != "first" || events[1].Summary != "撤销了上一次改动" {
+		t.Fatalf("draft and undo boundaries: %+v", events)
+	}
+	if body, err := app.files.Read("A.md"); err != nil || body != "first" {
+		t.Fatalf("saved Markdown: %q %v", body, err)
 	}
 }

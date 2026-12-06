@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	bolt "go.etcd.io/bbolt"
 )
@@ -18,6 +19,7 @@ import (
 type Result struct {
 	Pushed, Pulled int
 	Copies         []string
+	EventsChanged  bool
 }
 
 func (r Result) String() string {
@@ -31,7 +33,17 @@ func (r Result) String() string {
 // Sync checkpoints each reconciled path separately. The database lock serializes
 // the app and command-line syncs for this workspace, including across processes.
 func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string) (Result, error) {
+	return c.SyncWithOptions(ctx, files, stateFile, SyncOptions{})
+}
+
+type SyncOptions struct {
+	Collaboration *collab.Store
+	BeforePull    func(path string) error
+}
+
+func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateFile string, options SyncOptions) (Result, error) {
 	var result Result
+	timelines := options.Collaboration
 	db, err := bolt.Open(stateFile, 0600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		return result, err
@@ -57,8 +69,13 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 		return result, err
 	}
 	state := syncCheckpoint{db, bucket}
+	if timelines != nil && m.EventRevisions != nil {
+		if err := c.syncRenames(ctx, files, m, base, state, timelines, &result); err != nil {
+			return result, err
+		}
+	}
 	blocked := caseIssues{}
-	local, err := c.alignCase(ctx, files, m, base, state, &result, blocked)
+	local, err := c.alignCase(ctx, files, m, base, state, &result, blocked, timelines)
 	if err != nil {
 		return result, err
 	}
@@ -87,6 +104,12 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 		if blocked.at(name) {
 			continue
 		}
+		if options.BeforePull != nil && onDisk[name] && m.Notes[name] != base[name] {
+			if err := options.BeforePull(name); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", name, err))
+				continue
+			}
+		}
 		body, copyName, err := c.reconcile(ctx, files, m, name, base, onDisk[name], state, &result)
 		if copyName != "" {
 			onDisk[copyName] = true
@@ -99,6 +122,13 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", name, err))
 			continue
+		}
+		if timelines != nil && m.EventRevisions != nil && body != nil {
+			changed, err := c.syncEvents(ctx, m.Workspace, name, m.EventRevisions[name], timelines)
+			result.EventsChanged = result.EventsChanged || changed
+			if err != nil {
+				failures = append(failures, fmt.Errorf("%s events: %w", name, err))
+			}
 		}
 		err = state.save(name, base[name], body)
 		if err != nil {

@@ -197,6 +197,11 @@ func (a *App) applyForm() error {
 		if err := a.files.Rename(d.target, name); err != nil {
 			return err
 		}
+		if a.cloud.timelines != nil {
+			if err := a.cloud.timelines.QueueRename(d.target, name); err != nil {
+				return err
+			}
+		}
 		if within(a.folder, d.target) {
 			a.folder = name + strings.TrimPrefix(a.folder, d.target)
 		}
@@ -211,6 +216,11 @@ func (a *App) applyForm() error {
 			a.bind("", "")
 		} else if err := a.files.Delete(d.target); err != nil {
 			return err
+		}
+		if a.cloud.timelines != nil {
+			if err := a.cloud.timelines.Delete(d.target); err != nil {
+				return err
+			}
 		}
 	}
 	a.notice = ""

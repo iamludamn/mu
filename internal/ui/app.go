@@ -231,6 +231,7 @@ func (a *App) bind(name, body string) {
 		a.page.imageFile = func(rel string) ([]byte, error) { return a.files.ReadImage(path.Join(path.Dir(name), rel)) }
 		a.version = a.page.state.Buffer.Version()
 	}
+	a.trackDraft()
 }
 
 func (a *App) edited() {
@@ -288,6 +289,10 @@ func (a *App) nameUntitled() error {
 	a.countTitle(a.catalog[name].Title(), 1)
 	a.current = name
 	a.draft = a.files.Draft(name, a.text, a.wake)
+	a.trackDraft()
+	if a.cloud.timelines != nil {
+		a.report(a.cloud.timelines.QueueRename(old, name))
+	}
 	a.lastWrite = time.Time{}
 	a.rebuildNoteLists()
 	return nil

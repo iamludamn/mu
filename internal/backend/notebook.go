@@ -7,10 +7,12 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	bolt "go.etcd.io/bbolt"
 )
@@ -25,18 +27,25 @@ var (
 )
 
 type Notebook struct {
-	db *bolt.DB
-	id string
+	db       *bolt.DB
+	id       string
+	notifier *webhookNotifier
+	// Keep queued webhook paths consistent with committed note moves and deletes.
+	mutations sync.Mutex
 }
 
 func Open(file string) (*Notebook, error) {
+	return OpenWithWebhookDebounce(file, defaultWebhookDebounce)
+}
+
+func OpenWithWebhookDebounce(file string, debounce time.Duration) (*Notebook, error) {
 	db, err := bolt.Open(file, 0600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		return nil, err
 	}
 	n := &Notebook{db: db}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, key := range [][]byte{meta, notes, revisions} {
+		for _, key := range [][]byte{meta, notes, revisions, events, eventRevisions, webhooks} {
 			if _, err := tx.CreateBucketIfNotExists(key); err != nil {
 				return err
 			}
@@ -53,15 +62,28 @@ func Open(file string) (*Notebook, error) {
 		db.Close()
 		return nil, err
 	}
+	n.notifier = newWebhookNotifier(n, debounce)
 	return n, nil
 }
 
-func (n *Notebook) Close() error { return n.db.Close() }
+func (n *Notebook) Close() error {
+	n.notifier.close()
+	return n.db.Close()
+}
 
 func (n *Notebook) manifest() (cloud.Manifest, error) {
-	m := cloud.Manifest{Workspace: n.id, Notes: map[string]string{}}
+	m := cloud.Manifest{Workspace: n.id, Notes: map[string]string{}, EventRevisions: map[string]string{}}
 	err := n.db.View(func(tx *bolt.Tx) error {
-		return tx.Bucket(revisions).ForEach(func(k, v []byte) error { m.Notes[string(k)] = string(v); return nil })
+		if err := tx.Bucket(revisions).ForEach(func(k, v []byte) error {
+			m.Notes[string(k)] = string(v)
+			return nil
+		}); err != nil {
+			return err
+		}
+		return tx.Bucket(eventRevisions).ForEach(func(k, v []byte) error {
+			m.EventRevisions[string(k)] = string(v)
+			return nil
+		})
 	})
 	return m, err
 }
@@ -90,18 +112,27 @@ func (n *Notebook) read(name string) (Note, error) {
 
 // An empty base means create only. Both transports use the same transaction.
 func (n *Notebook) change(name, base string, next *string) (string, error) {
+	rev, _, err := n.changeWithEvent(name, base, next, nil)
+	return rev, err
+}
+
+func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (string, string, error) {
 	if err := store.ValidateNotePath(name); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if next != nil {
 		if len(*next) > cloud.MaxNoteBytes {
-			return "", errSize
+			return "", "", errSize
 		}
 		if !utf8.ValidString(*next) {
-			return "", store.ErrNote
+			return "", "", store.ErrNote
 		}
 	}
-	var rev string
+	if next == nil {
+		n.mutations.Lock()
+		defer n.mutations.Unlock()
+	}
+	var rev, eventID string
 	err := n.db.Update(func(tx *bolt.Tx) error {
 		index, data, key := tx.Bucket(revisions), tx.Bucket(notes), []byte(name)
 		if string(index.Get(key)) != base || (next == nil && base == "") {
@@ -110,6 +141,11 @@ func (n *Notebook) change(name, base string, next *string) (string, error) {
 		if next == nil {
 			if err := data.Delete(key); err != nil {
 				return err
+			}
+			for _, bucket := range [][]byte{events, eventRevisions, webhooks} {
+				if err := tx.Bucket(bucket).Delete(key); err != nil {
+					return err
+				}
 			}
 			return index.Delete(key)
 		}
@@ -124,11 +160,40 @@ func (n *Notebook) change(name, base string, next *string) (string, error) {
 				return errShape
 			}
 		}
+		if summary != nil {
+			before := string(data.Get(key))
+			if before != *next {
+				ev := collab.New(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent, Summary: *summary, Before: before, After: *next})
+				if _, _, err := appendEvents(tx, key, []collab.Event{ev}); err != nil {
+					return err
+				}
+				eventID = ev.ID
+			} else {
+				items, err := readEvents(tx, key)
+				if err != nil {
+					return err
+				}
+				changed := false
+				for i := range items {
+					if ev := &items[i]; ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser && !ev.Addressed {
+						ev.Addressed, changed = true, true
+					}
+				}
+				if changed {
+					if err := saveEvents(tx, key, items); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		rev = cloud.Revision(*next)
 		if err := data.Put(key, []byte(*next)); err != nil {
 			return err
 		}
 		return index.Put(key, []byte(rev))
 	})
-	return rev, err
+	if err == nil && next == nil {
+		n.notifier.drop(name)
+	}
+	return rev, eventID, err
 }

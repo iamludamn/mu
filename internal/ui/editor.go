@@ -154,6 +154,18 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 				p.inputMethod.UnmarkText()
 			}
 		}
+		if a.cloud.timelines != nil && (ev.Kind == ui.InputCommand && ev.Text == "undo" ||
+			ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyZ && ev.Mods == commandKey()) {
+			if err := a.flushEditing(); err != nil {
+				a.report(err)
+				return true
+			}
+			if st.Run(editor.Undo) {
+				a.edited()
+				a.report(a.draft.FlushWithSummary("撤销了上一次改动"))
+			}
+			return true
+		}
 		if ev.Kind == ui.InputKeyDown && p.styleKey(ev.Key, ev.Mods) {
 			return true
 		}

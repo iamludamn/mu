@@ -50,6 +50,14 @@ func (s *Store) SyncStatePath(stateDir string) (string, error) {
 	return marker + ".sync.db", nil
 }
 
+func (s *Store) CollabStatePath(stateDir string) (string, error) {
+	marker, err := s.workspaceMarker(stateDir, runtime.GOOS == "ios")
+	if err != nil {
+		return "", err
+	}
+	return marker + ".collab.db", nil
+}
+
 func (s *Store) workspaceMarker(stateDir string, portable bool) (string, error) {
 	markers := filepath.Join(stateDir, "workspaces")
 	if err := os.MkdirAll(markers, 0o700); err != nil {

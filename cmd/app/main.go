@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
 	mu "github.com/iamludamn/mu/internal/ui"
@@ -67,6 +68,15 @@ func run(dir string, useProfileFolder bool) error {
 	if err != nil {
 		return err
 	}
+	collabFile, err := files.CollabStatePath(configDir)
+	if err != nil {
+		return err
+	}
+	timelines, err := collab.Open(collabFile)
+	if err != nil {
+		return err
+	}
+	defer timelines.Close()
 	defer app.StopCloud()
 	mygo.App.SetName("Mu")
 	mygo.App.SetLanguages("en")
@@ -112,7 +122,7 @@ func run(dir string, useProfileFolder bool) error {
 				}
 			}),
 		})
-		app.StartCloud(stateFile, profile, setupFile, save)
+		app.StartCloud(stateFile, profile, setupFile, save, timelines)
 		if setupFile != "" {
 			mygo.App.OnDidBecomeActive(func() { app.ImportCloudSetup(setupFile, save) })
 		}

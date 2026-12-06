@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 )
 
@@ -23,15 +25,18 @@ type cloudSync struct {
 	cancel                             context.CancelFunc
 	request                            chan struct{}
 	workers                            sync.WaitGroup
+	timelines                          *collab.Store
+	activeDraft                        atomic.Pointer[store.Draft]
 }
 
 func (s *cloudSync) key(endpoint string) string {
 	return "cloud-" + cloud.Revision(filepath.Base(s.stateFile)+"\x00"+endpoint)
 }
 
-func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile string, save func(store.Session) error) {
+func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile string, save func(store.Session) error, timelines *collab.Store) {
 	s := &a.cloud
-	s.stateFile = stateFile
+	s.stateFile, s.timelines = stateFile, timelines
+	a.trackDraft()
 	if setupFile != "" {
 		a.ImportCloudSetup(setupFile, save)
 		if s.request != nil {
@@ -64,6 +69,18 @@ func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile stri
 	}
 	s.status = "Reconnect to resume cloud sync."
 	a.notice = s.status
+}
+
+func (a *App) trackDraft() {
+	s := &a.cloud
+	if s.timelines != nil && a.draft != nil {
+		timelines := s.timelines
+		a.draft.RecordSaves(func(path, before, after, summary string) error {
+			_, _, err := timelines.RecordUserUpdate(path, before, after, summary)
+			return err
+		})
+	}
+	s.activeDraft.Store(a.draft)
 }
 
 // ImportCloudSetup consumes the iPad setup file only after saving the connection.
@@ -142,8 +159,17 @@ func (a *App) runCloud(client *cloud.Client) {
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
+		options := cloud.SyncOptions{Collaboration: s.timelines}
+		if s.timelines != nil {
+			options.BeforePull = func(path string) error {
+				if draft := s.activeDraft.Load(); draft != nil {
+					return draft.FlushPath(path)
+				}
+				return nil
+			}
+		}
 		for ctx.Err() == nil {
-			result, err := client.Sync(ctx, a.files, stateFile)
+			result, err := client.SyncWithOptions(ctx, a.files, stateFile, options)
 			if ctx.Err() != nil {
 				return
 			}

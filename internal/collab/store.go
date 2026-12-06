@@ -1,0 +1,336 @@
+package collab
+
+import (
+	"crypto/rand"
+	"encoding/json"
+	"io/fs"
+	"strings"
+	"time"
+
+	"github.com/iamludamn/mu/internal/store"
+	bolt "go.etcd.io/bbolt"
+)
+
+var timelines = []byte("timelines")
+var renames = []byte("renames")
+var renameQueue = []byte("queue")
+
+type PathRename struct {
+	ID   string
+	From string
+	To   string
+}
+
+type Store struct{ db *bolt.DB }
+
+type timeline struct {
+	Events  []Event
+	Pending map[string]bool
+	Remote  map[string]string
+}
+
+func Open(file string) (*Store, error) {
+	db, err := bolt.Open(file, 0600, &bolt.Options{Timeout: time.Second})
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Update(func(tx *bolt.Tx) error {
+		if _, err := tx.CreateBucketIfNotExists(timelines); err != nil {
+			return err
+		}
+		_, err := tx.CreateBucketIfNotExists(renames)
+		return err
+	}); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func load(b *bolt.Bucket, path string) (timeline, error) {
+	t := timeline{Events: []Event{}, Pending: map[string]bool{}, Remote: map[string]string{}}
+	if raw := b.Get([]byte(path)); raw != nil {
+		err := json.Unmarshal(raw, &t)
+		return t, err
+	}
+	return t, nil
+}
+
+func save(b *bolt.Bucket, path string, t timeline) error {
+	TrimSnapshots(t.Events, t.Pending)
+	raw, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	return b.Put([]byte(path), raw)
+}
+
+func (s *Store) read(path string) (timeline, error) {
+	if err := store.ValidateNotePath(path); err != nil {
+		return timeline{}, err
+	}
+	var t timeline
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		t, err = load(tx.Bucket(timelines), path)
+		return err
+	})
+	return t, err
+}
+
+func (s *Store) Events(path string) ([]Event, error) {
+	t, err := s.read(path)
+	return t.Events, err
+}
+
+func (s *Store) PendingPush(path string) ([]Event, error) {
+	pending, _, err := s.SyncState(path, "")
+	return pending, err
+}
+
+func (s *Store) SyncState(path, workspace string) (pending []Event, remoteRevision string, err error) {
+	t, err := s.read(path)
+	for _, ev := range t.Events {
+		if t.Pending[ev.ID] {
+			pending = append(pending, ev)
+		}
+	}
+	return pending, t.Remote[workspace], err
+}
+
+func (s *Store) edit(path string, fn func(*timeline) (bool, error)) error {
+	if err := store.ValidateNotePath(path); err != nil {
+		return err
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(timelines)
+		t, err := load(b, path)
+		if err != nil {
+			return err
+		}
+		changed, err := fn(&t)
+		if err != nil || !changed {
+			return err
+		}
+		return save(b, path, t)
+	})
+}
+
+func (s *Store) Append(path string, ev Event) (Event, error) {
+	ev = New(ev)
+	err := s.edit(path, func(t *timeline) (bool, error) {
+		merged, added, changed, err := MergeEvents(t.Events, []Event{ev})
+		if err != nil {
+			return false, err
+		}
+		if len(added) > 0 {
+			t.Pending[ev.ID] = true
+		}
+		for _, item := range merged {
+			if item.ID == ev.ID {
+				ev = item
+				break
+			}
+		}
+		t.Events = merged
+		return changed, nil
+	})
+	return ev, err
+}
+
+func (s *Store) Merge(path string, remote []Event) (bool, error) {
+	var changed bool
+	err := s.edit(path, func(t *timeline) (bool, error) {
+		var err error
+		t.Events, _, changed, err = MergeEvents(t.Events, remote)
+		return changed, err
+	})
+	return changed && err == nil, err
+}
+
+// MergeSynced checkpoints the observed revision and acknowledges only submitted
+// events that appear in the server response.
+func (s *Store) MergeSynced(path, workspace, revision string, remote, submitted []Event) (bool, error) {
+	var changed bool
+	err := s.edit(path, func(t *timeline) (bool, error) {
+		var err error
+		t.Events, _, changed, err = MergeEvents(t.Events, remote)
+		if err != nil {
+			return false, err
+		}
+		write := changed || t.Remote[workspace] != revision
+		t.Remote[workspace] = revision
+		accepted := make(map[string]bool, len(remote))
+		for _, ev := range remote {
+			accepted[ev.ID] = true
+		}
+		for _, ev := range submitted {
+			if accepted[ev.ID] && t.Pending[ev.ID] {
+				delete(t.Pending, ev.ID)
+				write = true
+			}
+		}
+		return write, nil
+	})
+	return changed && err == nil, err
+}
+
+func (s *Store) MarkPushed(path string, ids []string) error {
+	return s.edit(path, func(t *timeline) (bool, error) {
+		var changed bool
+		for _, id := range ids {
+			if t.Pending[id] {
+				delete(t.Pending, id)
+				changed = true
+			}
+		}
+		return changed, nil
+	})
+}
+
+func (s *Store) RecordUserUpdate(path, before, after, summary string) (Event, bool, error) {
+	if before == after {
+		return Event{}, false, nil
+	}
+	ev, err := s.Append(path, Event{Kind: KindUpdate, Author: AuthorUser, Before: before, After: after, Summary: summary})
+	return ev, err == nil, err
+}
+
+func (s *Store) Rename(oldPath, newPath string) error {
+	return s.rename(oldPath, newPath, false)
+}
+
+// QueueRename moves local history and records the move for the next cloud sync.
+func (s *Store) QueueRename(oldPath, newPath string) error {
+	return s.rename(oldPath, newPath, true)
+}
+
+func (s *Store) rename(oldPath, newPath string, queue bool) error {
+	if !validPrefix(oldPath) || !validPrefix(newPath) {
+		return store.ErrPath
+	}
+	if oldPath == newPath {
+		return nil
+	}
+	if strings.HasPrefix(newPath, oldPath+"/") {
+		return store.ErrPath
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(timelines)
+		for _, from := range matching(b, oldPath) {
+			to := newPath + strings.TrimPrefix(from, oldPath)
+			t, err := load(b, from)
+			if err != nil {
+				return err
+			}
+			dst, err := load(b, to)
+			if err != nil {
+				return err
+			}
+			dst.Events, _, _, err = MergeEvents(dst.Events, t.Events)
+			if err != nil {
+				return err
+			}
+			for id := range t.Pending {
+				dst.Pending[id] = true
+			}
+			if err := save(b, to, dst); err != nil {
+				return err
+			}
+			if err := b.Delete([]byte(from)); err != nil {
+				return err
+			}
+		}
+		if queue {
+			b := tx.Bucket(renames)
+			moves, err := readRenames(b)
+			if err != nil {
+				return err
+			}
+			moves = append(moves, PathRename{ID: rand.Text(), From: oldPath, To: newPath})
+			return saveRenames(b, moves)
+		}
+		return nil
+	})
+}
+
+func readRenames(b *bolt.Bucket) ([]PathRename, error) {
+	var moves []PathRename
+	var err error
+	if raw := b.Get(renameQueue); raw != nil {
+		err = json.Unmarshal(raw, &moves)
+	}
+	return moves, err
+}
+
+func saveRenames(b *bolt.Bucket, moves []PathRename) error {
+	if len(moves) == 0 {
+		return b.Delete(renameQueue)
+	}
+	raw, err := json.Marshal(moves)
+	if err != nil {
+		return err
+	}
+	return b.Put(renameQueue, raw)
+}
+
+func (s *Store) PendingRenames() ([]PathRename, error) {
+	var moves []PathRename
+	err := s.db.View(func(tx *bolt.Tx) error {
+		var err error
+		moves, err = readRenames(tx.Bucket(renames))
+		return err
+	})
+	return moves, err
+}
+
+func (s *Store) MarkRenamesPushed(moves []PathRename) error {
+	if len(moves) == 0 {
+		return nil
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(renames)
+		queue, err := readRenames(b)
+		if err != nil {
+			return err
+		}
+		if len(queue) < len(moves) || queue[len(moves)-1].ID != moves[len(moves)-1].ID {
+			return store.ErrConflict
+		}
+		return saveRenames(b, queue[len(moves):])
+	})
+}
+
+func (s *Store) Delete(path string) error {
+	if !validPrefix(path) {
+		return store.ErrPath
+	}
+	return s.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(timelines)
+		for _, key := range matching(b, path) {
+			if err := b.Delete([]byte(key)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func validPrefix(path string) bool {
+	return fs.ValidPath(path) && path != "." && !strings.ContainsAny(path, "\\:\x00")
+}
+
+func matching(b *bolt.Bucket, path string) []string {
+	var keys []string
+	if b.Get([]byte(path)) != nil {
+		keys = append(keys, path)
+	}
+	prefix := path + "/"
+	cursor := b.Cursor()
+	for k, _ := cursor.Seek([]byte(prefix)); strings.HasPrefix(string(k), prefix); k, _ = cursor.Next() {
+		keys = append(keys, string(k))
+	}
+	return keys
+}

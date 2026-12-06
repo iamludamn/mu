@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	bolt "go.etcd.io/bbolt"
 )
@@ -137,7 +138,7 @@ func chooseSpellings(local, remote, base spellings, emptyDirs map[string]bool, e
 
 // Align paths before comparing content. An ordinary delete followed by a
 // download cannot express a case-only rename on a case-insensitive volume.
-func (c *Client) alignCase(ctx context.Context, files *store.Store, m Manifest, base map[string]string, state syncCheckpoint, result *Result, blocked caseIssues) ([]string, error) {
+func (c *Client) alignCase(ctx context.Context, files *store.Store, m Manifest, base map[string]string, state syncCheckpoint, result *Result, blocked caseIssues, timelines *collab.Store) ([]string, error) {
 	notes, dirs, err := files.SyncPaths()
 	if err != nil {
 		return nil, err
@@ -218,6 +219,11 @@ func (c *Client) alignCase(ctx context.Context, files *store.Store, m Manifest, 
 		to := target.canonical(name, exact)
 		if name != to {
 			result.Pulled++
+			if timelines != nil {
+				if err := timelines.Rename(name, to); err != nil {
+					return nil, err
+				}
+			}
 		}
 		notes[i] = to
 		present[to] = true
@@ -229,6 +235,13 @@ func (c *Client) alignCase(ctx context.Context, files *store.Store, m Manifest, 
 	for from := range base {
 		if to := target.canonical(from, exact); to != from {
 			changes[from] = to
+		}
+	}
+	if timelines != nil {
+		for _, from := range slices.Sorted(maps.Keys(changes)) {
+			if err := timelines.Rename(from, changes[from]); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if len(changes) == 0 {
@@ -253,6 +266,10 @@ func (c *Client) renameNotes(ctx context.Context, m Manifest, moves map[string]C
 	for from, move := range moves {
 		delete(m.Notes, from)
 		m.Notes[move.To] = move.Revision
+		if revision := m.EventRevisions[from]; revision != "" {
+			delete(m.EventRevisions, from)
+			m.EventRevisions[move.To] = revision
+		}
 	}
 	return nil
 }

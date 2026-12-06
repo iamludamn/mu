@@ -22,8 +22,9 @@ import (
 const MaxNoteBytes = 16 << 20
 
 type Manifest struct {
-	Workspace string            `json:"workspace"`
-	Notes     map[string]string `json:"notes"`
+	Workspace      string            `json:"workspace"`
+	Notes          map[string]string `json:"notes"`
+	EventRevisions map[string]string `json:"eventRevisions"`
 }
 
 func Revision(body string) string {
@@ -40,15 +41,29 @@ type Client struct {
 func (c *Client) Migration() Migration { return c.migration }
 
 func endpointURL(endpoint string) (string, error) {
+	u, err := validateEndpointURL(endpoint)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// ValidateEndpointURL checks the transport requirements shared by cloud and webhooks.
+func ValidateEndpointURL(endpoint string) error {
+	_, err := validateEndpointURL(endpoint)
+	return err
+}
+
+func validateEndpointURL(endpoint string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(endpoint))
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("enter a server URL without credentials, query or fragment")
+		return nil, errors.New("enter a server URL without credentials, query or fragment")
 	}
 	loopback := u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()
 	if u.Scheme != "https" && !(loopback && u.Scheme == "http") {
-		return "", errors.New("use HTTPS for remote servers")
+		return nil, errors.New("use HTTPS for remote servers")
 	}
-	return strings.TrimRight(u.String(), "/"), nil
+	return u, nil
 }
 
 func NewClient(endpoint, token string) (*Client, error) {

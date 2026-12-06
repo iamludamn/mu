@@ -28,7 +28,7 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 4 {
+	if err != nil || len(tools.Tools) != 7 {
 		t.Fatalf("list tools: %v, %v", tools, err)
 	}
 	call := func(name string, input any, wantError bool) {

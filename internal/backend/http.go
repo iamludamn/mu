@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 )
 
@@ -30,6 +31,8 @@ func (n *Notebook) handler(token, publicHost string) http.Handler {
 		json.NewEncoder(w).Encode(m)
 	})
 	mux.HandleFunc("/v1/note", n.noteHTTP)
+	mux.HandleFunc("/v1/events", n.eventsHTTP)
+	mux.HandleFunc("/v1/webhook", n.webhookHTTP)
 	mux.HandleFunc("POST /v1/rename", n.renameHTTP)
 	mux.Handle("/mcp", n.mcpHandler(publicHost != ""))
 	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +57,7 @@ func apiError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, errStale):
 		status = http.StatusPreconditionFailed
-	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote):
+	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote), errors.Is(err, collab.ErrEvent), errors.Is(err, errWebhookURL):
 		status = http.StatusBadRequest
 	case errors.Is(err, errShape):
 		status = http.StatusConflict

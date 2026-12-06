@@ -21,25 +21,27 @@ import (
 const writingScrollMargin = 3
 
 type page struct {
-	pastTitle       bool
-	pathCopiedUntil time.Time
-	cell            *cellInput
-	slash           slashMenu
-	cue             styleCue
-	refocusBody     bool
-	state           editor.State
-	input           ui.Handle
-	markdown        *parser.Document
-	inputMethod     *textInput
-	headings        []documentHeading
-	outlineScroll   ui.ListState
-	ready           bool
-	last            pageLayout
-	decoration      documentPaint
-	assets          map[string]ui.ImageSource
-	imageFile       func(string) ([]byte, error)
-	onPicture       func(picturePreview)
-	onKeySound      func(keySoundKind)
+	pastTitle              bool
+	pathCopiedUntil        time.Time
+	cell                   *cellInput
+	slash                  slashMenu
+	cue                    styleCue
+	refocusBody            bool
+	state                  editor.State
+	input                  ui.Handle
+	markdown               *parser.Document
+	inputMethod            *textInput
+	headings               []documentHeading
+	outlineScroll          ui.ListState
+	ready                  bool
+	last                   pageLayout
+	decoration             documentPaint
+	paintedBackground      documentBackgroundGeometry
+	currentBackgroundRects []ui.Rect
+	assets                 map[string]ui.ImageSource
+	imageFile              func(string) ([]byte, error)
+	onPicture              func(picturePreview)
+	onKeySound             func(keySoundKind)
 }
 
 type pageLayout struct {
@@ -195,7 +197,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 		p.inputMethod.layoutDocument()
 		focused := p.last.focused
 		backdrop := ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip()
-		if len(p.decoration.quotes) != 0 || len(p.decoration.codeBackgrounds) != 0 || p.showsTitlePlaceholder() {
+		if len(p.decoration.codeBackgrounds) != 0 || p.showsTitlePlaceholder() {
 			// The editor paints its text and caret before its own children.
 			backdrop.Draw(p.drawDocumentBackgrounds)
 		}

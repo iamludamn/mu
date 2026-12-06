@@ -246,3 +246,112 @@ func TestSynchronousInputGeometryAcrossRows(t *testing.T) {
 	in.SetTextSelection(in.units(at, at))
 	checkFrame(caret())
 }
+
+func TestScrolledCompositionKeepsDecorationsOnEveryFrame(t *testing.T) {
+	wrapped := strings.Repeat("沿河散步的记录和水声。", 14)
+	prefix := strings.Repeat("> "+wrapped+"\n\n- "+wrapped+"\n\n", 14)
+	const upperCode = "上方 `north`"
+	const lowerCode = "下方 `south`"
+	middle := "> 上方引用\n\n" + upperCode + "\n\n正在写\n\n" + lowerCode + "\n\n> 下方引用\n\n"
+	for _, tc := range []struct {
+		name string
+		tail string
+	}{
+		{"middle", strings.Repeat("- "+wrapped+"\n\n", 12)},
+		{"near bottom", "- " + wrapped + "\n\n- " + wrapped + "\n\n- " + wrapped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			note := prefix + middle + tc.tail
+			app := writingApp(t, note)
+			var checkFrame func()
+			tt := ui.NewTester(func(c *ui.Context) {
+				if checkFrame != nil {
+					checkFrame()
+				}
+				app.View(c)
+			}, 720, 740)
+			p := app.page
+			at := strings.Index(note, "正在写") + len("正在写")
+			p.state.Select(at, at)
+			tt.Frame()
+			line := p.state.Buffer.Pos(at).Line
+			p.state.SetScrollY(p.state.LineTop(line) - p.state.ViewportHeight()/2)
+			tt.Frame()
+			body, _ := tt.Find("Note body")
+			snapshot := p.state.Buffer.Snapshot()
+			first, last := p.state.VisibleLines()
+			if first < 4 || last >= snapshot.LineCount()-1 {
+				t.Fatalf("fixture: visible lines %d–%d of %d", first, last, snapshot.LineCount())
+			}
+			scroll := p.state.ScrollY()
+			caret, _ := p.state.Rect(at)
+			left, right := int(body.X)+readingColumnLeft, int(body.X)+readingColumnLeft+int(readingColumnWidth(body.W))
+			before := tt.Image()
+			// Keep the editable row out of the comparison. Compare the actual
+			// pixels of both quotes, both pills, and the surrounding text.
+			bands := []image.Rectangle{
+				image.Rect(left, int(body.Y), right, int(body.Y+caret.Y)-1),
+				image.Rect(left, int(body.Y+caret.Y+caret.H)+1, right, int(body.Y+body.H)),
+			}
+			for i, content := range []string{upperCode, lowerCode} {
+				quote := []string{"上方引用", "下方引用"}[i]
+				row, _ := p.state.Rect(strings.Index(note, quote))
+				y := int(body.Y + row.Y + row.H/2)
+				if !image.Pt(right-3, y).In(bands[i]) || before.RGBAAt(right-3, y) == before.RGBAAt(right+2, y) {
+					t.Fatalf("fixture: missing quote fill for %q", quote)
+				}
+				row, _ = p.state.Rect(strings.Index(note, content))
+				codeBand := image.Rect(left, int(body.Y+row.Y), right, int(body.Y+row.Y+row.H))
+				if !codeBand.In(bands[i]) || darkInk(before, codeBand).Empty() {
+					t.Fatalf("fixture: missing code row for %q", content)
+				}
+				color := p.decoration.codeColor
+				found := false
+				for x := left; x < right; x++ {
+					px := before.RGBAAt(x, codeBand.Min.Y+codeBand.Dy()/2)
+					if px.R == color.R && px.G == color.G && px.B == color.B {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Fatalf("fixture: missing code pill for %q", content)
+				}
+			}
+
+			step := ""
+			checkFrame = func() {
+				got := tt.Image()
+				for _, band := range bands {
+					for y := band.Min.Y; y < band.Max.Y; y++ {
+						for x := band.Min.X; x < band.Max.X; x++ {
+							if got.RGBAAt(x, y) != before.RGBAAt(x, y) {
+								t.Fatalf("%s: pixel changed at (%d, %d) outside the edited row", step, x, y)
+							}
+						}
+					}
+				}
+			}
+			for _, event := range []struct {
+				name string
+				run  func()
+			}{
+				{"start", func() { tt.Compose("b", 1) }},
+				{"update", func() { tt.Compose("bianji", 6) }},
+				{"commit", func() { tt.Type("编辑") }},
+				{"restart", func() { tt.Compose("n", 1) }},
+				{"cancel", func() { tt.Compose("", 0) }},
+			} {
+				step = event.name
+				event.run()
+				checkFrame()
+				if got := p.state.ScrollY(); got != scroll {
+					t.Fatalf("%s: scroll moved from %g to %g", step, scroll, got)
+				}
+			}
+			if got := p.state.Buffer.String(); got != note[:at]+"编辑"+note[at:] {
+				t.Fatal("expected committed text followed by cancellation")
+			}
+		})
+	}
+}

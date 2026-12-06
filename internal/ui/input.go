@@ -69,11 +69,17 @@ func (in *textInput) restoreViewport() {
 	in.viewport = nil
 	st := in.state
 	text := st.Buffer.Snapshot()
-	// Resolve the visible wraps before SetScrollY clamps to the document height.
-	for line := v.first; line <= min(v.last, text.LineCount()-1); line++ {
+	// Measure both sides of the viewport before restoring scroll. Rows above
+	// it contribute to LineTop, and rows below it affect the scroll limit.
+	first := min(v.first, text.LineCount()-1)
+	lo, hi := 0, text.LineCount()-1
+	if text.LineCount() > 1024 || text.Len() > 256<<10 {
+		lo, hi = max(0, first-256), min(hi, v.last+256)
+	}
+	for line := lo; line <= hi; line++ {
 		st.Rect(text.LineStart(line))
 	}
-	st.SetScrollY(st.LineTop(v.first) + v.offset)
+	st.SetScrollY(st.LineTop(first) + v.offset)
 }
 
 func (in *textInput) text() string {

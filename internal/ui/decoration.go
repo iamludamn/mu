@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
+	"slices"
 )
 
 const readingColumnLeft = 8
@@ -50,33 +51,19 @@ type documentPaint struct {
 	quoteColor, codeColor ui.Color
 }
 
-func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
+type documentBackgroundGeometry struct {
+	scroll float64
+	title  ui.Rect
+	code   []ui.Rect
+}
+
+func (p *page) backgroundGeometry(first, last int, codeRects []ui.Rect) documentBackgroundGeometry {
 	st := &p.state
 	text := st.Buffer.Snapshot()
-	for _, q := range p.decoration.quotes {
-		firstRow, okFirst := st.Rect(text.LineStart(q.first))
-		lastRow, okLast := st.Rect(text.LineEnd(q.last))
-		if !okFirst || !okLast {
-			continue
-		}
-		top, end := firstRow.Y-quotePaddingY, lastRow.Y+lastRow.H+quotePaddingY
-		if end <= 0 || top >= r.H {
-			continue
-		}
-		painter.Fill(ui.Rect{
-			X: r.X + readingColumnLeft, Y: r.Y + top + 2,
-			W: readingColumnWidth(r.W), H: max(0, end-top-4),
-		}, p.decoration.quoteColor, 0)
-	}
+	g := documentBackgroundGeometry{scroll: st.ScrollY(), code: codeRects[:0]}
 	if p.showsTitlePlaceholder() {
-		if caret, ok := st.Rect(len(store.NewNoteBody)); ok {
-			painter.RichText(r.X+caret.X+2, r.Y+caret.Y, max(1, r.W-caret.X-2), ui.Span{
-				Text: "Title", Font: theme.ProseFont, Size: theme.HeadingSize[0], Weight: 700,
-				Color: p.decoration.ink.Alpha(.32),
-			})
-		}
+		g.title, _ = st.Rect(len(store.NewNoteBody))
 	}
-	first, last := st.VisibleLines()
 	for _, code := range p.decoration.codeBackgrounds {
 		line := text.LineOf(code.start)
 		if line < first || line > last {
@@ -88,12 +75,57 @@ func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 		}
 		for _, rect := range p.inputMethod.lineSelectionRects(line, code.start, code.end) {
 			height := min(code.height, rect.H)
-			painter.Fill(ui.Rect{
-				X: r.X + readingColumnLeft + rect.X, Y: r.Y + row.Y + rect.Y + (rect.H-height)/2,
+			g.code = append(g.code, ui.Rect{
+				X: readingColumnLeft + rect.X, Y: row.Y + rect.Y + (rect.H-height)/2,
 				W: rect.W, H: height,
-			}, p.decoration.codeColor, inlineCodeRadius)
+			})
 		}
 	}
+	return g
+}
+
+func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
+	in := p.inputMethod
+	scroll := p.state.ScrollY()
+	g := p.backgroundGeometry(in.lineAt(scroll), in.lineAt(scroll+float64(r.H)), p.paintedBackground.code)
+	p.paintedBackground = g
+	if caret := g.title; caret.H > 0 {
+		painter.RichText(r.X+caret.X+2, r.Y+caret.Y, max(1, r.W-caret.X-2), ui.Span{
+			Text: "Title", Font: theme.ProseFont, Size: theme.HeadingSize[0], Weight: 700,
+			Color: p.decoration.ink.Alpha(.32),
+		})
+	}
+	for _, rect := range g.code {
+		rect.X += r.X
+		rect.Y += r.Y
+		painter.Fill(rect, p.decoration.codeColor, inlineCodeRadius)
+	}
+}
+
+// When a block crosses a viewport edge its boundary is clipped. Measuring
+// the real endpoint there can change the positions of rows already painted.
+func (p *page) visibleBlockEdges(block blockRule, first, last int, height, padding float32) (top, bottom float32, ok bool) {
+	if block.last < first || block.first > last {
+		return 0, 0, false
+	}
+	st := &p.state
+	text := st.Buffer.Snapshot()
+	top, bottom = -8, height+8
+	if block.first >= first {
+		row, ok := st.Rect(text.LineStart(block.first))
+		if !ok {
+			return 0, 0, false
+		}
+		top = row.Y - padding
+	}
+	if block.last <= last {
+		row, ok := st.Rect(text.LineEnd(block.last))
+		if !ok {
+			return 0, 0, false
+		}
+		bottom = row.Y + row.H + padding
+	}
+	return top, bottom, bottom > 0 && top < height
 }
 
 func (p *page) showsTitlePlaceholder() bool {
@@ -106,6 +138,20 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 	first, last := st.VisibleLines()
 	text := st.Buffer.Snapshot()
 	x := r.X + readingColumnLeft
+	if len(p.decoration.codeBackgrounds) != 0 || p.showsTitlePlaceholder() {
+		// The editor can reveal the caret or refine row heights while painting.
+		// Refresh the underlays on the next frame if their geometry changed.
+		g := p.backgroundGeometry(first, last, p.currentBackgroundRects)
+		p.currentBackgroundRects = g.code
+		if painted := p.paintedBackground; g.scroll != painted.scroll || g.title != painted.title || !slices.Equal(g.code, painted.code) {
+			painter.AnimationFrame()
+		}
+	}
+	for _, quote := range p.decoration.quotes {
+		if top, bottom, ok := p.visibleBlockEdges(quote, first, last, r.H, quotePaddingY); ok {
+			painter.Fill(ui.Rect{X: x, Y: r.Y + top + 2, W: readingColumnWidth(r.W), H: max(0, bottom-top-4)}, p.decoration.quoteColor, 0)
+		}
+	}
 	for _, mark := range p.decoration.listMarkers {
 		line := text.LineOf(mark.start)
 		if line < first || line > last {
@@ -136,20 +182,13 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 		}
 	}
 	for _, b := range p.decoration.boxes {
-		if b.last < first || b.first > last {
-			continue
-		}
-		firstRow, okFirst := st.Rect(text.LineStart(b.first))
-		lastRow, okLast := st.Rect(text.LineEnd(b.last))
-		if !okFirst || !okLast {
-			continue
-		}
-		y, end := r.Y+firstRow.Y, r.Y+lastRow.Y+lastRow.H
+		var padding float32
 		if b.padded {
-			y -= codePaddingY
-			end += codePaddingY
+			padding = codePaddingY
 		}
-		painter.Stroke(ui.Rect{X: x, Y: y, W: readingColumnWidth(r.W), H: max(1, end-y)}, p.decoration.border, 6, 1)
+		if top, bottom, ok := p.visibleBlockEdges(b, first, last, r.H, padding); ok {
+			painter.Stroke(ui.Rect{X: x, Y: r.Y + top, W: readingColumnWidth(r.W), H: max(1, bottom-top)}, p.decoration.border, 6, 1)
+		}
 	}
 	for i := range p.decoration.marks {
 		s := &p.decoration.marks[i]

@@ -125,7 +125,7 @@ func (a *App) rebuildLibrary() {
 	a.grid.columns = 0
 }
 
-// FinishEditing commits composition, saves the draft and finalizes its filename.
+// FinishEditing settles composition, saves the draft and finalizes its filename.
 func (a *App) FinishEditing() error {
 	if err := a.flushEditing(); err != nil {
 		return err
@@ -223,6 +223,10 @@ func (a *App) bind(name, body string) {
 	if name != "" {
 		a.draft = a.files.Draft(name, body, a.wake)
 		a.page = newPage(body)
+		p := a.page
+		p.inputMethod.discardOnUnmark = func(start int) bool {
+			return store.IsUntitled(a.current) && p.state.Buffer.Snapshot().LineOf(start) == 0
+		}
 		a.page.onPicture = a.openPicture
 		a.page.imageFile = func(rel string) ([]byte, error) { return a.files.ReadImage(path.Join(path.Dir(name), rel)) }
 		a.version = a.page.state.Buffer.Version()

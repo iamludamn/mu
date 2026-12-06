@@ -20,6 +20,8 @@ type cellInput struct {
 	start, end       int
 	prefix, suffix   string
 	focus            bool
+	focusCaret       int
+	cancelIME        bool
 	version          uint64
 	styles           []inlineStyle
 	paste, pasteDest string

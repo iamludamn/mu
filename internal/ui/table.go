@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -116,6 +117,13 @@ func (t *typesetter) table(i int) {
 								Scrollbars(false).
 								Font(row.font.Family).FontSize(tableSize).FontWeight(row.font.Weight).
 								LineHeight(tableLeading).Border(1, c.Theme().Focus)
+							if field.cancelIME {
+								// Transitioning InputMethod off asks AppKit to discard
+								// its marked input context as well as the widget preedit.
+								in.InputMethod(false)
+								field.cancelIME = false
+								c.Invalidate()
+							}
 							in.ObserveInput(func(ev ui.InputEvent) {
 								switch ev.Kind {
 								case ui.InputCompose:
@@ -168,6 +176,13 @@ func (t *typesetter) table(i int) {
 									field.skipSpacing = false
 								}).
 								OnTextKey(func(k ui.TextKey) bool {
+									if (field.composing || field.composeSeen) && k.Mods != 0 &&
+										(k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) {
+										k.SetText(field.saved)
+										field.composing, field.composeSeen = false, false
+										field.cancelIME = runtime.GOOS == "darwin"
+										return true
+									}
 									if p.onKeySound != nil && (k.Mods == 0 || k.Mods == ui.Shift) {
 										switch k.Key {
 										case ui.KeyEnter:
@@ -199,7 +214,7 @@ func (t *typesetter) table(i int) {
 							p.applyCellPaste(field, in)
 							p.applyCellStyles(field, in)
 							if field.focus {
-								in.Focus().SetTextSelection(0, 0)
+								in.Focus().SetTextSelection(field.focusCaret, field.focusCaret)
 								field.focus = false
 							}
 							continue
@@ -214,6 +229,7 @@ func (t *typesetter) table(i int) {
 						if n == 0 {
 							btn.Role(ui.RoleColumnHeader)
 						}
+						x, y, over := btn.PointerPosition()
 						btn.ContextMenu(func(m *ui.Menu) { p.tableMenu(m, pos, len(align)) }).Children(func() {
 							s := ui.RichText(c, cell.spans...).Font(row.font.Family).FontSize(row.font.Size).
 								FontWeight(row.font.Weight).LineHeight(tableLeading).FillWidth()
@@ -225,6 +241,23 @@ func (t *typesetter) table(i int) {
 							}
 						}).OnClick(func() {
 							p.editCell(pos)
+							if over && p.cell != nil && p.cell.cellPosition == pos {
+								textAlign := ui.Start
+								switch align[j] {
+								case parser.AlignCenter:
+									textAlign = ui.Center
+								case parser.AlignRight:
+									textAlign = ui.End
+								}
+								shape := ui.TextShape{Width: max(1, widths[j]-inset), Align: textAlign}
+								layout := ui.ShapeRichTextWith(cell.spans, row.font, shape)
+								units := layout.IndexAt(ui.Point{X: x - padX, Y: y - tablePadY})
+								if units >= ui.UTF16Len(cell.label) && cell.label != "" {
+									p.cell.focusCaret = utf8.RuneCountInString(p.cell.text)
+								} else {
+									p.cell.focusCaret = utf8.RuneCountInString(cell.label[:ui.UTF16ByteOffset(cell.label, units)])
+								}
+							}
 						})
 					}
 				})

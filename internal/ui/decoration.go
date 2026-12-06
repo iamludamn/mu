@@ -103,6 +103,25 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 	first, last := st.VisibleLines()
 	text := st.Buffer.Snapshot()
 	x := r.X + readingColumnLeft
+	if m := p.inputMethod.marked; m != nil && m.Start != m.End {
+		start, end := p.inputMethod.bytes(*m)
+		for line := max(first, text.LineOf(start)); line <= min(last, text.LineOf(end)); line++ {
+			row, ok := st.Rect(text.LineStart(line))
+			if !ok {
+				continue
+			}
+			layout, mapping := p.inputMethod.lineGeometry(line)
+			lo := sort.SearchInts(mapping, start)
+			hi := min(len(mapping)-1, sort.SearchInts(mapping, end))
+			if lo >= hi {
+				continue
+			}
+			for _, rect := range layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi}) {
+				y := r.Y + row.Y + rect.Y + rect.H*.9
+				painter.Line(x+rect.X, y, x+rect.X+rect.W, y, 1, p.decoration.ink.Alpha(.55))
+			}
+		}
+	}
 	for _, b := range p.decoration.boxes {
 		if b.last < first || b.first > last {
 			continue

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -395,14 +396,37 @@ func (p *page) styleKey(key ui.Key, mods ui.Modifiers) bool {
 	}
 	p.inputMethod.UnmarkText()
 	st := &p.state
-	s := st.Selection()
-	edit, a, z, active := style.toggle(st.Buffer.Slice, st.Buffer.Len(), s.Start(), s.End())
-	if active {
-		st.Insert(edit.Text)
-	} else if edit != (editor.Edit{}) {
-		st.Buffer.Edit(edit)
+	snapshot := st.Buffer.Snapshot()
+	selections := st.Selections()
+	primary := slices.Index(selections, st.Selection())
+	edits := make([]editor.Edit, 0, len(selections))
+	delta := 0
+	var active bool
+	for i, selection := range selections {
+		edit, a, z, wrapped := style.toggle(snapshot.Slice, snapshot.Len(), selection.Start(), selection.End())
+		if i == primary {
+			active = wrapped
+		}
+		if edit != (editor.Edit{}) {
+			if n := len(edits); n > 0 && edit.Start < edits[n-1].End {
+				// Adjacent selections can share a closing/opening delimiter.
+				shared := edits[n-1].End - edit.Start
+				edit.Start += shared
+				a += shared
+				z += shared
+			}
+			edits = append(edits, edit)
+		}
+		if selection.Head < selection.Anchor {
+			a, z = z, a
+		}
+		selections[i] = editor.Selection{Anchor: a + delta, Head: z + delta}
+		if edit != (editor.Edit{}) {
+			delta += len(edit.Text) - (edit.End - edit.Start)
+		}
 	}
-	st.Select(a, z)
+	st.Buffer.Transact(func() { st.Buffer.Edit(edits...) })
+	setSpacingSelections(st, selections, primary)
 	p.showStyleCue(style.label, style.glyph, active)
 	return true
 }

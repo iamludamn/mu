@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/url"
 	"path"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -31,6 +32,7 @@ type page struct {
 	markdown        *parser.Document
 	inputMethod     *textInput
 	headings        []documentHeading
+	outlineScroll   ui.ListState
 	ready           bool
 	last            pageLayout
 	decoration      documentPaint
@@ -115,6 +117,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 	p.onKeySound = a.playKeySound
 	p.inputMethod.onKeySound = a.playKeySound
 	p.inputMethod.onSlash = p.triggerSlash
+	p.inputMethod.refreshSlash = p.syncSlash
 	st.OnInput = func(ev ui.InputEvent) bool {
 		a.playInputSound(ev)
 		if ev.Kind == ui.InputPointerDown {
@@ -124,7 +127,12 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 				p.ready = false
 			}
 		}
-		if a.slashKey(ev) {
+		if p.inputMethod.marked != nil && cancelsMarkedText(ev) {
+			p.inputMethod.cancel()
+			p.inputMethod.cancelIME = runtime.GOOS == "darwin"
+			return true
+		}
+		if p.inputMethod.marked == nil && a.slashKey(ev) {
 			return true
 		}
 		if ev.Kind == ui.InputText && ev.Text == "/" {
@@ -140,10 +148,6 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 			return true
 		}
 		if p.inputMethod.marked != nil {
-			if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyEscape {
-				p.inputMethod.cancel()
-				return true
-			}
 			if ev.Kind == ui.InputCommand || ev.Kind == ui.InputPointerDown {
 				p.inputMethod.UnmarkText()
 			}
@@ -191,7 +195,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 		p.inputMethod.layoutDocument()
 		focused := p.last.focused
 		backdrop := ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip()
-		if len(p.decoration.quotes) != 0 || len(p.decoration.codeBackgrounds) != 0 {
+		if len(p.decoration.quotes) != 0 || len(p.decoration.codeBackgrounds) != 0 || p.showsTitlePlaceholder() {
 			// The editor paints its text and caret before its own children.
 			backdrop.Draw(p.drawDocumentBackgrounds)
 		}
@@ -199,6 +203,13 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 			p.inputMethod.restoreViewport()
 			e := editor.View(c.Key("writing"), st).Fill().MinHeight(0).Bind(&p.input)
 			e.HandleTextInput(p.inputMethod).DrawOver(p.drawDocument)
+			if p.inputMethod.cancelIME {
+				// MyGo discards AppKit's marked text when input methods are
+				// disabled. Re-enable them on the following frame.
+				e.InputMethod(false)
+				p.inputMethod.cancelIME = false
+				c.Invalidate()
+			}
 			if st.Focused() != focused {
 				c.Invalidate()
 			}

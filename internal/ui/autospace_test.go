@@ -108,6 +108,7 @@ func TestTableCellCJKSpacing(t *testing.T) {
 	if err := tt.Click("开发者"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Key(commandKey(), ui.KeyLeft)
 	tt.Type("Apple")
 	tt.Type("A")
 	if a.text != "| AppleA 开发者 |\n| --- |\n" {
@@ -159,6 +160,7 @@ func TestCJKSpacingLeavesPastedTextLiteral(t *testing.T) {
 			if err := table.Click("多"); err != nil {
 				t.Fatal(err)
 			}
+			table.Key(commandKey(), ui.KeyLeft)
 			table.SetClipboard(pasted)
 			table.Command(command)
 			if b.text != "| "+pasted+"多 |\n| --- |\n" {

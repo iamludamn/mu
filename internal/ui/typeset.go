@@ -495,13 +495,21 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 						box.Border(1, t.Accent).Background(t.Accent).Children(func() { icon(c, checkIcon, 12, t.AccentText) })
 					}
 				}).OnClick(func() {
-					value := "x"
-					if done {
-						value = " "
-					}
-					p.inputMethod.UnmarkText()
 					check := r.Start + (start - rail) + at + 1
-					p.state.Buffer.Edit(editor.Edit{Start: check, End: check + 1, Text: value})
+					p.inputMethod.commitMarkedText(&check)
+					b := p.state.Buffer
+					if check < 1 || check+1 >= b.Len() {
+						return
+					}
+					value := "x"
+					switch b.Slice(check-1, check+2) {
+					case "[ ]":
+					case "[x]", "[X]":
+						value = " "
+					default:
+						return
+					}
+					b.Edit(editor.Edit{Start: check, End: check + 1, Text: value})
 				})
 			})
 		}})

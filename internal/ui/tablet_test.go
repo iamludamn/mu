@@ -173,6 +173,7 @@ func TestTouchTableAndTasksInWritingSurface(t *testing.T) {
 		t.Fatal("task did not update Markdown", app.text)
 	}
 	tt.Click("Rain")
+	tt.Key(commandKey(), ui.KeyLeft)
 	tt.Type("Light ")
 	if err := app.Flush(); err != nil {
 		t.Fatal(err)

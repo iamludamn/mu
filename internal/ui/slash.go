@@ -26,7 +26,7 @@ func (p *page) triggerSlash() {
 		return
 	}
 	s := p.state.Selection()
-	if !s.Empty() {
+	if !s.Empty() && p.inputMethod.marked == nil {
 		return
 	}
 	b := p.state.Buffer.Snapshot()
@@ -55,7 +55,7 @@ func (p *page) syncSlash() {
 	if !p.slash.open {
 		return
 	}
-	if p.cell != nil || p.inputMethod.marked != nil || !p.state.Focused() {
+	if p.cell != nil || !p.state.Focused() {
 		p.closeSlash()
 		return
 	}
@@ -71,6 +71,9 @@ func (p *page) syncSlash() {
 	}
 	if b.LineOf(p.slash.start) != b.LineOf(s.Head) || b.Slice(p.slash.start, p.slash.start+1) != "/" {
 		p.closeSlash()
+		return
+	}
+	if p.inputMethod.marked != nil {
 		return
 	}
 	query := strings.ToLower(b.Slice(p.slash.start+1, s.Head))

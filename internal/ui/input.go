@@ -15,19 +15,23 @@ import (
 // Native text services count UTF-16 units. Keep their provisional document
 // separate so a save, including a background/close flush, only sees commits.
 type textInput struct {
-	state          *editor.State
-	stored         *editor.Buffer
-	marked         *ui.TextInputRange
-	original       editor.Selection
-	viewport       *compositionViewport
-	wrapWidth      float32
-	gutters        map[int]string
-	quotePads      map[int][]editor.Inlay
-	writeKey       func(string) bool
-	inCode         func(int) bool
-	onKeySound     func(keySoundKind)
-	onSlash        func()
-	layoutDocument func() bool
+	state           *editor.State
+	stored          *editor.Buffer
+	marked          *ui.TextInputRange
+	original        []editor.Selection
+	primary         int
+	discardOnUnmark func(int) bool
+	cancelIME       bool
+	refreshSlash    func()
+	viewport        *compositionViewport
+	wrapWidth       float32
+	gutters         map[int]string
+	quotePads       map[int][]editor.Inlay
+	writeKey        func(string) bool
+	inCode          func(int) bool
+	onKeySound      func(keySoundKind)
+	onSlash         func()
+	layoutDocument  func() bool
 
 	cached  *editor.Buffer
 	version uint64
@@ -136,7 +140,8 @@ func (in *textInput) SetMarkedText(r *ui.TextInputRange, s string, selected ui.T
 		in.onKeySound(keyNormal)
 	}
 	if in.marked == nil {
-		in.original = in.state.Selection()
+		in.original = in.state.Selections()
+		in.primary = slices.Index(in.original, in.state.Selection())
 		buffer := editor.NewBuffer(in.text())
 		buffer.SetLanguage(in.stored.Language())
 		in.switchBuffer(buffer)
@@ -157,7 +162,10 @@ func (in *textInput) cancel() {
 	}
 	in.switchBuffer(in.stored)
 	in.marked = nil
-	in.state.Select(in.original.Anchor, in.original.Head)
+	setSpacingSelections(in.state, in.original, in.primary)
+	if in.refreshSlash != nil {
+		in.refreshSlash()
+	}
 }
 
 func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
@@ -174,7 +182,7 @@ func (in *textInput) ReplaceText(r *ui.TextInputRange, s string) {
 		in.state.Select(at, at)
 		m := in.units(a, at)
 		in.marked = &m
-		in.UnmarkText()
+		in.commitMarkedText()
 		return
 	}
 	if r != nil {
@@ -234,7 +242,28 @@ func (in *textInput) insertSpaced(s string) bool {
 	return true
 }
 
+func cancelsMarkedText(ev ui.InputEvent) bool {
+	if ev.Kind == ui.InputKeyDown {
+		return ev.Key == ui.KeyEscape || ev.Mods != 0 && (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete)
+	}
+	if ev.Kind == ui.InputCommand {
+		switch ev.Text {
+		case "deleteWordLeft", "deleteWordRight", "deleteSubwordLeft", "deleteSubwordRight",
+			"deleteToLineStart", "deleteToLineEnd", "deleteLine", "cutToLineEnd":
+			return true
+		}
+	}
+	return false
+}
+
 func (in *textInput) UnmarkText() {
+	if in.marked != nil && in.discardOnUnmark != nil {
+		start, _ := in.bytes(*in.marked)
+		if in.discardOnUnmark(start) {
+			in.cancel()
+			return
+		}
+	}
 	in.commitMarkedText()
 }
 
@@ -275,6 +304,9 @@ func (in *textInput) commitMarkedText(positions ...*int) {
 		in.stored.Edit(editor.Edit{Start: i, End: a, Text: after[i:z]})
 	}
 	in.state.Select(sel.Anchor, sel.Head)
+	if in.refreshSlash != nil {
+		in.refreshSlash()
+	}
 }
 
 // Project a visible source line with the same replacements as the editor.

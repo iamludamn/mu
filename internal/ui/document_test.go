@@ -404,7 +404,7 @@ func TestCommandsAndCompositionOnRenderedContent(t *testing.T) {
 	}
 	tt.Type("C")
 	tt.Frame()
-	if !strings.Contains(a.text, "CB") || !strings.HasPrefix(a.text, "niOpening") {
+	if !strings.Contains(a.text, "BC") || !strings.HasPrefix(a.text, "niOpening") {
 		t.Fatal(a.text)
 	}
 	p.state.Select(0, 0)

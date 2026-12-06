@@ -79,6 +79,15 @@ func (a *App) outlineToggle(c *ui.Context, content viewport) {
 
 func (a *App) toggleSidebar() {
 	a.sidebarOpen = !a.sidebarOpen
+	if p := a.page; a.sidebarOpen && p != nil {
+		active := p.activeHeading()
+		if len(p.headings) > 0 && p.headings[0].level == 1 {
+			active--
+		}
+		if active >= 0 {
+			p.outlineScroll.ScrollIntoView(active)
+		}
+	}
 	a.picker = false
 }
 
@@ -121,7 +130,7 @@ func (a *App) outlineTitles(c *ui.Context, headings []documentHeading, active in
 			ui.Text(c, "No headings").FontSize(12).TextColor(t.TextMuted).Padding(0, 8, 0, 8)
 			return
 		}
-		ui.List(c, nil, len(headings), func(i int) {
+		ui.List(c, &a.page.outlineScroll, len(headings), func(i int) {
 			h := headings[i]
 			left, size, weight := float32(8), float32(12.5), 500
 			ink, gap := ui.Hex("#2B2D33"), float32(10)

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -27,6 +28,7 @@ type textInput struct {
 	wrapWidth       float32
 	gutters         map[int]string
 	quotePads       map[int][]editor.Inlay
+	listLines       map[int]bool
 	writeKey        func(string) bool
 	inCode          func(int) bool
 	onKeySound      func(keySoundKind)
@@ -312,7 +314,7 @@ func (in *textInput) commitMarkedText(positions ...*int) {
 // Project a visible source line with the same replacements as the editor.
 // Each UTF-16 hit-test position maps back to a byte in the source.
 func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
-	return in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], in.wrapWidth)
+	return in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], max(1, in.wrapWidth))
 }
 
 func (in *textInput) lineFont(line int, styles []editor.LineStyle) ui.Font {
@@ -418,9 +420,10 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 			mapping = append(mapping, z)
 		case r.Text != "":
 			spans = append(spans, ui.Span{Text: r.Text})
-			for range ui.UTF16Len(r.Text) {
-				mapping = append(mapping, z)
+			for i := 1; i < ui.UTF16Len(r.Text); i++ {
+				mapping = append(mapping, a)
 			}
+			mapping = append(mapping, z)
 		default:
 			mapping[len(mapping)-1] = z
 		}
@@ -428,7 +431,72 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 	}
 	literal(pos, end)
 	// With scrollbars hidden, the editor wraps inside its 8-point left and 4-point right padding.
-	return ui.ShapeRichText(spans, font, max(1, wrapWidth)), mapping
+	return ui.ShapeRichText(spans, font, wrapWidth), mapping
+}
+
+// lineSelectionRects returns rectangles relative to the text column and the
+// first visual row. For list lines, trust the editor's native wrap positions:
+// ShapeRichText uses a different line breaker and has no hanging indent.
+func (in *textInput) lineSelectionRects(line, start, end int) []ui.Rect {
+	if !in.listLines[line] {
+		layout, mapping := in.lineGeometry(line)
+		lo, hi := sort.SearchInts(mapping, start), min(len(mapping)-1, sort.SearchInts(mapping, end))
+		if lo < hi {
+			return layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi})
+		}
+		return nil
+	}
+
+	text := in.state.Buffer.Snapshot()
+	row, ok := in.state.Rect(text.LineStart(line))
+	if !ok {
+		return nil
+	}
+	start, end = max(start, text.LineStart(line)), min(end, text.LineEnd(line))
+	if start >= end {
+		return nil
+	}
+	first, _ := in.state.Rect(start)
+	last, _ := in.state.Rect(end)
+	raw := text.Line(line)
+	base := text.LineStart(line)
+	var unwrapped *ui.TextLayout
+	var mapping []int
+	var rects []ui.Rect
+	for start < end {
+		right := last.X
+		next := end
+		if first.Y != last.Y {
+			// Rect at a soft-wrap boundary belongs to the following row.
+			// Locate that boundary, then measure the final glyph or object
+			// from the unwrapped projection to get the upstream right edge.
+			next = start + sort.Search(end-start, func(i int) bool {
+				at := start + i
+				for at > start && !utf8.RuneStart(raw[at-base]) {
+					at--
+				}
+				r, _ := in.state.Rect(at)
+				return r.Y > first.Y
+			})
+			_, size := utf8.DecodeLastRuneInString(raw[:next-base])
+			prev := next - size
+			at, _ := in.state.Rect(prev)
+			if unwrapped == nil {
+				unwrapped, mapping = in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], 0)
+			}
+			lo, hi := sort.SearchInts(mapping, prev), sort.SearchInts(mapping, next)
+			right = at.X + unwrapped.Caret(hi).X - unwrapped.Caret(lo).X
+		}
+		if width := max(first.X, right) - min(first.X, right); width > 0 {
+			rects = append(rects, ui.Rect{
+				X: min(first.X, right) - readingColumnLeft, Y: first.Y - row.Y,
+				W: width, H: first.H,
+			})
+		}
+		start = next
+		first, _ = in.state.Rect(start)
+	}
+	return rects
 }
 
 // AppKit can ask for geometry immediately after any text or selection change.
@@ -495,6 +563,25 @@ func (in *textInput) IndexForPoint(point ui.Point) (int, bool) {
 	start, ok := in.state.Rect(in.state.Buffer.Offset(editor.Pos{Line: line}))
 	if !ok {
 		return 0, false
+	}
+	if in.listLines[line] {
+		best := ui.Point{X: float32(math.Inf(1)), Y: float32(math.Inf(1))}
+		offset := m[0]
+		for i, at := range m {
+			if i > 0 && at == m[i-1] {
+				continue
+			}
+			r, ok := in.state.Rect(at)
+			if !ok {
+				continue
+			}
+			dy := max(0, r.Y-point.Y, point.Y-(r.Y+r.H))
+			dx := float32(math.Abs(float64(point.X - r.X)))
+			if dy < best.Y || dy == best.Y && dx < best.X {
+				best, offset = ui.Point{X: dx, Y: dy}, at
+			}
+		}
+		return in.units(offset, offset).Start, true
 	}
 	pos := lay.IndexAt(ui.Point{X: point.X - 8, Y: point.Y - start.Y})
 	return in.units(m[min(pos, len(m)-1)], m[min(pos, len(m)-1)]).Start, true

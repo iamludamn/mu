@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"sort"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
@@ -32,7 +30,17 @@ type codeBackground struct {
 	height     float32
 }
 
+type listMarker struct {
+	start   int
+	indent  float32
+	text    string
+	font    ui.Font
+	editing bool
+}
+
 type documentPaint struct {
+	listMarkers           []listMarker
+	markerInk             ui.Color
 	boxes                 []blockRule
 	quotes                []blockRule
 	marks                 []textRule
@@ -78,12 +86,7 @@ func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 		if !ok {
 			continue
 		}
-		layout, mapping := p.inputMethod.lineGeometry(line)
-		lo, hi := sort.SearchInts(mapping, code.start), sort.SearchInts(mapping, code.end)
-		if lo >= hi {
-			continue
-		}
-		for _, rect := range layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi}) {
+		for _, rect := range p.inputMethod.lineSelectionRects(line, code.start, code.end) {
 			height := min(code.height, rect.H)
 			painter.Fill(ui.Rect{
 				X: r.X + readingColumnLeft + rect.X, Y: r.Y + row.Y + rect.Y + (rect.H-height)/2,
@@ -103,6 +106,22 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 	first, last := st.VisibleLines()
 	text := st.Buffer.Snapshot()
 	x := r.X + readingColumnLeft
+	for _, mark := range p.decoration.listMarkers {
+		line := text.LineOf(mark.start)
+		if line < first || line > last {
+			continue
+		}
+		if row, ok := st.Rect(mark.start); ok {
+			color := p.decoration.markerInk
+			if mark.editing {
+				color = p.decoration.ink
+			}
+			font := mark.font
+			font.LineHeight = row.H / font.Size
+			layout := ui.ShapeText(mark.text, font, 0)
+			painter.TextLayout(layout, r.X+row.X+mark.indent, r.Y+row.Y, color)
+		}
+	}
 	if m := p.inputMethod.marked; m != nil && m.Start != m.End {
 		start, end := p.inputMethod.bytes(*m)
 		for line := max(first, text.LineOf(start)); line <= min(last, text.LineOf(end)); line++ {
@@ -110,13 +129,7 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 			if !ok {
 				continue
 			}
-			layout, mapping := p.inputMethod.lineGeometry(line)
-			lo := sort.SearchInts(mapping, start)
-			hi := min(len(mapping)-1, sort.SearchInts(mapping, end))
-			if lo >= hi {
-				continue
-			}
-			for _, rect := range layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi}) {
+			for _, rect := range p.inputMethod.lineSelectionRects(line, start, end) {
 				y := r.Y + row.Y + rect.Y + rect.H*.9
 				painter.Line(x+rect.X, y, x+rect.X+rect.W, y, 1, p.decoration.ink.Alpha(.55))
 			}
@@ -143,15 +156,13 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 		a, z := st.Buffer.Pos(s.start).Line, st.Buffer.Pos(s.end).Line
 		for line := max(a, first); line <= min(z, last); line++ {
 			rects, ok := s.rects[line]
-			if !ok {
+			if p.inputMethod.listLines[line] {
+				rects = p.inputMethod.lineSelectionRects(line, s.start, s.end)
+			} else if !ok {
 				if s.rects == nil {
 					s.rects = make(map[int][]ui.Rect)
 				}
-				layout, m := p.inputMethod.lineGeometry(line)
-				lo, hi := sort.SearchInts(m, s.start), min(len(m)-1, sort.SearchInts(m, s.end))
-				if lo < hi {
-					rects = layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi})
-				}
+				rects = p.inputMethod.lineSelectionRects(line, s.start, s.end)
 				s.rects[line] = rects
 			}
 			row, ok := st.Rect(text.LineStart(line))

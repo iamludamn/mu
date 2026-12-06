@@ -58,7 +58,7 @@ func (t *typesetter) centerQuotes() {
 			}
 			// Leave a space at either edge. The editor also measures the
 			// trailing spaces of a wrapped row when deciding what fits.
-			layout, offsets := in.projectLine(line, styles, marks, nil, in.wrapWidth-2*space)
+			layout, offsets := in.projectLine(line, styles, marks, nil, max(1, in.wrapWidth-2*space))
 			rows := layout.Lines()
 			trailing := ""
 			for i, row := range rows {

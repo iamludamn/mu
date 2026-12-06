@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"html"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,21 +24,35 @@ const (
 )
 
 type typesetter struct {
-	page    *page
-	doc     *parser.Document
-	text    editor.Snapshot
-	key     pageLayout
-	scheme  theme.Scheme
-	follow  func(string, ui.Services)
-	marks   []editor.Replacement
-	lines   []editor.LineStyle
-	inlays  []editor.Inlay
-	gutters map[int]string
-	paint   documentPaint
+	page          *page
+	doc           *parser.Document
+	text          editor.Snapshot
+	key           pageLayout
+	scheme        theme.Scheme
+	follow        func(string, ui.Services)
+	marks         []editor.Replacement
+	lines         []editor.LineStyle
+	inlays        []editor.Inlay
+	gutters       map[int]string
+	paint         documentPaint
+	listLines     map[int]bool
+	quotePrefixes map[int]editor.Replacement
+	quoteMarks    []editor.Replacement
+	quoteStyles   []editor.LineStyle
+	listStyles    map[int]editor.LineStyle
+	spaceWidths   map[ui.Font]float32
 }
 
 func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
 	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, scheme: scheme, follow: follow, gutters: map[int]string{}}
+	t.listLines = make(map[int]bool)
+	t.quotePrefixes = make(map[int]editor.Replacement)
+	t.spaceWidths = make(map[ui.Font]float32)
+	type listItem struct {
+		index, ordinal, depth int
+		width                 float32
+	}
+	var items []listItem
 	var spacing []editor.Block
 	headingStarts, headingEnds := map[int]int{}, map[int]int{}
 	heavyStarts, heavyEnds := map[int]parser.Kind{}, map[int]parser.Kind{}
@@ -126,7 +141,7 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 				if (child != i+1 || depth > 0) && line > 0 && !t.blankLine(line-1) {
 					addSpacing(line, true, 4)
 				}
-				t.item(child, item, ordinal, depth, width)
+				items = append(items, listItem{child, ordinal, depth, width})
 				ordinal++
 			}
 		case parser.Quote:
@@ -151,6 +166,17 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 			i = b.Next - 1
 		}
 	}
+	// Resolve line fonts before converting gutters to space advances.
+	t.listStyles = make(map[int]editor.LineStyle)
+	for _, styles := range [][]editor.LineStyle{t.quoteStyles, t.lines} {
+		for _, style := range styles {
+			t.listStyles[style.Line] = style
+		}
+	}
+	for _, item := range items {
+		t.item(item.index, t.doc.Block(item.index), item.ordinal, item.depth, item.width)
+	}
+	t.marks = append(t.marks, t.quoteMarks...)
 	slices.SortStableFunc(t.marks, func(a, b editor.Replacement) int {
 		if a.Start != b.Start {
 			return cmp.Compare(a.Start, b.Start)
@@ -184,7 +210,7 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 		}
 	}
 	t.paragraphSpacing(headingStarts, headingEnds, heavyStarts, heavyEnds, listBlanks, paragraphBlanks)
-	p.state.SetLineStyles(t.lines)
+	p.state.SetLineStyles(append(t.quoteStyles, t.lines...))
 	for _, quote := range t.paint.quotes {
 		spacing = append(spacing,
 			editor.Block{Line: quote.first, Above: true, Height: quotePaddingY, Content: documentSpacer},
@@ -196,10 +222,12 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 	}
 	p.state.SetBlocks(spacing)
 	p.inputMethod.gutters = t.gutters
+	p.inputMethod.listLines = t.listLines
 	t.centerQuotes()
 	p.state.SetInlays(t.inlays)
 	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
 	t.paint.quoteColor, t.paint.codeColor = scheme.UI.Text.Alpha(.05), scheme.UI.SurfaceHover
+	t.paint.markerInk = scheme.UI.TextMuted
 	p.decoration = t.paint
 }
 
@@ -273,7 +301,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 			end = quoteMarkerEnd(raw, start)
 		}
 		if depth == 1 {
-			t.lines = append(t.lines, editor.LineStyle{
+			t.quoteStyles = append(t.quoteStyles, editor.LineStyle{
 				Line: line, Font: ui.Font{Family: theme.Mono, Size: theme.CodeSize}, LineHeight: theme.CodeLeading,
 			})
 		}
@@ -286,7 +314,9 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 			if depth > 1 {
 				pad = 12
 			}
-			t.marks = append(t.marks, editor.Replacement{Start: at + start, End: at + end, Width: pad, Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
+			prefix := editor.Replacement{Start: at + start, End: at + end, Width: pad, Content: func(*ui.Context, ui.Element, editor.Replacement) {}}
+			t.quotePrefixes[line] = prefix
+			t.quoteMarks = append(t.quoteMarks, prefix)
 		}
 	}
 }
@@ -359,9 +389,48 @@ func (t *typesetter) editingPrefix(a, z int) bool {
 	return t.key.focused && s.End() >= a && s.Start() < z
 }
 
-func (t *typesetter) prefixSpace(a, z int, width float32) {
+// Use actual spaces so MyGo carries the gutter into every soft-wrapped row.
+func (t *typesetter) listFont(line int) ui.Font {
+	font := t.page.state.Font
+	style := t.listStyles[line].Font
+	font.Family = cmp.Or(style.Family, font.Family)
+	font.Size = cmp.Or(style.Size, font.Size)
+	font.Weight = cmp.Or(style.Weight, font.Weight)
+	return font
+}
+
+func (t *typesetter) listSpace(line int) float32 {
+	font := t.listFont(line)
+	space, ok := t.spaceWidths[font]
+	if !ok {
+		space, _ = ui.ShapeText(" ", font, 0).Size()
+		t.spaceWidths[font] = space
+	}
+	return space
+}
+
+func (t *typesetter) listSpaces(line int, width float32) int {
+	space := t.listSpace(line)
+	if space <= 0 {
+		return 0
+	}
+	// MyGo limits hanging indents to half the wrap width. Use the same
+	// limit on the first row, including at narrow widths and deep nesting.
+	limit := math.Floor(float64(t.page.inputMethod.wrapWidth / (2 * space)))
+	return int(min(math.Round(float64(width/space)), limit))
+}
+
+func (t *typesetter) listPrefix(line, rail int) (int, float32) {
+	t.listLines[line] = true
+	if q, ok := t.quotePrefixes[line]; ok && q.End <= rail {
+		return t.text.LineStart(line), q.Width
+	}
+	return rail, 0
+}
+
+func (t *typesetter) prefixSpace(a, z, spaces int, label string) {
 	if z > a {
-		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Width: max(0, width), Content: func(*ui.Context, ui.Element, editor.Replacement) {}})
+		t.marks = append(t.marks, editor.Replacement{Start: a, End: z, Text: strings.Repeat(" ", spaces), Label: label})
 	}
 }
 
@@ -431,11 +500,16 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 	}
 	task := listTask(b, s[cut:])
 	indent := float32(depth * listIndent)
-	lineStart := t.text.LineStart(t.text.LineOf(start))
+	line := t.text.LineOf(start)
+	lineStart := t.text.LineStart(line)
 	rail := start
 	if strings.Trim(t.text.Slice(lineStart, start), " \t") == "" {
 		rail = lineStart
 	}
+	rail, quoteInset := t.listPrefix(line, rail)
+	spaces := t.listSpaces(line, width+quoteInset)
+	gutter := float32(spaces) * t.listSpace(line)
+	indent = min(indent+quoteInset, max(0, gutter-(width-indent)))
 	if task == parser.NoTask {
 		stop := start + cut + 1
 		mark := s[:cut]
@@ -449,19 +523,36 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 			}
 		}
 		t.itemContinuations(index, cut+1, width)
-		if t.editingPrefix(start, stop) {
-			// MyGo inlays are text-only. Size the one-byte separator instead,
-			// leaving each marker character and both separator edges editable.
-			rawWidth, _ := ui.ShapeText(s[:cut], t.page.state.Font, 0).Size()
-			t.prefixSpace(rail, start, indent)
-			t.prefixSpace(stop-1, stop, width-indent-rawWidth)
-			return
+		editing := t.editingPrefix(start, stop)
+		if editing {
+			// Preserve each source marker character as a separate caret stop
+			// while painting the literal syntax over its space advances.
+			mark = s[:cut]
+			used := 0
+			if rail < start {
+				used = t.listSpaces(line, indent)
+				t.prefixSpace(rail, start, used, "")
+			}
+			for i := range cut {
+				w, _ := ui.ShapeText(mark[:i+1], t.listFont(line), 0).Size()
+				next := min(spaces, t.listSpaces(line, indent+w))
+				t.prefixSpace(start+i, start+i+1, next-used, "")
+				used = next
+			}
+			t.prefixSpace(stop-1, stop, spaces-used, "")
+		} else {
+			t.prefixSpace(rail, stop, spaces, mark)
 		}
-		t.marks = append(t.marks, editor.Replacement{Start: rail, End: stop, Width: width, Label: mark, Content: func(c *ui.Context, e ui.Element, _ editor.Replacement) {
-			e.Row().Justify(ui.Start).Padding(0, 0, 0, indent).Children(func() {
-				ui.Text(c, mark).SingleLine().Font(theme.ProseFont).FontSize(theme.BodySize).TextColor(c.Theme().TextMuted)
-			})
-		}})
+		font := t.page.state.Font
+		if editing {
+			font = t.listFont(line)
+			if rail == start {
+				indent = 0
+			} else {
+				indent = float32(t.listSpaces(line, indent)) * t.listSpace(line)
+			}
+		}
+		t.paint.listMarkers = append(t.paint.listMarkers, listMarker{rail, indent, mark, font, editing})
 		return
 	}
 	at := strings.IndexByte(s, '[')
@@ -476,7 +567,10 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 	p := t.page
 	target := t.key.taskTarget
 	if target > 20 {
-		t.lines = append(t.lines, editor.LineStyle{Line: t.text.LineOf(start), LineHeight: target / theme.BodySize})
+		style := t.listStyles[line]
+		style.Line = line
+		style.LineHeight = target / t.listFont(line).Size
+		t.lines = append(t.lines, style)
 	}
 	labelStart := at + 3
 	if labelStart < len(s) && (s[labelStart] == ' ' || s[labelStart] == '\t') {
@@ -484,10 +578,15 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 	}
 	paddingEnd := len(s) - len(strings.TrimLeft(s[cut:], " \t"))
 	t.itemContinuations(index, paddingEnd, width)
-	t.marks = append(t.marks, editor.Replacement{Start: rail, End: start + labelStart, Width: width, Interactive: true, Label: label,
+	// Anchor the native checkbox at the end of the space gutter and place
+	// its hit target over those spaces. A tiny positive width keeps MyGo
+	// from giving the anchor a full row-height advance.
+	anchor := start + labelStart - 1
+	t.prefixSpace(rail, anchor, spaces, "")
+	t.marks = append(t.marks, editor.Replacement{Start: anchor, End: anchor + 1, Width: .01, Interactive: true, Label: label,
 		Content: func(c *ui.Context, e ui.Element, r editor.Replacement) {
-			e.Row().Padding(0, 0, 0, indent).Children(func() {
-				b := ui.ButtonBase(c).Width(target).FillHeight().Row().AlignItems(ui.Center).Justify(ui.Start).KeepFocus().Role(ui.RoleCheckBox).Label(label).Checked(done).Cursor(ui.CursorPointer)
+			e.Role(ui.RoleNone).Label("").PassThrough().Children(func() {
+				b := ui.ButtonBase(c).Absolute().Left(min(indent, max(0, gutter-target)) - gutter).Top(0).Bottom(0).Width(target).Row().AlignItems(ui.Center).Justify(ui.Start).KeepFocus().Role(ui.RoleCheckBox).Label(label).Checked(done).Cursor(ui.CursorPointer)
 				b.Children(func() {
 					box := ui.Box(c).Size(15, 15).Radius(3).Center().Border(1, c.Theme().TextMuted)
 					if done {
@@ -495,7 +594,7 @@ func (t *typesetter) item(index int, b *parser.Block, ordinal, depth int, width 
 						box.Border(1, t.Accent).Background(t.Accent).Children(func() { icon(c, checkIcon, 12, t.AccentText) })
 					}
 				}).OnClick(func() {
-					check := r.Start + (start - rail) + at + 1
+					check := r.Start + (start + at + 1 - anchor)
 					p.inputMethod.commitMarkedText(&check)
 					b := p.state.Buffer
 					if check < 1 || check+1 >= b.Len() {
@@ -537,12 +636,20 @@ func (t *typesetter) itemContinuations(index, markerBytes int, width float32) {
 		if strings.Trim(prefix[:base], " \t") != "" {
 			a += base
 		}
+		rail, quoteInset := t.listPrefix(line, a)
+		spaces := t.listSpaces(line, width+quoteInset)
 		if t.editingPrefix(a, z) {
-			rawWidth, _ := ui.ShapeText(t.text.Slice(a, z-1), t.page.state.Font, 0).Size()
-			t.prefixSpace(z-1, z, width-rawWidth)
+			used := min(spaces, t.listSpaces(line, quoteInset))
+			t.prefixSpace(rail, a, used, "")
+			for off := a; off < z-1; off++ {
+				next := min(spaces, used+1)
+				t.prefixSpace(off, off+1, next-used, "")
+				used = next
+			}
+			t.prefixSpace(z-1, z, spaces-used, "")
 			return
 		}
-		t.prefixSpace(a, z, width)
+		t.prefixSpace(rail, z, spaces, "")
 	}
 	lastLine := t.text.LineOf(item.End)
 	endsInList := false

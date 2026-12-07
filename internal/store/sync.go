@@ -65,7 +65,13 @@ func (s *Store) ApplyNote(name string, previous, next *string) error {
 		return ErrConflict
 	}
 	if next == nil {
-		return s.root.Remove(name)
+		if err := s.root.Remove(name); err != nil {
+			return err
+		}
+		if s.onDelete != nil {
+			s.onDelete(name)
+		}
+		return nil
 	}
 	_, err = s.save(name, current, *next)
 	return err

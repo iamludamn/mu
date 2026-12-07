@@ -84,6 +84,7 @@ func (a *App) openDiff(ev collab.Event) {
 	a.comment = selectionComment{}
 	refocus := p.state.Focused() || a.diff.refocus
 	a.diffEventID = ev.ID
+	a.setFrozenDiff(ev.ID)
 	a.diff = diffReview{event: ev, blocks: diffBlocks(ev.Before, ev.After), jump: true, refocus: refocus}
 	for _, b := range a.diff.blocks {
 		if b.common == "" {
@@ -98,6 +99,7 @@ func (a *App) closeDiff() {
 	}
 	a.focusEditor = a.diff.refocus && !a.layout.touch
 	a.diffEventID = ""
+	a.setFrozenDiff("")
 	a.diff = diffReview{}
 }
 

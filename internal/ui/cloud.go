@@ -23,10 +23,14 @@ type cloudSync struct {
 	url, profileURL, stateFile, status string
 	migration                          cloud.Migration
 	cancel                             context.CancelFunc
+	watchCancel                        context.CancelFunc
 	request                            chan struct{}
 	workers                            sync.WaitGroup
 	timelines                          *collab.Store
 	activeDraft                        atomic.Pointer[store.Draft]
+	frozenDiff                         atomic.Pointer[string]
+	debounceMu                         sync.Mutex
+	debounceTimer                      *time.Timer
 }
 
 func (s *cloudSync) key(endpoint string) string {
@@ -36,7 +40,17 @@ func (s *cloudSync) key(endpoint string) string {
 func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile string, save func(store.Session) error, timelines *collab.Store) {
 	s := &a.cloud
 	s.stateFile, s.timelines = stateFile, timelines
+	if timelines != nil {
+		a.files.SetChangeHooks(
+			func(path, text string) { _ = timelines.SetBaseline(path, text) },
+			func(path string) { _ = timelines.DeleteBaseline(path) },
+		)
+	} else {
+		a.files.SetChangeHooks(nil, nil)
+	}
 	a.trackDraft()
+	a.refreshEvents()
+	a.initBaselines()
 	a.refreshEvents()
 	if setupFile != "" {
 		a.ImportCloudSetup(setupFile, save)
@@ -74,6 +88,22 @@ func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile stri
 
 func (a *App) trackDraft() {
 	a.cloud.activeDraft.Store(a.draft)
+}
+
+func (a *App) setFrozenDiff(id string) {
+	if id == "" {
+		a.cloud.frozenDiff.Store(nil)
+		return
+	}
+	v := id
+	a.cloud.frozenDiff.Store(&v)
+}
+
+func (a *App) frozenDiffID() string {
+	if p := a.cloud.frozenDiff.Load(); p != nil {
+		return *p
+	}
+	return ""
 }
 
 // ImportCloudSetup consumes the iPad setup file only after saving the connection.
@@ -134,10 +164,15 @@ func (a *App) saveCloudSetup(client *cloud.Client, token string, save func(store
 
 // StopCloud is called after the native event loop exits and before closing the store.
 func (a *App) StopCloud() {
+	a.stopExternalSyncTimer()
+	if a.cloud.watchCancel != nil {
+		a.cloud.watchCancel()
+	}
 	if a.cloud.cancel != nil {
 		a.cloud.cancel()
 	}
 	a.cloud.workers.Wait()
+	a.files.SetChangeHooks(nil, nil)
 }
 
 func (a *App) runCloud(client *cloud.Client) {
@@ -160,6 +195,14 @@ func (a *App) runCloud(client *cloud.Client) {
 				}
 				return nil
 			}
+			options.IsDirty = func(path string) bool {
+				if draft := s.activeDraft.Load(); draft != nil {
+					return draft.DirtyFor(path)
+				}
+				return false
+			}
+			options.CoalesceWindow = collab.DefaultCoalesceWindow
+			options.FrozenEventID = a.frozenDiffID
 		}
 		for ctx.Err() == nil {
 			result, err := client.SyncWithOptions(ctx, a.files, stateFile, options)

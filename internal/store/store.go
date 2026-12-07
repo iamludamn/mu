@@ -24,8 +24,18 @@ var (
 )
 
 type Store struct {
-	root *os.Root
-	mu   sync.Mutex
+	root     *os.Root
+	mu       sync.Mutex
+	onWrite  func(path, text string)
+	onDelete func(path string)
+}
+
+// SetChangeHooks registers callbacks invoked synchronously under Store's lock
+// whenever Mu itself creates, saves, applies, or removes a note.
+func (s *Store) SetChangeHooks(onWrite func(path, text string), onDelete func(path string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onWrite, s.onDelete = onWrite, onDelete
 }
 
 func Open(dir string) (*Store, error) {
@@ -122,6 +132,20 @@ func (s *Store) NotePath(name string) (string, error) {
 		return "", ErrNote
 	}
 	return filepath.Join(s.Dir(), filepath.FromSlash(name)), nil
+}
+
+// StatNote returns file metadata for an existing Markdown note without reading its contents.
+func (s *Store) StatNote(name string) (fs.FileInfo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	info, err := s.entryInfo(name)
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, ErrNote
+	}
+	return info, nil
 }
 
 func (s *Store) Read(name string) (string, error) {
@@ -240,6 +264,9 @@ func (s *Store) create(name, text string) error {
 	if err := writeAndClose(f, text); err != nil {
 		return errors.Join(err, s.root.Remove(name))
 	}
+	if s.onWrite != nil {
+		s.onWrite(name, text)
+	}
 	return nil
 }
 
@@ -293,6 +320,9 @@ func (s *Store) save(name, previous, text string) (time.Time, error) {
 	}
 	if err := s.root.Rename(tmp, name); err != nil {
 		return time.Time{}, err
+	}
+	if s.onWrite != nil {
+		s.onWrite(name, text)
 	}
 	return stamp.ModTime(), nil
 }

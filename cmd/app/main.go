@@ -123,6 +123,7 @@ func run(dir string, useProfileFolder bool) error {
 			}),
 		})
 		app.StartCloud(stateFile, profile, setupFile, save, timelines)
+		app.StartLocalWatch()
 		if setupFile != "" {
 			mygo.App.OnDidBecomeActive(func() { app.ImportCloudSetup(setupFile, save) })
 		}

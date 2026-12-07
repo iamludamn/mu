@@ -15,6 +15,9 @@ import (
 var timelines = []byte("timelines")
 var renames = []byte("renames")
 var renameQueue = []byte("queue")
+var baselines = []byte("baselines")
+var meta = []byte("meta")
+var seededKey = []byte("baselines-seeded")
 
 type PathRename struct {
 	ID   string
@@ -39,9 +42,10 @@ func (s *Store) update(fn func(*bolt.Tx) error) error {
 }
 
 type timeline struct {
-	Events  []Event
-	Pending map[string]bool
-	Remote  map[string]string
+	Events      []Event
+	Pending     map[string]bool
+	Remote      map[string]string
+	LastLocalID string `json:",omitempty"`
 }
 
 func Open(file string) (*Store, error) {
@@ -50,11 +54,12 @@ func Open(file string) (*Store, error) {
 		return nil, err
 	}
 	if err := db.Update(func(tx *bolt.Tx) error {
-		if _, err := tx.CreateBucketIfNotExists(timelines); err != nil {
-			return err
+		for _, bucket := range [][]byte{timelines, renames, baselines, meta} {
+			if _, err := tx.CreateBucketIfNotExists(bucket); err != nil {
+				return err
+			}
 		}
-		_, err := tx.CreateBucketIfNotExists(renames)
-		return err
+		return nil
 	}); err != nil {
 		db.Close()
 		return nil, err
@@ -68,6 +73,12 @@ func load(b *bolt.Bucket, path string) (timeline, error) {
 	t := timeline{Events: []Event{}, Pending: map[string]bool{}, Remote: map[string]string{}}
 	if raw := b.Get([]byte(path)); raw != nil {
 		err := json.Unmarshal(raw, &t)
+		if t.Pending == nil {
+			t.Pending = map[string]bool{}
+		}
+		if t.Remote == nil {
+			t.Remote = map[string]string{}
+		}
 		return t, err
 	}
 	return t, nil
@@ -185,8 +196,15 @@ func (s *Store) MergeSynced(path, workspace, revision string, remote, submitted 
 		for _, ev := range submitted {
 			if accepted[ev.ID] && t.Pending[ev.ID] {
 				delete(t.Pending, ev.ID)
+				if t.LastLocalID == ev.ID {
+					t.LastLocalID = ""
+				}
 				write = true
 			}
+		}
+		if t.LastLocalID != "" && !t.Pending[t.LastLocalID] {
+			t.LastLocalID = ""
+			write = true
 		}
 		return write, nil
 	})
@@ -266,6 +284,18 @@ func (s *Store) rename(oldPath, newPath string, queue bool) error {
 				return err
 			}
 		}
+		if bb := tx.Bucket(baselines); bb != nil {
+			for _, from := range matching(bb, oldPath) {
+				to := newPath + strings.TrimPrefix(from, oldPath)
+				raw := append([]byte(nil), bb.Get([]byte(from))...)
+				if err := bb.Put([]byte(to), raw); err != nil {
+					return err
+				}
+				if err := bb.Delete([]byte(from)); err != nil {
+					return err
+				}
+			}
+		}
 		if queue {
 			b := tx.Bucket(renames)
 			moves, err := readRenames(b)
@@ -335,6 +365,13 @@ func (s *Store) Delete(path string) error {
 		for _, key := range matching(b, path) {
 			if err := b.Delete([]byte(key)); err != nil {
 				return err
+			}
+		}
+		if bb := tx.Bucket(baselines); bb != nil {
+			for _, key := range matching(bb, path) {
+				if err := bb.Delete([]byte(key)); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

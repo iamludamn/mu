@@ -204,6 +204,9 @@ func (a *App) open(name string) error {
 		if err != nil {
 			return err
 		}
+		if a.detectExternalChange(name, body) {
+			a.scheduleExternalSync()
+		}
 		if name != a.current || body != a.text {
 			a.bind(name, body)
 		}
@@ -379,6 +382,10 @@ func (a *App) reloadDraft() error {
 		a.indexCurrent()
 		a.rebuildLibrary()
 	}
+	if a.detectExternalChanges() {
+		a.scheduleExternalSync()
+	}
+	a.refreshEvents()
 	return nil
 }
 
@@ -393,6 +400,10 @@ func (a *App) Refresh() {
 		a.report(err)
 		return
 	}
+	if a.detectExternalChanges() {
+		a.scheduleExternalSync()
+	}
+	a.refreshEvents()
 	if a.draft != nil && a.draft.State().Dirty {
 		a.indexCurrent()
 		a.rebuildLibrary()
@@ -408,6 +419,7 @@ func (a *App) Refresh() {
 		a.report(err)
 	} else if body != a.text {
 		a.bind(a.current, body)
+		a.refreshEvents()
 	}
 }
 

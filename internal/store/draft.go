@@ -33,6 +33,14 @@ func (s *Store) Draft(name, text string, wake func()) *Draft {
 	return &Draft{store: s, path: name, saved: text, pending: text, wake: wake}
 }
 
+// DirtyFor reports whether this draft currently tracks path with unsaved edits
+// (or an in-progress client flush).
+func (d *Draft) DirtyFor(path string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.path == path && d.state.Dirty
+}
+
 // Edit reports when undo has removed the last local change after a save failure.
 func (d *Draft) Edit(text string) (reload bool) {
 	d.mu.Lock()

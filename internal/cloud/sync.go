@@ -37,8 +37,11 @@ func (c *Client) Sync(ctx context.Context, files *store.Store, stateFile string)
 }
 
 type SyncOptions struct {
-	Collaboration *collab.Store
-	BeforePull    func(path string) error
+	Collaboration  *collab.Store
+	BeforePull     func(path string) error
+	IsDirty        func(path string) bool
+	CoalesceWindow time.Duration
+	FrozenEventID  func() string
 }
 
 func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateFile string, options SyncOptions) (Result, error) {
@@ -110,8 +113,40 @@ func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateF
 				continue
 			}
 		}
+		if timelines != nil && onDisk[name] && (options.IsDirty == nil || !options.IsDirty(name)) {
+			if text, readErr := files.Read(name); readErr == nil {
+				localRev := Revision(text)
+				if m.Notes[name] != "" && m.Notes[name] == localRev && m.Notes[name] != base[name] {
+					if err := timelines.SetBaseline(name, text); err != nil {
+						failures = append(failures, fmt.Errorf("%s baseline: %w", name, err))
+						continue
+					}
+				} else {
+					window := options.CoalesceWindow
+					if window == 0 {
+						window = collab.DefaultCoalesceWindow
+					}
+					frozen := ""
+					if options.FrozenEventID != nil {
+						frozen = options.FrozenEventID()
+					}
+					if _, recorded, err := timelines.RecordExternalUpdate(name, text, window, frozen); err != nil {
+						failures = append(failures, fmt.Errorf("%s baseline: %w", name, err))
+						continue
+					} else if recorded {
+						result.EventsChanged = true
+					}
+				}
+			}
+		}
+		pulledBefore := result.Pulled
 		body, copyName, err := c.reconcile(ctx, files, m, name, base, onDisk[name], state, &result)
 		if copyName != "" {
+			if timelines != nil {
+				if copyText, readErr := files.Read(copyName); readErr == nil {
+					_ = timelines.SetBaseline(copyName, copyText)
+				}
+			}
 			onDisk[copyName] = true
 			result.Copies = append(result.Copies, copyName)
 			if !names[copyName] {
@@ -122,6 +157,13 @@ func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateF
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", name, err))
 			continue
+		}
+		if timelines != nil {
+			if body == nil {
+				_ = timelines.DeleteBaseline(name)
+			} else if result.Pulled > pulledBefore {
+				_ = timelines.SetBaseline(name, *body)
+			}
 		}
 		if timelines != nil && m.EventRevisions != nil && body != nil {
 			changed, err := c.syncEvents(ctx, m.Workspace, name, m.EventRevisions[name], timelines)

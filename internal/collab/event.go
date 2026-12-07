@@ -34,6 +34,7 @@ type Event struct {
 	Before    string    `json:"before,omitempty"`
 	After     string    `json:"after,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	Reverted  bool      `json:"reverted,omitempty"`
 	Addressed bool      `json:"addressed,omitempty"`
 }
 
@@ -72,6 +73,9 @@ func New(ev Event) Event {
 }
 
 func (ev Event) normalized() Event {
+	if ev.Kind != KindUpdate || ev.Author != AuthorAgent {
+		ev.Reverted = false
+	}
 	if ev.Kind == KindUpdate {
 		ev.Summary = NormalizeSummary(ev.Summary)
 		if ev.Summary == "" {

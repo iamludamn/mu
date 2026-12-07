@@ -203,12 +203,20 @@ func TestSelectionCommentAndAgentSync(t *testing.T) {
 			if len(a.events) != 2 || !a.events[0].Addressed || len(a.page.state.TextBackgrounds) != 0 || !a.unreadAgent {
 				t.Fatalf("live refresh failed: %+v highlights=%+v unread=%t", a.events, a.page.state.TextBackgrounds, a.unreadAgent)
 			}
-			if tool == "write_note" && a.page.state.Buffer.String() != args["content"] {
-				t.Fatal("live prose did not refresh")
+			if tool == "write_note" {
+				if ev := a.events[1]; ev.Kind != collab.KindUpdate || ev.Author != collab.AuthorAgent || ev.After != args["content"] ||
+					a.page.state.Buffer.String() != args["content"] {
+					t.Fatalf("live Agent update did not refresh: %+v", ev)
+				}
 			}
 			tt.Key(commandKey(), ui.KeyBackslash)
 			if a.unreadAgent {
 				t.Fatal("viewing the stream should clear unread state")
+			}
+			if tool == "write_note" {
+				if _, ok := tt.AccessByRole(ui.RoleButton, args["summary"]); !ok {
+					t.Fatal("Agent update missing from event stream")
+				}
 			}
 			if err := tt.Click("「" + phrase + "」"); err != nil || a.page.commentPulse != phrase {
 				t.Fatalf("quote did not locate original prose: %v", err)
@@ -246,17 +254,19 @@ func TestBlockDiffReviewAndLosslessRestore(t *testing.T) {
 		}
 		return ev
 	}
-	earlier := add(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorUser,
-		Before: initial, After: middle, Summary: "更新了正文"})
+	earlier := add(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent,
+		Before: initial, After: middle, Summary: "Revise the first draft"})
 	current := add(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent,
 		Before: middle, After: latest, Summary: "Revise introduction and ending"})
 	add(collab.Event{Kind: collab.KindComment, Author: collab.AuthorUser,
 		Quote: "Shared.", Body: "Keep this paragraph"})
 	add(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: "Kept it"})
+	legacy := add(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorUser,
+		Before: latest, After: latest + " Legacy edit."})
 	tt.Key(commandKey(), ui.KeyBackslash)
 
 	for _, entry := range tt.AccessAll() {
-		if entry.Name == "你" || entry.Name == "助手" || entry.Name == shortcut("\\") {
+		if entry.Name == legacy.Summary || entry.Name == "你" || entry.Name == "助手" || entry.Name == shortcut("\\") {
 			t.Fatalf("unexpected visible label %q", entry.Name)
 		}
 		if entry.Role == ui.RoleTextField && entry.Name != "Note body" {
@@ -345,26 +355,39 @@ func TestBlockDiffReviewAndLosslessRestore(t *testing.T) {
 		}
 	}
 	assertBody(middle)
-	events, err := timelines.Events(a.current)
-	const unsaved = latest + " Unsaved prose."
-	if err != nil || len(events) != 6 || events[0].ID != earlier.ID || events[1].ID != current.ID ||
-		events[4].Before != latest || events[4].After != unsaved || events[4].Summary != collab.DefaultSummary ||
-		events[5].Before != unsaved || events[5].After != middle || events[5].Summary != "撤销了上一次改动" {
-		t.Fatalf("history after undo: %+v (%v)", events, err)
+	assertTimeline := func(reverted bool) {
+		t.Helper()
+		events, err := timelines.Events(a.current)
+		if err != nil || len(events) != 5 || events[0].ID != earlier.ID || events[1].ID != current.ID ||
+			events[1].Reverted != reverted || events[4].ID != legacy.ID || len(a.events) != 4 {
+			t.Fatalf("history after review: %+v (%v), stream: %+v", events, err, a.events)
+		}
 	}
+	assertTimeline(true)
+	find(current.CreatedAt.Local().Format("15:04") + " · 已撤销")
+	undo := func(want string) {
+		t.Helper()
+		tt.Key(commandKey(), ui.KeyZ)
+		if err := a.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		assertBody(want)
+	}
+	const unsaved = latest + " Unsaved prose."
+	undo(unsaved)
+	assertTimeline(true)
 
 	click(current.Summary)
-	find("恢复到此版")
 	click("恢复到此版")
 	assertBody(latest)
-	if err := a.Flush(); err != nil {
-		t.Fatal(err)
-	}
-	events, err = timelines.Events(a.current)
-	if err != nil || len(events) != 7 || events[6].Before != middle || events[6].After != latest ||
-		events[6].Summary != "恢复了 "+current.CreatedAt.Local().Format("15:04")+" 的内容" {
-		t.Fatalf("history after restore: %+v (%v)", events, err)
-	}
+	assertTimeline(false)
+	undo(unsaved)
+
+	click(earlier.Summary)
+	click("恢复到此版")
+	assertBody(middle)
+	undo(unsaved)
+	assertTimeline(false)
 }
 
 func TestMarkdownDiffBlocks(t *testing.T) {

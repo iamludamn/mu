@@ -9,11 +9,11 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown/parser"
-	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
 )
@@ -1248,29 +1248,53 @@ func TestInlineCodeAtCaretBoundary(t *testing.T) {
 	}
 }
 
-func TestDraftAndUndoRecordCoarseCollaborationUpdates(t *testing.T) {
-	app, tt := writingTest(t, "original")
-	timelines, err := collab.Open(filepath.Join(t.TempDir(), "timeline.db"))
-	if err != nil {
+func TestManualDraftSavesStayOutOfCollaboration(t *testing.T) {
+	app, tt, timelines := collaborationTest(t, "original", true)
+	if err := app.files.Create("B.md", "other"); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { timelines.Close() })
-	app.StartCloud("", nil, "", nil, timelines)
-	buffer := app.page.state.Buffer
-	buffer.Edit(editor.Edit{Start: 0, End: len("original"), Text: "first"})
-	app.edited()
-	buffer.Edit(editor.Edit{Start: 0, End: len("first"), Text: "second"})
-	app.edited()
+	if err := app.scan(); err != nil {
+		t.Fatal(err)
+	}
+	app.page.state.Select(len("original"), len("original"))
+	tt.Type(" typed")
+	deadline := time.Now().Add(3 * time.Second)
+	for app.draft.State().Dirty && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	assertSaved := func(path, want string) {
+		t.Helper()
+		if body, err := app.files.Read(path); err != nil || body != want {
+			t.Fatalf("saved Markdown at %s: %q %v, want %q", path, body, err, want)
+		}
+		if events, err := timelines.Events(path); err != nil || len(events) != 0 {
+			t.Fatalf("manual draft timeline at %s: %+v %v", path, events, err)
+		}
+	}
+	assertSaved("A.md", "original typed")
 	tt.Key(commandKey(), ui.KeyZ)
-	events, err := timelines.Events("A.md")
-	if err != nil || len(events) != 2 {
-		t.Fatalf("undo timeline: %+v %v", events, err)
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
 	}
-	if events[0].Before != "original" || events[0].After != "second" || events[0].Summary != collab.DefaultSummary ||
-		events[1].Before != "second" || events[1].After != "first" || events[1].Summary != "撤销了上一次改动" {
-		t.Fatalf("draft and undo boundaries: %+v", events)
+	assertSaved("A.md", "original")
+
+	app.page.state.Select(len("original"), len("original"))
+	tt.Type(" before switching")
+	if err := app.open("B.md"); err != nil {
+		t.Fatal(err)
 	}
-	if body, err := app.files.Read("A.md"); err != nil || body != "first" {
-		t.Fatalf("saved Markdown: %q %v", body, err)
+	assertSaved("A.md", "original before switching")
+
+	tt.Frame()
+	app.page.state.Select(len("other"), len("other"))
+	tt.Type(" before blur")
+	app.page.inputMethod.UnmarkText()
+	if err := app.FinishEditing(); err != nil {
+		t.Fatal(err)
+	}
+	assertSaved("B.md", "other before blur")
+	tt.Key(commandKey(), ui.KeyBackslash)
+	if _, ok := tt.Find("划词即可添加评论"); !app.collabOpen || !ok || len(app.events) != 0 {
+		t.Fatalf("expected an empty collaboration stream: %+v", app.events)
 	}
 }

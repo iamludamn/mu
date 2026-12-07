@@ -73,15 +73,7 @@ func (a *App) StartCloud(stateFile string, profile *cloud.Config, setupFile stri
 }
 
 func (a *App) trackDraft() {
-	s := &a.cloud
-	if s.timelines != nil && a.draft != nil {
-		timelines := s.timelines
-		a.draft.RecordSaves(func(path, before, after, summary string) error {
-			_, _, err := timelines.RecordUserUpdate(path, before, after, summary)
-			return err
-		})
-	}
-	s.activeDraft.Store(a.draft)
+	a.cloud.activeDraft.Store(a.draft)
 }
 
 // ImportCloudSetup consumes the iPad setup file only after saving the connection.

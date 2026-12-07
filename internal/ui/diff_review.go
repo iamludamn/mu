@@ -61,9 +61,6 @@ type diffReview struct {
 	jump         bool
 	refocus      bool
 	scroll       ui.ScrollState
-	// A disk write can succeed before its timeline record. Keep this review
-	// available to finish the same operation if recording fails.
-	restorePending bool
 }
 
 func hasUpdateSnapshot(ev collab.Event) bool {
@@ -77,7 +74,7 @@ func (a *App) openDiff(ev collab.Event) {
 		a.closeDiff()
 		return
 	}
-	if ev.Kind != collab.KindUpdate {
+	if ev.Kind != collab.KindUpdate || ev.Author != collab.AuthorAgent {
 		return
 	}
 	p := a.page
@@ -112,10 +109,10 @@ func (a *App) jumpDiff(delta int) {
 	}
 }
 
-func (a *App) viewingLatestUpdate() bool {
+func (a *App) canUndoDiff() bool {
 	for i := len(a.events) - 1; i >= 0; i-- {
-		if a.events[i].Kind == collab.KindUpdate {
-			return a.events[i].ID == a.diffEventID
+		if ev := a.events[i]; ev.Kind == collab.KindUpdate && ev.Author == collab.AuthorAgent {
+			return ev.ID == a.diffEventID && !ev.Reverted
 		}
 	}
 	return false
@@ -130,26 +127,27 @@ func (a *App) restoreDiff() {
 		a.report(err)
 		return
 	}
-	if !d.restorePending {
-		event := d.event
-		target, summary := event.After, "恢复了 "+event.CreatedAt.Local().Format("15:04")+" 的内容"
-		if a.viewingLatestUpdate() {
-			target, summary = event.Before, "撤销了上一次改动"
-		}
-		saved, err := a.draft.ReplaceWithSummary(target, summary)
-		if saved && target != a.text {
-			buffer := a.page.inputMethod.stored
-			buffer.Edit(editor.Edit{Start: 0, End: buffer.Snapshot().Len(), Text: target})
-			a.page.state.Select(0, 0)
-			a.edited()
-		}
-		if err != nil {
-			d.restorePending = saved
+	event := d.event
+	target := event.After
+	undo := a.canUndoDiff()
+	if undo {
+		target = event.Before
+	}
+	if target != a.text {
+		buffer := a.page.inputMethod.stored
+		buffer.Edit(editor.Edit{Start: 0, End: buffer.Snapshot().Len(), Text: target})
+		a.page.state.Select(0, 0)
+	}
+	if err := a.Flush(); err != nil {
+		a.report(err)
+		return
+	}
+	if undo || event.Reverted {
+		if err := a.cloud.timelines.SetReverted(a.current, event.ID, undo); err != nil {
 			a.report(err)
 			return
 		}
 	}
-	a.state()
 	a.refreshEvents()
 	a.requestCloudSync()
 	a.closeDiff()
@@ -211,7 +209,7 @@ func (a *App) diffControls(c *ui.Context) {
 	d := &a.diff
 	counter := fmt.Sprintf("%d / %d", min(d.count, d.index+1), d.count)
 	action := "恢复到此版"
-	if a.viewingLatestUpdate() {
+	if a.canUndoDiff() {
 		action = "撤销此次改动"
 	}
 	height := a.layout.target(28)

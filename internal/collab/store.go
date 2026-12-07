@@ -109,6 +109,7 @@ func (s *Store) SyncState(path, workspace string) (pending []Event, remoteRevisi
 	t, err := s.read(path)
 	for _, ev := range t.Events {
 		if t.Pending[ev.ID] {
+			ev.Reverted = false
 			pending = append(pending, ev)
 		}
 	}
@@ -205,12 +206,19 @@ func (s *Store) MarkPushed(path string, ids []string) error {
 	})
 }
 
-func (s *Store) RecordUserUpdate(path, before, after, summary string) (Event, bool, error) {
-	if before == after {
-		return Event{}, false, nil
-	}
-	ev, err := s.Append(path, Event{Kind: KindUpdate, Author: AuthorUser, Before: before, After: after, Summary: summary})
-	return ev, err == nil, err
+// SetReverted updates the local review status without queuing a timeline event.
+func (s *Store) SetReverted(path, id string, reverted bool) error {
+	return s.edit(path, func(t *timeline) (bool, error) {
+		for i := range t.Events {
+			ev := &t.Events[i]
+			if ev.ID == id && ev.Kind == KindUpdate && ev.Author == AuthorAgent {
+				changed := ev.Reverted != reverted
+				ev.Reverted = reverted
+				return changed, nil
+			}
+		}
+		return false, ErrEvent
+	})
 }
 
 func (s *Store) Rename(oldPath, newPath string) error {

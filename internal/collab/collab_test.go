@@ -66,20 +66,22 @@ func TestStoreMergesFlatTimeline(t *testing.T) {
 	}
 }
 
-func TestUserUpdateAndPathMigration(t *testing.T) {
+func TestRevertedUpdatePersistsThroughSyncAndPathMigration(t *testing.T) {
 	s, err := Open(filepath.Join(t.TempDir(), "collab.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
 	const path = "drafts/nested/a.md"
-	if _, recorded, err := s.RecordUserUpdate(path, "same", "same", ""); err != nil || recorded {
-		t.Fatalf("unchanged: %t %v", recorded, err)
+	ev := New(Event{Kind: KindUpdate, Author: AuthorAgent, Before: "before", After: "after"})
+	if changed, err := s.Merge(path, []Event{ev}); err != nil || !changed {
+		t.Fatalf("pull update: %t %v", changed, err)
 	}
-	ev, recorded, err := s.RecordUserUpdate(path, "before", "after", " ")
-	if err != nil || !recorded || ev.Kind != KindUpdate || ev.Author != AuthorUser ||
-		ev.Summary != DefaultSummary || ev.Before != "before" || ev.After != "after" {
-		t.Fatalf("record: %+v %t %v", ev, recorded, err)
+	if err := s.SetReverted(path, ev.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MergeSynced(path, "workspace", "rev", []Event{ev}, nil); err != nil {
+		t.Fatal(err)
 	}
 	if err := s.Rename(path, "drafts/nested/b.md"); err != nil {
 		t.Fatal(err)
@@ -87,8 +89,12 @@ func TestUserUpdateAndPathMigration(t *testing.T) {
 	if err := s.Rename("drafts", "archive"); err != nil {
 		t.Fatal(err)
 	}
-	if pending, err := s.PendingPush("archive/nested/b.md"); err != nil || len(pending) != 1 || pending[0].ID != ev.ID {
-		t.Fatalf("renamed: %+v %v", pending, err)
+	const renamed = "archive/nested/b.md"
+	if pending, err := s.PendingPush(renamed); err != nil || len(pending) != 0 {
+		t.Fatalf("reverted status queued for sync: %+v %v", pending, err)
+	}
+	if events, err := s.Events(renamed); err != nil || len(events) != 1 || events[0].ID != ev.ID || !events[0].Reverted {
+		t.Fatalf("renamed: %+v %v", events, err)
 	}
 	if err := s.Delete("archive"); err != nil {
 		t.Fatal(err)

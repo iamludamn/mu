@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -51,6 +52,10 @@ func (a *App) refreshEvents() {
 			a.report(err)
 			return
 		}
+		events = slices.DeleteFunc(events, func(ev collab.Event) bool {
+			return !(ev.Kind == collab.KindComment && (ev.Author == collab.AuthorUser || ev.Author == collab.AuthorAgent) ||
+				ev.Kind == collab.KindUpdate && ev.Author == collab.AuthorAgent)
+		})
 		if a.collabOpen && a.eventPath == a.current && len(events) > len(a.events) &&
 			a.streamScroll.Y >= a.streamScroll.MaxY-1 {
 			a.streamScroll.Y = math.MaxFloat32
@@ -204,9 +209,14 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 	if a.diffEventID != "" && !active {
 		opacity = .38
 	}
-	if active {
+	if ev.Reverted {
+		stamp += " · 已撤销"
+		if active {
+			stampInk = collabInk
+		}
+	} else if active {
 		stamp, stampInk = stamp+" · 正在查看改动", collabInk
-	} else if ev.Kind == collab.KindUpdate && ev.Author == collab.AuthorAgent {
+	} else if ev.Kind == collab.KindUpdate {
 		stamp += " · 查看改动 →"
 	}
 
@@ -222,10 +232,7 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 		ui.Text(c, stamp).FontSize(10.5).FontWeight(500).TextColor(stampInk)
 		switch ev.Kind {
 		case collab.KindUpdate:
-			ink, weight := collabMuted, 400
-			if ev.Author == collab.AuthorAgent {
-				ink = ui.Hex("#3B3D42")
-			}
+			ink, weight := ui.Hex("#3B3D42"), 400
 			if active {
 				ink, weight = collabInk, 500
 			}

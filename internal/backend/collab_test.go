@@ -289,7 +289,7 @@ func TestSyncCollaborationWithIndependentMCPUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	const renamed = "archive/note.md"
-	if _, _, err := local.RecordUserUpdate(renamed, "# Remote", "# Local", ""); err != nil {
+	if _, err := local.Append(renamed, collab.Event{Kind: collab.KindComment, Author: collab.AuthorUser, Body: "Check the renamed note"}); err != nil {
 		t.Fatal(err)
 	}
 	sync()

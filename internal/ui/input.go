@@ -320,7 +320,8 @@ func (in *textInput) commitMarkedText(positions ...*int) {
 // Project a visible source line with the same replacements as the editor.
 // Each UTF-16 hit-test position maps back to a byte in the source.
 func (in *textInput) lineGeometry(line int) (*ui.TextLayout, []int) {
-	return in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], max(1, in.wrapWidth))
+	layout, mapping, _ := in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], max(1, in.wrapWidth))
+	return layout, mapping
 }
 
 func (in *textInput) lineFont(line int, styles []editor.LineStyle) ui.Font {
@@ -337,7 +338,7 @@ func (in *textInput) lineFont(line int, styles []editor.LineStyle) ui.Font {
 	return font
 }
 
-func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacements []editor.Replacement, pads []editor.Inlay, wrapWidth float32) (*ui.TextLayout, []int) {
+func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacements []editor.Replacement, pads []editor.Inlay, wrapWidth float32) (*ui.TextLayout, []int, []ui.TextInputRange) {
 	b := in.state.Buffer
 	start := b.Offset(editor.Pos{Line: line})
 	raw := b.Line(line)
@@ -354,10 +355,15 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 	font := in.lineFont(line, styles)
 	mapping := []int{start}
 	var spans []ui.Span
+	var synthetic []ui.TextInputRange
 	if prefix := in.gutters[line]; prefix != "" {
+		padStart := len(mapping) - 1
 		spans = append(spans, ui.Span{Text: prefix})
-		for range len(prefix) {
+		for range ui.UTF16Len(prefix) {
 			mapping = append(mapping, start)
+		}
+		if padEnd := len(mapping) - 1; padEnd > padStart {
+			synthetic = append(synthetic, ui.TextInputRange{Start: padStart, End: padEnd})
 		}
 	}
 	textRun := func(a, z int) {
@@ -398,9 +404,13 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 				continue
 			}
 			textRun(a, pad.Offset)
+			padStart := len(mapping) - 1
 			spans = append(spans, ui.Span{Text: pad.Text})
-			for range pad.Text {
+			for range ui.UTF16Len(pad.Text) {
 				mapping = append(mapping, pad.Offset)
+			}
+			if padEnd := len(mapping) - 1; padEnd > padStart {
+				synthetic = append(synthetic, ui.TextInputRange{Start: padStart, End: padEnd})
 			}
 			a = pad.Offset
 		}
@@ -437,7 +447,7 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 	}
 	literal(pos, end)
 	// With scrollbars hidden, the editor wraps inside its 8-point left and 4-point right padding.
-	return ui.ShapeRichText(spans, font, wrapWidth), mapping
+	return ui.ShapeRichText(spans, font, wrapWidth), mapping, synthetic
 }
 
 // lineSelectionRects returns rectangles relative to the text column and the
@@ -445,12 +455,29 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 // ShapeRichText uses a different line breaker and has no hanging indent.
 func (in *textInput) lineSelectionRects(line, start, end int) []ui.Rect {
 	if !in.listLines[line] {
-		layout, mapping := in.lineGeometry(line)
+		layout, mapping, synthetic := in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], max(1, in.wrapWidth))
 		lo, hi := sort.SearchInts(mapping, start), min(len(mapping)-1, sort.SearchInts(mapping, end))
-		if lo < hi {
-			return layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi})
+		if lo >= hi {
+			return nil
 		}
-		return nil
+		var rects []ui.Rect
+		cur := lo
+		for _, pad := range synthetic {
+			if pad.End <= cur {
+				continue
+			}
+			if pad.Start >= hi {
+				break
+			}
+			if cur < pad.Start {
+				rects = append(rects, layout.SelectionRects(ui.TextInputRange{Start: cur, End: pad.Start})...)
+			}
+			cur = pad.End
+		}
+		if cur < hi {
+			rects = append(rects, layout.SelectionRects(ui.TextInputRange{Start: cur, End: hi})...)
+		}
+		return rects
 	}
 
 	text := in.state.Buffer.Snapshot()
@@ -488,7 +515,7 @@ func (in *textInput) lineSelectionRects(line, start, end int) []ui.Rect {
 			prev := next - size
 			at, _ := in.state.Rect(prev)
 			if unwrapped == nil {
-				unwrapped, mapping = in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], 0)
+				unwrapped, mapping, _ = in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], 0)
 			}
 			lo, hi := sort.SearchInts(mapping, prev), sort.SearchInts(mapping, next)
 			right = at.X + unwrapped.Caret(hi).X - unwrapped.Caret(lo).X

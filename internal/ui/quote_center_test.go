@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/iamludamn/mu/internal/theme"
 )
 
@@ -122,5 +123,131 @@ func TestCenteredQuoteSoftWrap(t *testing.T) {
 		if last.Dx() > int(body.W*0.8) {
 			t.Fatal("fixture needs a distinctly shorter last row")
 		}
+	}
+}
+
+func TestCenteredQuoteWrappedPreeditUnderline(t *testing.T) {
+	// Fill row 1 of a centered quote so IME preedit wraps onto centered row 2
+	// right at the wrap boundary (pad.Offset == marked start).
+	a, tt := writingTest(t, "> 构\n\n正文")
+	tt.SetSize(780, 500)
+	p := a.page
+	in := p.inputMethod
+	// Grow row 1 until one more CJK character would wrap, then compose "jian"
+	// so "jian" wraps onto centered row 2 right at pad.Offset == marked start.
+	quote := "> "
+	for range 80 {
+		next := quote + "构"
+		p.state.Buffer.Edit(editor.Edit{Start: 0, End: p.state.Buffer.Len(), Text: next + "\n\n正文"})
+		p.state.Select(len(next), len(next))
+		tt.Frame()
+		if len(in.quotePads[0]) > 1 {
+			break
+		}
+		quote = next
+	}
+	p.state.Buffer.Edit(editor.Edit{Start: 0, End: p.state.Buffer.Len(), Text: quote + "\n\n正文"})
+	p.state.Select(len(quote), len(quote))
+	tt.Frame()
+	if len(in.quotePads[0]) != 1 {
+		t.Fatalf("expected 1-row quote before preedit, got %d pads", len(in.quotePads[0]))
+	}
+	body, ok := tt.Find("Note body")
+	if !ok {
+		t.Fatal("missing editor")
+	}
+	before := tt.Image()
+	in.SetMarkedText(nil, "jian", ui.TextInputRange{Start: 4, End: 4})
+	tt.Frame()
+	if in.marked == nil {
+		t.Fatal("missing marked text")
+	}
+	start, end := in.bytes(*in.marked)
+	if len(in.quotePads[0]) < 2 {
+		t.Fatalf("expected wrapped quote with at least 2 centering pads, got %d", len(in.quotePads[0]))
+	}
+	if got := in.quotePads[0][1].Offset; got != start {
+		t.Fatalf("expected row 2 pad at marked start %d, got %d", start, got)
+	}
+	rects := in.lineSelectionRects(0, start, end)
+	if len(rects) != 1 {
+		t.Fatalf("wrapped preedit produced %d rects %+v, want 1 rect on row 2 only", len(rects), rects)
+	}
+	rect := rects[0]
+	colW := readingColumnWidth(body.W)
+	if rect.Y <= 0 {
+		t.Fatalf("expected preedit rect on row 2 (Y > 0), got %+v", rect)
+	}
+	if rect.X < colW*0.25 {
+		t.Fatalf("preedit underline started in left centering margin: rect=%+v colW=%.1f", rect, colW)
+	}
+	if rect.W > 80 {
+		t.Fatalf("preedit underline too wide (included centering padding): rect=%+v", rect)
+	}
+
+	// Verify rendered pixels: no underline pixels in the left centering margin of row 2,
+	// no trailing underline after row 1, and visible underline pixels directly under "jian".
+	during := tt.Image()
+	row0, _ := p.state.Rect(0)
+	lineY := int(body.Y + row0.Y + rect.Y + rect.H*.9)
+	marginStart := int(body.X + readingColumnLeft + 4)
+	marginEnd := int(body.X + readingColumnLeft + rect.X - 6)
+	for x := marginStart; x < marginEnd; x++ {
+		for dy := -1; dy <= 1; dy++ {
+			px := during.RGBAAt(x, lineY+dy)
+			if px.A > 200 && px.R < 150 && px.G < 150 && px.B < 150 {
+				t.Fatalf("unexpected dark underline pixel at x=%d (margin [%d,%d), text starts %.1f): %+v", x, marginStart, marginEnd, body.X+readingColumnLeft+rect.X, px)
+			}
+		}
+	}
+	underlinePixels := 0
+	textStart := int(body.X + readingColumnLeft + rect.X + 1)
+	textEnd := int(body.X + readingColumnLeft + rect.X + rect.W - 1)
+	for x := textStart; x < textEnd; x++ {
+		for dy := -1; dy <= 1; dy++ {
+			if before.RGBAAt(x, lineY+dy) != during.RGBAAt(x, lineY+dy) {
+				underlinePixels++
+				break
+			}
+		}
+	}
+	if underlinePixels < max(4, (textEnd-textStart)/2) {
+		t.Fatalf("expected underline pixels under preedit text [%d,%d), got %d", textStart, textEnd, underlinePixels)
+	}
+}
+
+func TestCenteredQuoteMarksSkipPadding(t *testing.T) {
+	// Mark starting at row 1 start and crossing onto centered row 2 must never underline padding.
+	const inner = "河面水声靠近岸边风起云涌持续延伸到第二行居中"
+	const src = "> <u>" + inner + "</u>\n\n正文"
+	a, tt := writingTest(t, src)
+	tt.SetSize(380, 500)
+	p := a.page
+	p.state.Select(len(src), len(src))
+	tt.Frame()
+	body, ok := tt.Find("Note body")
+	if !ok {
+		t.Fatal("missing editor")
+	}
+	in := p.inputMethod
+	if len(in.quotePads[0]) < 2 {
+		t.Fatalf("expected wrapped quote with at least 2 pads, got %d", len(in.quotePads[0]))
+	}
+	start := strings.Index(src, inner)
+	end := start + len(inner)
+	rects := in.lineSelectionRects(0, start, end)
+	if len(rects) < 2 {
+		t.Fatalf("expected mark across wrapped rows, got %+v", rects)
+	}
+	// Last row is distinctly shorter and centered; its mark rect must not start near x=0.
+	last := rects[len(rects)-1]
+	colW := readingColumnWidth(body.W)
+	if last.X < colW*0.1 {
+		t.Fatalf("wrapped mark rect on centered row started in left margin: %+v (colW=%.1f)", last, colW)
+	}
+	// Row 1 mark must not extend past the right centering margin either.
+	first := rects[0]
+	if first.X+first.W > colW {
+		t.Fatalf("first row mark rect overflowed column width: %+v (colW=%.1f)", first, colW)
 	}
 }

@@ -178,7 +178,6 @@ func (s *Store) recordExternalUpdateAt(path, diskText string, now time.Time, coa
 			return err
 		}
 
-		summary := SummarizeDiff(before, diskText)
 		snapBefore, snapAfter := before, diskText
 		if len(snapBefore) > maxSnapshotBytes || len(snapAfter) > maxSnapshotBytes {
 			snapBefore, snapAfter = "", ""
@@ -197,11 +196,10 @@ func (s *Store) recordExternalUpdateAt(path, diskText string, now time.Time, coa
 				last.Before != diskText {
 				if len(last.Before) <= maxSnapshotBytes && len(diskText) <= maxSnapshotBytes {
 					last.After = diskText
-					last.Summary = SummarizeDiff(last.Before, diskText)
 				} else {
 					last.Before, last.After = "", ""
-					last.Summary = summary
 				}
+				last.Summary = DefaultSummary
 				last.CreatedAt = now
 				for i := range t.Events {
 					ev := &t.Events[i]
@@ -223,7 +221,6 @@ func (s *Store) recordExternalUpdateAt(path, diskText string, now time.Time, coa
 		ev := New(Event{
 			Kind:      KindUpdate,
 			Author:    AuthorAgent,
-			Summary:   summary,
 			Before:    snapBefore,
 			After:     snapAfter,
 			CreatedAt: now,

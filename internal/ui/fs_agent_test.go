@@ -69,8 +69,8 @@ func TestLocalFSAgentClosedLoop(t *testing.T) {
 	if ev.Kind != collab.KindUpdate || ev.Author != collab.AuthorAgent || ev.Before != original || ev.After != finalText {
 		t.Fatalf("unexpected FS update event: %+v", ev)
 	}
-	if !strings.Contains(ev.Summary, "「背景」") || !strings.Contains(ev.Summary, "+2/-1 行") {
-		t.Fatalf("unexpected structured diff summary: %q", ev.Summary)
+	if ev.Summary != collab.DefaultSummary {
+		t.Fatalf("expected default summary %q, got %q", collab.DefaultSummary, ev.Summary)
 	}
 	if !a.unreadAgent {
 		t.Fatal("expected unread agent indicator after FS edit")
@@ -145,8 +145,8 @@ func TestLocalFSAgentClosedLoop(t *testing.T) {
 	if a.events[2].ID == ev.ID || a.events[2].Before != finalText || a.events[2].After != afterPush {
 		t.Fatalf("post-push FS edit should be a distinct event: %+v", a.events[2])
 	}
-	if !strings.Contains(a.events[2].Summary, "「实现」") {
-		t.Fatalf("unexpected second summary: %q", a.events[2].Summary)
+	if a.events[2].Summary != collab.DefaultSummary {
+		t.Fatalf("expected default summary %q, got %q", collab.DefaultSummary, a.events[2].Summary)
 	}
 }
 
@@ -255,7 +255,7 @@ func TestLocalFSOfflineEditAndNewFileOnRelaunch(t *testing.T) {
 		t.Fatal("expected unread dot to light up for offline AI edit on relaunch")
 	}
 	eventsB, err := tl2.Events("B.md")
-	if err != nil || len(eventsB) != 1 || eventsB[0].Before != "" || eventsB[0].After != newB || !strings.Contains(eventsB[0].Summary, "新建") {
+	if err != nil || len(eventsB) != 1 || eventsB[0].Before != "" || eventsB[0].After != newB || eventsB[0].Summary != collab.DefaultSummary {
 		t.Fatalf("offline AI-created B.md not captured: %+v %v", eventsB, err)
 	}
 }

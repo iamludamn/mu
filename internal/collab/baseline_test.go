@@ -2,7 +2,6 @@ package collab
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -44,8 +43,8 @@ func TestRecordExternalUpdateAndCoalescing(t *testing.T) {
 	if ev1.Author != AuthorAgent || ev1.Kind != KindUpdate || ev1.Before != v0 || ev1.After != v1 {
 		t.Fatalf("unexpected ev1: %+v", ev1)
 	}
-	if !strings.Contains(ev1.Summary, "「背景」") {
-		t.Fatalf("unexpected summary: %q", ev1.Summary)
+	if ev1.Summary != DefaultSummary {
+		t.Fatalf("expected default summary %q, got %q", DefaultSummary, ev1.Summary)
 	}
 
 	// Second FS edit within coalesce window merges into the same pending event.
@@ -107,7 +106,7 @@ func TestRecordExternalUpdateAndCoalescing(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("fresh note: ok=%v err=%v", ok, err)
 	}
-	if evNew.Before != "" || evNew.After != freshBody || !strings.Contains(evNew.Summary, "新建") {
+	if evNew.Before != "" || evNew.After != freshBody || evNew.Summary != DefaultSummary {
 		t.Fatalf("unexpected fresh event: %+v", evNew)
 	}
 

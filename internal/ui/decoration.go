@@ -51,35 +51,53 @@ type documentPaint struct {
 	quoteColor, codeColor ui.Color
 }
 
+type paintedRange struct {
+	rect   ui.Rect
+	color  ui.Color
+	radius float32
+}
+
 type documentBackgroundGeometry struct {
 	scroll float64
 	title  ui.Rect
-	code   []ui.Rect
+	ranges []paintedRange
 }
 
-func (p *page) backgroundGeometry(first, last int, codeRects []ui.Rect) documentBackgroundGeometry {
+func (p *page) hasDocumentBackgrounds() bool {
+	return len(p.decoration.codeBackgrounds) > 0 || len(p.quoteHighlights) > 0 || p.showsTitlePlaceholder()
+}
+
+func (p *page) backgroundGeometry(first, last int, reuse []paintedRange) documentBackgroundGeometry {
 	st := &p.state
 	text := st.Buffer.Snapshot()
-	g := documentBackgroundGeometry{scroll: st.ScrollY(), code: codeRects[:0]}
+	g := documentBackgroundGeometry{scroll: st.ScrollY(), ranges: reuse[:0]}
 	if p.showsTitlePlaceholder() {
 		g.title, _ = st.Rect(len(store.NewNoteBody))
 	}
-	for _, code := range p.decoration.codeBackgrounds {
-		line := text.LineOf(code.start)
+	add := func(start, end int, height, radius float32, color ui.Color) {
+		line := text.LineOf(start)
 		if line < first || line > last {
-			continue
+			return
 		}
 		row, ok := st.Rect(text.LineStart(line))
 		if !ok {
-			continue
+			return
 		}
-		for _, rect := range p.inputMethod.lineSelectionRects(line, code.start, code.end) {
-			height := min(code.height, rect.H)
-			g.code = append(g.code, ui.Rect{
-				X: readingColumnLeft + rect.X, Y: row.Y + rect.Y + (rect.H-height)/2,
-				W: rect.W, H: height,
-			})
+		for _, rect := range p.inputMethod.lineSelectionRects(line, start, end) {
+			rect.X += readingColumnLeft
+			rect.Y += row.Y
+			if height > 0 && height < rect.H {
+				rect.Y += (rect.H - height) / 2
+				rect.H = height
+			}
+			g.ranges = append(g.ranges, paintedRange{rect, color, radius})
 		}
+	}
+	for _, code := range p.decoration.codeBackgrounds {
+		add(code.start, code.end, code.height, inlineCodeRadius, p.decoration.codeColor)
+	}
+	for _, bg := range p.quoteHighlights {
+		add(bg.Start, bg.End, 0, 0, bg.Color)
 	}
 	return g
 }
@@ -87,7 +105,7 @@ func (p *page) backgroundGeometry(first, last int, codeRects []ui.Rect) document
 func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 	in := p.inputMethod
 	scroll := p.state.ScrollY()
-	g := p.backgroundGeometry(in.lineAt(scroll), in.lineAt(scroll+float64(r.H)), p.paintedBackground.code)
+	g := p.backgroundGeometry(in.lineAt(scroll), in.lineAt(scroll+float64(r.H)), p.paintedBackground.ranges)
 	p.paintedBackground = g
 	if caret := g.title; caret.H > 0 {
 		painter.RichText(r.X+caret.X+2, r.Y+caret.Y, max(1, r.W-caret.X-2), ui.Span{
@@ -95,10 +113,11 @@ func (p *page) drawDocumentBackgrounds(painter *ui.Painter, r ui.Rect) {
 			Color: p.decoration.ink.Alpha(.32),
 		})
 	}
-	for _, rect := range g.code {
+	for _, bg := range g.ranges {
+		rect := bg.rect
 		rect.X += r.X
 		rect.Y += r.Y
-		painter.Fill(rect, p.decoration.codeColor, inlineCodeRadius)
+		painter.Fill(rect, bg.color, bg.radius)
 	}
 }
 
@@ -138,12 +157,12 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 	first, last := st.VisibleLines()
 	text := st.Buffer.Snapshot()
 	x := r.X + readingColumnLeft
-	if len(p.decoration.codeBackgrounds) != 0 || p.showsTitlePlaceholder() {
+	if p.hasDocumentBackgrounds() {
 		// The editor can reveal the caret or refine row heights while painting.
 		// Refresh the underlays on the next frame if their geometry changed.
 		g := p.backgroundGeometry(first, last, p.currentBackgroundRects)
-		p.currentBackgroundRects = g.code
-		if painted := p.paintedBackground; g.scroll != painted.scroll || g.title != painted.title || !slices.Equal(g.code, painted.code) {
+		p.currentBackgroundRects = g.ranges
+		if painted := p.paintedBackground; g.scroll != painted.scroll || g.title != painted.title || !slices.Equal(g.ranges, painted.ranges) {
 			painter.AnimationFrame()
 		}
 	}
@@ -195,7 +214,7 @@ func (p *page) drawDocument(painter *ui.Painter, r ui.Rect) {
 		a, z := st.Buffer.Pos(s.start).Line, st.Buffer.Pos(s.end).Line
 		for line := max(a, first); line <= min(z, last); line++ {
 			rects, ok := s.rects[line]
-			if p.inputMethod.listLines[line] {
+			if p.inputMethod.usesEditorRows(line) {
 				rects = p.inputMethod.lineSelectionRects(line, s.start, s.end)
 			} else if !ok {
 				if s.rects == nil {

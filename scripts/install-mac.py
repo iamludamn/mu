@@ -36,10 +36,13 @@ def install(sha):
         run("git", "-C", REPO, "worktree", "prune", "--expire", "now")
         run("git", "-C", REPO, "worktree", "add", "--detach", source, sha)
         try:
-            run("go", "test", "./...", cwd=source)
             version = subprocess.check_output(
                 ["go", "list", "-m", "-f", "{{.Version}}", "github.com/egoist/mygo"],
-                cwd=source, text=True).strip()
+                cwd=source, text=True, env=dict(os.environ, GOWORK="off")).strip()
+            patch_script = source / "scripts/patch-mygo.py"
+            if patch_script.is_file():
+                run(sys.executable, str(patch_script), str(source), cwd=source)
+            run("go", "test", "./...", cwd=source)
             run("go", "run", "github.com/egoist/mygo/cmd/mygo@" + version, "build",
                 "-platform", "darwin/arm64", "-skip-dmg", cwd=source)
             built = source / "dist/darwin-arm64/Mu.app"

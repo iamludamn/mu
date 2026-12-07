@@ -1,0 +1,55 @@
+--- a/ui/editor/build.go
++++ b/ui/editor/build.go
+@@ -97,19 +97,20 @@
+ 	}
+ 	e.Draw(ed.paint)
+ 	e.ContextMenu(ed.menu)
++	scale := layoutScale(ed.view.scale)
+ 	if o.fitContent {
+ 		// As high as the lines, at the width of the last frame.
+-		ed.layout(ed.fitWidth(), ed.viewH, max(1, ed.view.scale))
++		ed.layout(ed.fitWidth(), ed.viewH, scale)
+ 		// A diff's side measures as its viewer fits it (DiffState.fit),
+ 		// once it knows the lines it folds away, which it leaves.
+ 		if _, diff := ed.o.decor.(*diffSide); !diff {
+ 			ed.view.measureWraps(0, time.Second)
+ 		}
+ 		e.Height(float32(ed.view.heights.total()))
+ 		ed.scrollY = 0
+ 	} else if ed.r.W > 0 {
+ 		// Scroll to what moved before building what depends on it.
+-		ed.layout(ed.r.W, ed.r.H, max(1, ed.view.scale))
++		ed.layout(ed.r.W, ed.r.H, scale)
+ 		if ed.o.sharedScroll == nil {
+ 			ed.restoreScroll()
+ 			ed.doReveal()
+@@ -325,3 +326,10 @@
+ 		ed.o.contextMenu(m)
+ 	}
+ }
++
++func layoutScale(scale float32) float32 {
++	if scale <= 0 {
++		return 1
++	}
++	return scale
++}
+--- a/ui/editor/diffview.go
++++ b/ui/editor/diffview.go
+@@ -896,14 +896,14 @@
+ 		eds = d.eds[1:]
+ 		ed := &d.eds[1]
+ 		d.oldView.sys = ed.view.sys
+-		d.oldView.setStyle(ed.view.font, ed.o.lineHeight, max(1, ed.view.scale), ed.tabSize())
++		d.oldView.setStyle(ed.view.font, ed.o.lineHeight, layoutScale(ed.view.scale), ed.tabSize())
+ 		d.oldView.setWrap(ed.view.wrap, ed.view.wrapWidth)
+ 	}
+ 	layout := func() {
+ 		d.prepare()
+ 		for i := range eds {
+ 			ed := &eds[i]
+-			ed.layout(ed.fitWidth(), ed.viewH, max(1, ed.view.scale))
++			ed.layout(ed.fitWidth(), ed.viewH, layoutScale(ed.view.scale))
+ 		}
+ 	}
+ 	layout()

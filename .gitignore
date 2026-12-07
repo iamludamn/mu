@@ -1,5 +1,8 @@
 /bin/
 /.mygo/
+/.mygo-patched/
+/go.work
+/go.work.sum
 /dist/
 /notes/
 /mu.db

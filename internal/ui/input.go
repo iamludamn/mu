@@ -25,6 +25,7 @@ type textInput struct {
 	cancelIME       bool
 	refreshSlash    func()
 	viewport        *compositionViewport
+	savedViewport   *compositionViewport
 	wrapWidth       float32
 	gutters         map[int]string
 	quotePads       map[int][]editor.Inlay
@@ -153,6 +154,7 @@ func (in *textInput) SetMarkedText(r *ui.TextInputRange, s string, selected ui.T
 		buffer := editor.NewBuffer(in.text())
 		buffer.SetLanguage(in.stored.Language())
 		in.switchBuffer(buffer)
+		in.savedViewport = in.viewport
 	}
 	in.state.Buffer.Edit(editor.Edit{Start: a, End: z, Text: s})
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
@@ -168,7 +170,11 @@ func (in *textInput) cancel() {
 	if in.marked == nil {
 		return
 	}
+	// The preedit may have scrolled several wrapped rows to reveal its caret.
+	// Cancel returns to the viewport of the original selection.
+	in.viewport = in.savedViewport
 	in.switchBuffer(in.stored)
+	in.savedViewport = nil
 	in.marked = nil
 	setSpacingSelections(in.state, in.original, in.primary)
 	if in.refreshSlash != nil {
@@ -289,6 +295,7 @@ func (in *textInput) commitMarkedText(positions ...*int) {
 		}
 	}
 	in.switchBuffer(in.stored)
+	in.savedViewport = nil
 	in.marked = nil
 	// Apply only the replacement to the original buffer. Its undo history,
 	// untouched line endings and the original Markdown stay intact.
@@ -450,11 +457,27 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 	return ui.ShapeRichText(spans, font, wrapWidth), mapping, synthetic
 }
 
+// The rich-text shaper and the editor wrap hanging indents and inserted
+// padding differently. Use the painted rows for ranges on those lines.
+func (in *textInput) usesEditorRows(line int) bool {
+	if in.listLines[line] || in.gutters[line] != "" {
+		return true
+	}
+	if len(in.quotePads[line]) == 0 {
+		return false
+	}
+	// Full rows can need no pad, so counting inlays cannot tell us if the
+	// quote wrapped. Keep the shaper's visual selection for unwrapped bidi text.
+	doc := in.state.Buffer.Snapshot()
+	first, _ := in.state.Rect(doc.LineStart(line))
+	last, _ := in.state.Rect(doc.LineEnd(line))
+	return first.Y != last.Y
+}
+
 // lineSelectionRects returns rectangles relative to the text column and the
-// first visual row. For list lines, trust the editor's native wrap positions:
-// ShapeRichText uses a different line breaker and has no hanging indent.
+// first visual row.
 func (in *textInput) lineSelectionRects(line, start, end int) []ui.Rect {
-	if !in.listLines[line] {
+	if !in.usesEditorRows(line) {
 		layout, mapping, synthetic := in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], max(1, in.wrapWidth))
 		lo, hi := sort.SearchInts(mapping, start), min(len(mapping)-1, sort.SearchInts(mapping, end))
 		if lo >= hi {
@@ -515,7 +538,7 @@ func (in *textInput) lineSelectionRects(line, start, end int) []ui.Rect {
 			prev := next - size
 			at, _ := in.state.Rect(prev)
 			if unwrapped == nil {
-				unwrapped, mapping, _ = in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), in.quotePads[line], 0)
+				unwrapped, mapping, _ = in.projectLine(line, in.state.LineStyles(), in.state.Replacements(), nil, 0)
 			}
 			lo, hi := sort.SearchInts(mapping, prev), sort.SearchInts(mapping, next)
 			right = at.X + unwrapped.Caret(hi).X - unwrapped.Caret(lo).X
@@ -597,7 +620,7 @@ func (in *textInput) IndexForPoint(point ui.Point) (int, bool) {
 	if !ok {
 		return 0, false
 	}
-	if in.listLines[line] {
+	if in.usesEditorRows(line) {
 		best := ui.Point{X: float32(math.Inf(1)), Y: float32(math.Inf(1))}
 		offset := m[0]
 		for i, at := range m {

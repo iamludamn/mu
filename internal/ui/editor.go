@@ -39,7 +39,8 @@ type page struct {
 	last                   pageLayout
 	decoration             documentPaint
 	paintedBackground      documentBackgroundGeometry
-	currentBackgroundRects []ui.Rect
+	currentBackgroundRects []paintedRange
+	quoteHighlights        []editor.TextBackground
 	assets                 map[string]ui.ImageSource
 	imageFile              func(string) ([]byte, error)
 	onPicture              func(picturePreview)
@@ -117,7 +118,6 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 	services := c.Services()
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
-	a.commentHighlights(c)
 	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	p.onKeySound = a.playKeySound
 	p.inputMethod.onKeySound = a.playKeySound
@@ -207,9 +207,10 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 			return p.layoutDocument(contentWidth, a.layout.target(20), a.layout.touch, scheme, a.follow)
 		}
 		p.inputMethod.layoutDocument()
+		a.commentHighlights(c)
 		focused := p.last.focused
 		backdrop := ui.Column(c.Key("page backdrop")).Width(contentWidth).Grow(1).MinHeight(0).Clip()
-		if len(p.decoration.codeBackgrounds) != 0 || p.showsTitlePlaceholder() {
+		if p.hasDocumentBackgrounds() {
 			// The editor paints its text and caret before its own children.
 			backdrop.Draw(p.drawDocumentBackgrounds)
 		}
@@ -308,6 +309,7 @@ func (a *App) follow(dest string, services ui.Services) {
 func (p *page) scrollTo(line int) {
 	// An explicit navigation takes precedence over a just-committed IME view.
 	p.inputMethod.viewport = nil
+	p.inputMethod.savedViewport = nil
 	p.state.ScrollTo(line)
 }
 

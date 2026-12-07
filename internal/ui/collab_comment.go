@@ -168,19 +168,38 @@ func (a *App) commentHighlights(c *ui.Context) {
 	p := a.page
 	text := p.inputMethod.text()
 	backgrounds := p.state.TextBackgrounds[:0]
+	p.quoteHighlights = p.quoteHighlights[:0]
+	seen := make(map[string]bool)
 	add := func(quote string) {
+		if seen[quote] {
+			return
+		}
+		seen[quote] = true
 		start := strings.Index(text, quote)
 		if start < 0 {
 			return
 		}
-		for _, bg := range backgrounds {
-			if bg.Start == start && bg.End == start+len(quote) {
-				return
+		end := start + len(quote)
+		if len(p.inputMethod.quotePads) == 0 {
+			backgrounds = append(backgrounds, editor.TextBackground{Start: start, End: end, Color: commentHighlightColor})
+			return
+		}
+		snapshot := p.state.Buffer.Snapshot()
+		first, last := snapshot.LineOf(start), snapshot.LineOf(end)
+		for line := first; line <= last; line++ {
+			a, z := max(start, snapshot.LineStart(line)), min(end, snapshot.LineEnd(line))
+			if a >= z {
+				continue
+			}
+			bg := editor.TextBackground{Start: a, End: z, Color: commentHighlightColor}
+			if len(p.inputMethod.quotePads[line]) != 0 {
+				// MyGo fills a continuous display range, including interior inlays.
+				// Centered rows need separate fills on either side of their padding.
+				p.quoteHighlights = append(p.quoteHighlights, bg)
+			} else {
+				backgrounds = append(backgrounds, bg)
 			}
 		}
-		backgrounds = append(backgrounds, editor.TextBackground{
-			Start: start, End: start + len(quote), Color: commentHighlightColor,
-		})
 	}
 	for _, ev := range a.events {
 		if ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser && !ev.Addressed && ev.Quote != "" {

@@ -128,6 +128,76 @@ func rowPixels(im *image.RGBA, y, left, right int) []byte {
 	return im.Pix[i : i+4*(right-left)]
 }
 
+func TestVisualAuditInactiveCaret(t *testing.T) {
+	const source = "Prose\n\n[link](https://example.org/path)\n\n| Header |\n| --- |\n| Cell contents |\n"
+	for _, tc := range []struct {
+		name string
+		at   int
+	}{
+		{"prose", len("Prose")},
+		{"link source", strings.Index(source, "/path") + len("/path")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := newVisualOracle(t, source, 920, 740, 0)
+			tt, st := o.tt, &o.app.page.state
+			at := tc.at
+			st.Select(at, at)
+			tt.Frame()
+			active := tt.Image()
+			body, ok := tt.Find("Note body")
+			if !ok || !st.Focused() {
+				t.Fatal("note body did not take focus")
+			}
+			row := caretRect(t, st, at)
+			x, y := float64(body.X+row.X), float64(body.Y+row.Y)
+			region := image.Rect(int(math.Floor(x))-2, int(math.Ceil(y))+1, int(math.Ceil(x))+2, int(math.Floor(y+float64(row.H)))-1)
+			caretRows := func(frame *image.RGBA) int {
+				var count int
+				for y := region.Min.Y; y < region.Max.Y; y++ {
+					for x := region.Min.X; x < region.Max.X; x++ {
+						c := frame.RGBAAt(x, y)
+						if int(c.B)-int(c.R) > 50 {
+							count++
+							break
+						}
+					}
+				}
+				return count
+			}
+			if caretRows(active) < region.Dy()*3/4 {
+				o.fail("active caret missing", region, active)
+			}
+			tt.SetFocused(false)
+			inactive := tt.Image()
+			if caretRows(inactive) < region.Dy()*3/4 {
+				o.fail("caret disappeared on window blur", region, active, inactive)
+			}
+			if got := caretRect(t, st, at); got != row {
+				t.Fatalf("window blur moved the caret from %+v to %+v", row, got)
+			}
+			if accepting, _ := tt.TextInputActive(); accepting || st.Focused() {
+				t.Fatal("unfocused editor still accepts keyboard input")
+			}
+			tt.Advance(1500 * time.Millisecond)
+			o.identical("inactive caret blinked", inactive, tt.Image(), region)
+			tt.SetFocused(true)
+			if !st.Focused() || st.Cursor() != at || caretRows(tt.Image()) < region.Dy()*3/4 {
+				t.Fatal("caret did not return to editing in place")
+			}
+			if err := tt.Click("Cell contents"); err != nil {
+				t.Fatal(err)
+			}
+			if st.Focused() || o.app.page.cell == nil {
+				t.Fatal("table cell did not take focus from the body")
+			}
+			tt.SetFocused(false)
+			if st.ShowingInactiveCaret() || caretRows(tt.Image()) >= region.Dy()*3/4 {
+				o.fail("body caret shown after a table cell took focus", region, active, tt.Image())
+			}
+		})
+	}
+}
+
 func (o *visualOracle) identical(label string, a, b *image.RGBA, region image.Rectangle) {
 	o.t.Helper()
 	if a.Bounds() != b.Bounds() {

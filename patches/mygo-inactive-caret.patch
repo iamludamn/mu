@@ -1,0 +1,102 @@
+--- a/ui/ref.go
++++ b/ui/ref.go
+@@ -169,6 +169,19 @@
+ 	return b.element
+ }
+ 
++// IsFocusTarget reports whether this element is the window's focus target,
++// even when the window does not have keyboard focus.
++func (e Element) IsFocusTarget() bool {
++	n := e.node()
++	if n == nil || !n.hasState() {
++		return false
++	}
++	n.markStateRead()
++	rt := n.c.rt
++	rt.withinRead = true
++	return rt.focused == n.id
++}
++
+ func (r Handle) Focused(c *Context) bool {
+ 	rt := c.runtime()
+ 	b := (&r).binding(rt, false)
+--- a/ui/editor/state.go
++++ b/ui/editor/state.go
+@@ -66,6 +66,9 @@
+ 	// over the character after them, as Vim's normal mode has, or
+ 	// underlines, as its pending operators do.
+ 	CursorShape CursorShape
++	// KeepCaretOnBlur shows a steady caret while the editor remains the
++	// inactive window's focus target.
++	KeepCaretOnBlur bool
+ 	// FitContent makes the editor as high as its lines, to show in a
+ 	// scroll view or a list, rather than scrolling them itself.
+ 	FitContent bool
+@@ -260,6 +263,7 @@
+ 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
+ 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
+ 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
++		caretOnBlur: st.KeepCaretOnBlur,
+ 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, gutterMarks: st.GutterMarks,
+ 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
+ 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
+@@ -613,6 +617,10 @@
+ // frame.
+ func (st *State) Focused() bool { return st.ed.focused }
+ 
++// ShowingInactiveCaret reports whether the editor keeps its caret visible
++// while the window lacks keyboard focus.
++func (st *State) ShowingInactiveCaret() bool { return st.ed.caretOnBlur }
++
+ // VisibleLines returns the first and the last line, from 0, that the
+ // last frame showed, those hidden by folds among them.
+ func (st *State) VisibleLines() (first, last int) { return st.ed.shown[0], st.ed.shown[1] }
+--- a/ui/editor/editor.go
++++ b/ui/editor/editor.go
+@@ -42,6 +42,7 @@
+ 	activeLine    bool
+ 	cursorShape   CursorShape
+ 	fitContent    bool
++	caretOnBlur   bool
+ 	placeholder   string
+ 	label         string
+ 	theme         *Theme
+@@ -209,6 +210,7 @@
+ 	builds       int
+ 	paintedBuild int
+ 	focused      bool // the editor and its window have the keyboard
++	caretOnBlur  bool
+ 	blinkStart   time.Time
+ 	services     ui.Services
+ 	chord        *Binding
+--- a/ui/editor/build.go
++++ b/ui/editor/build.go
+@@ -46,6 +46,7 @@
+ 	e := ui.Box(c).Direction(ui.LeftToRight).Focusable().FocusRing(false).Clip()
+ 	// Focused is false while the window has not the keyboard.
+ 	focused := e.Focused()
++	ed.caretOnBlur = o.caretOnBlur && !focused && e.IsFocusTarget()
+ 	if focused != ed.focused {
+ 		ed.focused = focused
+ 		ed.blinkStart = c.Now()
+--- a/ui/editor/paint.go
++++ b/ui/editor/paint.go
+@@ -166,6 +166,8 @@
+ 		if !ed.gesture.active {
+ 			p.After(blinkInterval - phase%blinkInterval)
+ 		}
++	} else if ed.caretOnBlur {
++		f.caretsOn = true
+ 	} else if ed.o.cursorShape == CursorBlock {
+ 		// Outlined, not blinking, as Vim's and Zed's blocks without the
+ 		// keyboard.
+@@ -575,6 +577,9 @@
+ // stand-ins. The cell stays full-height for IME anchors and reveal.
+ func (ed *editor) paintCaret(p *ui.Painter, cell ui.Rect) {
+ 	color := ed.theme.Cursor
++	if ed.caretOnBlur {
++		color = color.Alpha(0.65)
++	}
+ 	switch ed.o.cursorShape {
+ 	case CursorBlock:
+ 		if ed.focused {

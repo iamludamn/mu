@@ -118,6 +118,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 	services := c.Services()
 	st.Font = ui.Font{Family: theme.ProseFont, Size: theme.BodySize, Weight: 400}
 	st.Theme = scheme.Editor
+	st.KeepCaretOnBlur = !a.layout.touch
 	st.NoScrollPastEnd = !a.layout.touch || !st.Focused()
 	p.onKeySound = a.playKeySound
 	p.inputMethod.onKeySound = a.playKeySound
@@ -225,7 +226,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 				p.inputMethod.cancelIME = false
 				c.Invalidate()
 			}
-			if st.Focused() != focused {
+			if (st.Focused() || st.ShowingInactiveCaret()) != focused {
 				c.Invalidate()
 			}
 			if (a.focusEditor || p.refocusBody) && !a.dialog.open {
@@ -251,7 +252,8 @@ func (p *page) layoutDocument(width, taskTarget float32, touch bool, scheme them
 	st := &p.state
 	k := pageLayout{
 		version: st.Buffer.Version(), buffer: st.Buffer, caret: st.Selection(), width: width,
-		taskTarget: taskTarget, focused: st.Focused(), touch: touch, theme: scheme.Editor,
+		// Keep editable Markdown around an inactive caret in the same layout.
+		taskTarget: taskTarget, focused: st.Focused() || st.ShowingInactiveCaret(), touch: touch, theme: scheme.Editor,
 	}
 	if p.ready && k == p.last {
 		return false

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -502,6 +503,31 @@ func TestImageAttachmentsStayInWorkspace(t *testing.T) {
 	must(t, err)
 	if len(c) != 0 {
 		t.Fatal(c)
+	}
+}
+
+func TestSavePastedImagesBesideNestedNote(t *testing.T) {
+	f := workspace(t)
+	must(t, f.Mkdir("Notes"))
+	must(t, f.Create("Notes/A.md", ""))
+	png := PastedImage{Data: []byte("test image"), Format: "png"}
+	refs, err := f.SavePastedImages("Notes/A.md", []PastedImage{png})
+	must(t, err)
+	if len(refs) != 1 || path.Dir(refs[0]) != "assets" {
+		t.Fatalf("image refs = %v", refs)
+	}
+	saved, err := f.ReadImage("Notes/" + refs[0])
+	must(t, err)
+	if string(saved) != string(png.Data) {
+		t.Fatalf("saved image = %q", saved)
+	}
+	if _, err := f.SavePastedImages("Notes/A.md", []PastedImage{png, {Format: "unsupported"}}); err == nil {
+		t.Fatal("expected the paste to fail")
+	}
+	entries, err := os.ReadDir(filepath.Join(f.Dir(), "Notes", "assets"))
+	must(t, err)
+	if len(entries) != 1 || entries[0].Name() != path.Base(refs[0]) {
+		t.Fatalf("failed paste left extra attachments: %v", entries)
 	}
 }
 

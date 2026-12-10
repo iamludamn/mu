@@ -172,6 +172,8 @@ func (s *Store) read(name string) (string, error) {
 	return string(b), nil
 }
 
+const maxImageBytes = 32 << 20
+
 // ReadImage opens a regular attachment inside this workspace.
 func (s *Store) ReadImage(name string) ([]byte, error) {
 	if err := s.check(name); err != nil {
@@ -186,8 +188,7 @@ func (s *Store) ReadImage(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	const limit = 32 << 20
-	if !info.Mode().IsRegular() || info.Size() > limit {
+	if !info.Mode().IsRegular() || info.Size() > maxImageBytes {
 		return nil, errors.New("Could not read the image")
 	}
 	f, err := s.root.Open(name)
@@ -195,8 +196,8 @@ func (s *Store) ReadImage(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if len(data) > limit {
+	data, err := io.ReadAll(io.LimitReader(f, maxImageBytes+1))
+	if len(data) > maxImageBytes {
 		return nil, errors.New("Image exceeds 32 MiB")
 	}
 	return data, err

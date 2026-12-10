@@ -154,7 +154,7 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 			p.triggerSlash()
 			return true
 		}
-		if p.pasteLink(ev, services) {
+		if isPaste(ev) && (a.pasteImages(services) || p.pasteLink(services)) {
 			return true
 		}
 		if a.layout.touch && ev.Kind == ui.InputZoom {

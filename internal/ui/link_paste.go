@@ -9,12 +9,8 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// Handle the paste gesture itself. A text replacement from an input method or
-// Paste and Match Style should still replace the selection literally.
-func (p *page) pasteLink(ev ui.InputEvent, services ui.Services) bool {
-	paste := ev.Kind == ui.InputCommand && ev.Text == "paste" ||
-		ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyV && ev.Mods == commandKey()
-	if !paste || p.inputMethod.marked != nil {
+func (p *page) pasteLink(services ui.Services) bool {
+	if p.inputMethod.marked != nil {
 		return false
 	}
 	s := p.state.Selection()

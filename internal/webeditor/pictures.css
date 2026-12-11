@@ -1,0 +1,6 @@
+.mu-picture { margin:auto; padding:0; border:0; background:transparent; color:white; overflow:visible }
+.mu-picture::backdrop { background:rgb(18 18 22 / 76%) }
+.mu-picture img { display:block; max-width:min(90vw,calc(100vw - 64px)); max-height:min(84vh,calc(100vh - 112px)); border-radius:8px; background:white; box-shadow:0 12px 36px #0005 }
+.mu-picture button { position:fixed; border:none; color:white; background:#ffffff29; padding:6px 12px; border-radius:20px; cursor:pointer }
+.mu-picture .mu-picture-close { top:12px; right:12px; width:32px; height:32px; font-size:18px; padding:0 }
+.mu-picture .mu-picture-edit { bottom:16px; left:50%; transform:translateX(-50%) }

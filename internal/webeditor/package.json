@@ -1,0 +1,25 @@
+{
+  "name": "mu-web-client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild app.js --bundle --minify --format=esm --target=es2022 --loader:.svg=dataurl --external:./fonts/* --outfile=../webhost/assets/client/app.js"
+  },
+  "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-css": "6.3.1",
+    "@codemirror/lang-html": "6.4.12",
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/legacy-modes": "6.5.5",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@lezer/highlight": "1.2.5",
+    "@lezer/markdown": "1.8.3",
+    "diff": "9.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

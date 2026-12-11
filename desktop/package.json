@@ -13,11 +13,10 @@
     "prestart": "npm run build:helper",
     "start": "electron .",
     "package": "node build.mjs package",
-    "test:smoke": "node test/smoke.cjs"
+    "test:smoke": "python3 test/packaged-mac.py ../dist/electron/Mu-darwin-arm64/Mu.app"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
-    "electron": "45.7.0",
-    "playwright-core": "1.65.0"
+    "electron": "45.7.0"
   }
 }

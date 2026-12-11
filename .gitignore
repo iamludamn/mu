@@ -13,3 +13,8 @@
 /mygo.ts
 
 /desktop/node_modules/
+/internal/webeditor/node_modules/
+/internal/webhost/assets/client/app.js
+/internal/webhost/assets/client/app.css
+/internal/webhost/assets/client/*.LEGAL.txt
+/internal/webhost/assets/client/fonts/

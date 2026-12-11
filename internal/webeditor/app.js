@@ -1,0 +1,355 @@
+import {EditorView} from '@codemirror/view';
+import {undo, redo, selectAll} from '@codemirror/commands';
+import {createShell} from './shell.js';
+import {createCollaboration} from './collaboration.js';
+import {NoteEditor} from './editor.js';
+import {formatCJKSpacing, insertTable} from './markdown.js';
+import {Catalog, rpc, imageURL, relativeFile, startupGeometry} from './workspace.js';
+import {createRecovery} from './recovery.js';
+import {previewImage} from './pictures.js';
+import {playSound, prepareSound} from './sound.js';
+
+async function start() {
+  startupGeometry();
+  const boot = await rpc('workspace.open');
+  const recovery = await createRecovery(boot.Directory, rpc);
+  const recovered = await recovery.restore();
+  const session = {...boot.Session};
+  const catalog = new Catalog();
+  await catalog.refresh();
+  const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, headings: []};
+  let note, collab, timer, frozen = '', lastContext = '', seq = 0;
+  let fileRevision = boot.State.Files, navigation = Promise.resolve(), busy = false;
+  let settingsWrite = Promise.resolve(), lastSettings = JSON.stringify(session);
+  const client = crypto.randomUUID();
+  const root = document.getElementById('mu');
+
+  const actions = {
+    open: path => navigate(() => openNote(path)), home: () => navigate(goHome),
+    newNote: folder => navigate(async () => {
+      await finish();
+      const parent = folder || (!model.home && note ? note.path.split('/').slice(0,-1).join('/') : '');
+      const entry = await rpc('store.untitled', {path: parent || '.'});
+      await catalog.refresh();
+      bind(entry.Path, '# ');
+      model.query = '';
+      await updateSession();
+    }),
+    search(query, folder) { Object.assign(model, {query, folder}); render(); },
+    async setSession(patch) {
+      Object.assign(session, patch);
+      if (patch.keySound) { prepareSound(patch.keySound); playSound(patch.keySound); }
+      render();
+      await updateSession();
+    },
+    newFolder: path => navigate(async () => {
+      await rpc('store.mkdir', {path});
+      await catalog.refresh();
+      model.folder = path; model.query = '';
+      render();
+    }),
+    rename: (path, to) => navigate(async () => {
+      await save();
+      await rpc('store.rename', {path,to});
+      const under = file => file === path || file.startsWith(path + '/');
+      if (note && under(note.path)) { note.path = to + note.path.slice(path.length); model.current = note.path; }
+      if (under(model.folder)) model.folder = to + model.folder.slice(path.length);
+      await rpc('timeline.rename', {Path:path,To:to});
+      await catalog.refresh(); collab.noteChanged(); render(); await updateSession();
+    }),
+    remove: path => navigate(async () => {
+      await save();
+      await rpc('store.delete', {path});
+      if (note && (note.path === path || note.path.startsWith(path + '/'))) unbind();
+      if (model.folder === path || model.folder.startsWith(path + '/')) model.folder = '';
+      await rpc('timeline.delete', {Path:path});
+      await catalog.refresh(); render(); await updateSession();
+    }),
+    copyPath: async () => navigator.clipboard.writeText(await rpc('store.notePath', {path:note.path})),
+    jump(line) {
+      if (!note || line < 1 || line > note.view.state.doc.lines) return;
+      note.view.dispatch({effects:EditorView.scrollIntoView(note.view.state.doc.line(line).from, {y:'start'})});
+      if (matchMedia('(max-width:760px), (pointer:coarse)').matches) {
+        void actions.setSession({sidebarOpen:false}).catch(report);
+      }
+    },
+    cloud: () => collab.openCloud(), toggleCollab: () => collab.toggle(),
+    palette: () => shell.openPalette(), insertTable: () => note && insertTable(note.view),
+    formatCJK: () => note && formatCJKSpacing(note.view),
+    imageURL,
+    saveCopy: name => navigate(async () => {
+      if (!note) return;
+      if (!name) return shell.saveCopy();
+      await rpc('store.create', {path:name, text:note.text()});
+      recovery.clear(note);
+      await catalog.refresh();
+      bind(name, await rpc('store.read', {path:name}));
+      await updateSession();
+    }),
+    discardDraft: () => navigate(async () => {
+      if (!note) return;
+      const draft = note, path = draft.path;
+      try { bind(path, await rpc('store.read', {path})); }
+      catch (error) { if (error.code !== 'missing') throw error; unbind(); }
+      recovery.clear(draft);
+      await catalog.refresh(); render(); await updateSession();
+    }),
+    retry: () => save(),
+  };
+  const shell = createShell(root, actions);
+  function report(error) { shell.showError(error); }
+  function attempt(operation) { return Promise.resolve().then(operation).catch(report); }
+
+  function render() {
+    const all = Array.from(catalog.entries.values());
+    const allEntries = all.filter(e => !e.Dir);
+    const query = model.query.trim().toLowerCase();
+    const entries = allEntries.filter(e =>
+      (!model.folder || e.Path.startsWith(model.folder + '/')) &&
+      (!query || e.Path.toLowerCase().includes(query) || e.SearchText.includes(query)));
+    entries.sort((a, b) => (session.order ? b.Modified.localeCompare(a.Modified) : 0) || a.Path.localeCompare(b.Path));
+    shell.render({...model, allEntries, entries, folders:all.filter(e => e.Dir).map(e => e.Path).sort(),
+      cloud:boot.State.Cloud});
+  }
+  function updateSession() {
+    session.current = model.current;
+    session.home = model.home;
+    const snapshot = JSON.stringify(session);
+    settingsWrite = settingsWrite.catch(() => {}).then(async () => {
+      if (snapshot === lastSettings) return;
+      await rpc('workspace.saveSession', JSON.parse(snapshot));
+      lastSettings = snapshot;
+    });
+    return settingsWrite;
+  }
+  function editContext(heartbeat = false) {
+    const edit = {Path:note?.path || '', Dirty:!!note?.dirty, Frozen:frozen};
+    const key = JSON.stringify(edit);
+    if (!heartbeat && key === lastContext) return;
+    lastContext = key;
+    void rpc('workspace.edit', {...edit, Client:client, Seq:++seq}).catch(() => { lastContext = ''; });
+  }
+  function navigate(operation) {
+    const task = navigation.then(async () => {
+      const previous = note, wasHome = model.home;
+      busy = true;
+      shell.editorParent.inert = true;
+      try { return await operation(); }
+      finally {
+        shell.editorParent.inert = false; busy = false;
+        if (!model.home && !document.querySelector('dialog[open]') &&
+            (wasHome || note !== previous || document.activeElement === document.body)) note?.view.focus();
+      }
+    });
+    navigation = task.catch(() => {});
+    return task;
+  }
+  function unbind() {
+    clearTimeout(timer);
+    note?.view.destroy(); note = undefined;
+    model.current = ''; model.title = ''; model.headings = []; model.home = true; model.conflict = false;
+    shell.clearError(); collab.noteChanged(); editContext();
+  }
+  function bind(path, raw, selection, focus = true) {
+    clearTimeout(timer);
+    note?.view.destroy();
+    model.current = path; model.home = false; model.title = ''; model.conflict = false;
+    note = new NoteEditor(shell.editorParent, path, raw, {
+      sound:() => session.keySound, changed, report, openImage:(src, location) => previewImage(src, location, note?.view),
+      openLink: ref => attempt(() => openLink(ref)),
+    }, selection);
+    model.headings = note.headings();
+    shell.clearError();
+    collab.noteChanged(); render(); editContext();
+    if (focus) note.view.focus();
+  }
+  function changed(draft) {
+    if (draft !== note) return;
+    clearTimeout(timer); editContext();
+    // Keep document parsing, library refreshes, and disk I/O off the input path.
+    timer = setTimeout(() => void attempt(async () => {
+      await save();
+      if (draft === note && draft.view.state.doc.lineAt(draft.view.state.selection.main.head).number > 1) {
+        await finalizeTitle(draft);
+      }
+    }), 500);
+  }
+  async function save() {
+    clearTimeout(timer);
+    if (!note) return;
+    const draft = note;
+    const edited = draft.dirty;
+    try {
+      await draft.naming;
+      if (model.conflict && draft.text() === draft.baseline) {
+        // Undoing the entire local change resolves a conflict by returning to
+        // the current file. It may have been edited or removed by another app.
+        const snapshot = draft.view.state.doc;
+        let disk;
+        try { disk = await rpc('store.read', {path:draft.path}); }
+        catch (error) { if (error.code !== 'missing') throw error; }
+        if (draft === note && snapshot === draft.view.state.doc) {
+          recovery.clear(draft);
+          if (disk === undefined) unbind();
+          else bind(draft.path, disk, Math.min(disk.replace(/\r\n/g,'\n').length, draft.view.state.selection.main.head),
+            draft.view.hasFocus);
+          await updateSession();
+          return;
+        }
+      }
+      await draft.flush();
+      if (!draft.dirty) recovery.clear(draft);
+    }
+    catch (error) {
+      if (error.code === 'conflict' || error.code === 'missing') {
+        model.conflict = true; render();
+      }
+      throw error;
+    }
+    const conflicted = model.conflict;
+    model.conflict = false; editContext();
+    if (conflicted) shell.clearError();
+    if (note === draft && (edited || conflicted)) {
+      model.headings = draft.headings();
+      render();
+    }
+  }
+  async function finish() {
+    await save();
+    if (note) await finalizeTitle(note);
+  }
+  function finalizeTitle(draft) {
+    if (!/(?:^|\/)(?:Untitled|未命名笔记)(?: [0-9]+)?\.md$/i.test(draft.path)) return;
+    draft.naming ||= (async () => {
+      const old = draft.path;
+      const path = await rpc('store.finishTitle', {path:old, text:draft.baseline});
+      if (path === old) return;
+      draft.path = path;
+      if (note === draft) model.current = path;
+      await rpc('timeline.rename', {Path:old,To:path});
+      await catalog.refresh(); collab.noteChanged(); render(); editContext();
+      await updateSession();
+    })().finally(() => { draft.naming = null; });
+    return draft.naming;
+  }
+  async function openNote(path) {
+    const previous = note?.path;
+    await finish();
+    if (path === previous) path = note.path;
+    const text = await rpc('store.read', {path});
+    bind(path, text); await updateSession();
+  }
+  async function goHome() {
+    await finish(); model.home = true; model.title = '';
+    collab.noteChanged();
+    await catalog.refresh(); render(); await updateSession();
+  }
+  async function openLink(ref) {
+    if (/^(?:https?:\/\/|mailto:)/i.test(ref)) { window.open(ref, '_blank', 'noopener,noreferrer'); return; }
+    if (!note) return;
+    const [file, fragment] = ref.split('#');
+    if (file) {
+      const path = relativeFile(note.path, decodeURIComponent(file));
+      if (!path) throw Error('Invalid note path');
+      await actions.open(path);
+    }
+    if (fragment) {
+      const slug = decodeURIComponent(fragment);
+      const h = note.headings().find(h => h.title.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-') === slug);
+      if (h) actions.jump(h.line);
+    }
+  }
+  collab = createCollaboration({rpc, path:() => !model.home && note ? note.path : '',
+    editor:() => model.home ? null : note?.view, flush:save, report,
+    restoreSnapshot:raw => note.restoreSnapshot(raw),
+    freeze:id => { frozen = id; editContext(); }, onToggle:open => { model.collabOpen = open; render(); }});
+  shell.timelineParent.append(collab.panel);
+  collab.update(boot.State);
+  if (session.current && catalog.entries.has(session.current) && !session.home) {
+    bind(session.current, await rpc('store.read', {path:session.current}));
+  } else {
+    model.current = catalog.entries.has(session.current) ? session.current : '';
+    if (!session.current && !session.home) session.order = 1;
+    render();
+  }
+  prepareSound(session.keySound);
+  if (recovered.length) shell.showError(recovered.join('\n'));
+  async function poll() {
+    if (busy) return;
+    const state = await rpc('workspace.poll');
+    boot.State.Cloud = state.Cloud;
+    collab.update(state); editContext(true);
+    if (state.Files === fileRevision) return;
+    const delta = await catalog.refresh();
+    if (busy) return;
+    const draft = note;
+    if (draft && !model.home && !draft.dirty && !draft.naming) {
+      if (delta.Removed?.includes(draft.path)) { unbind(); await updateSession(); }
+      else if (delta.Changed?.some(e => e.Path === draft.path)) {
+        const baseline = draft.baseline;
+        const text = await rpc('store.read', {path:draft.path});
+        if (!busy && note === draft && !draft.dirty && baseline === draft.baseline && text !== baseline) {
+          bind(draft.path, text, Math.min(text.replace(/\r\n/g,'\n').length, draft.view.state.selection.main.head),
+            draft.view.hasFocus);
+        }
+      }
+    }
+    fileRevision = state.Files;
+    render();
+  }
+  async function watch() {
+    try { await poll(); } catch (error) { report(error); }
+    setTimeout(watch, 1500);
+  }
+  setTimeout(watch, 1500);
+  window.muAdjustZoom = step => attempt(() => actions.setSession({zoomStep:step ? Math.min(5,Math.max(-3,(session.zoomStep || 0)+step)) : 0}));
+  window.muFinishWindow = window.muFinishEditing = async () => {
+    try {
+      // Flush pending contenteditable mutations (including an active IME commit)
+      // before Electron acknowledges a native close.
+      await navigate(async () => {
+        if (note?.view.composing) note.view.contentDOM.blur();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await finish(); await updateSession();
+      });
+      return '';
+    } catch (error) { report(error); return error.message; }
+  };
+  window.addEventListener('beforeunload', event => {
+    if (note?.dirty && !recovery.preserve(note)) { event.preventDefault(); event.returnValue = true; }
+  });
+  window.addEventListener('pagehide', () => { if (note?.dirty) recovery.preserve(note); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (note?.dirty) recovery.preserve(note);
+      void attempt(save);
+    }
+  });
+  window.addEventListener('blur', () => void attempt(save));
+  window.muMenuAction = action => {
+    if (action === 'new') { void attempt(() => actions.newNote()); return; }
+    if (action === 'save') { void attempt(() => navigate(finish)); return; }
+    if (note?.view.hasFocus && {undo,redo,selectAll}[action]) { ({undo,redo,selectAll})[action](note.view); return; }
+    document.execCommand(action);
+  };
+  document.addEventListener('keydown', event => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing) return;
+    const key = event.key.toLowerCase();
+    if (key === 'k' && !event.shiftKey) shell.openPalette();
+    else if (key === 's' && !event.shiftKey) window.muMenuAction('save');
+    else if (key === 'n' && !event.shiftKey) window.muMenuAction('new');
+    else if (key === '[' && !event.shiftKey) void attempt(actions.home);
+    else if (key === '\\' && !event.shiftKey && !model.home) actions.toggleCollab();
+    else if (key === 'm' && event.shiftKey && !model.home) collab.comment();
+    else if (key === 'o' && event.shiftKey) void attempt(() => actions.setSession({sidebarOpen:!session.sidebarOpen}));
+    else return;
+    event.preventDefault(); event.stopPropagation();
+  }, true);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (model.collabOpen) collab.toggle(false);
+    else if (!model.home && session.sidebarOpen) void attempt(() => actions.setSession({sidebarOpen:false}));
+  });
+  document.getElementById('loading').hidden = true;
+}
+start().catch(error => { document.getElementById('loading').textContent = 'Mu could not open this workspace. ' + error.message; });

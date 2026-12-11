@@ -7,6 +7,10 @@ const path = require('node:path');
 const { safeDiagnostic, startWorkspace, workspaceDir } = require('./helper.cjs');
 
 const mac = process.platform === 'darwin';
+const macWindowOptions = {
+  titleBarStyle: 'hidden', titleBarOverlay: true,
+  trafficLightPosition: { x: 16, y: 18 },
+};
 let window;
 let workspace;
 let stopping = false;
@@ -48,17 +52,8 @@ function configureSession(contents, url) {
   });
 }
 
-// Menu clicks use the same shortcuts as the canvas editor. Browser undo and
-// select-all would target only the hidden textarea used by the input method.
-function editorItem(label, accelerator, letter, shift = false) {
-  return {
-    label, accelerator,
-    click: () => {
-      const key = { key: letter.toLowerCase(), code: 'Key' + letter, bubbles: true,
-        cancelable: true, metaKey: mac, ctrlKey: !mac, shiftKey: shift };
-      runInEditor(`for (const type of ['keydown','keyup']) document.activeElement?.dispatchEvent(new KeyboardEvent(type, ${JSON.stringify(key)}))`);
-    },
-  };
+function editorItem(label, accelerator, action) {
+  return { label, accelerator, click: () => runInEditor('window.muMenuAction?.(' + JSON.stringify(action) + ')') };
 }
 
 function runInEditor(script) {
@@ -71,15 +66,15 @@ function setMenu() {
   const zoom = (label, accelerator, step) => ({
     label, accelerator, click: () => runInEditor('window.muAdjustZoom?.(' + step + ')'),
   });
-  const file = [editorItem('New Note', 'CmdOrCtrl+N', 'N'), editorItem('Save', 'CmdOrCtrl+S', 'S'),
+  const file = [editorItem('New Note', 'CmdOrCtrl+N', 'new'), editorItem('Save', 'CmdOrCtrl+S', 'save'),
     { type: 'separator' }, { role: 'close', accelerator: 'CmdOrCtrl+W' }];
   if (!mac) file.push({ role: 'quit', accelerator: 'Ctrl+Q' });
   const menu = [
     { label: 'File', submenu: file },
     { label: 'Edit', submenu: [
-      editorItem('Undo', 'CmdOrCtrl+Z', 'Z'), editorItem('Redo', 'CmdOrCtrl+Shift+Z', 'Z', true),
+      editorItem('Undo', 'CmdOrCtrl+Z', 'undo'), editorItem('Redo', 'CmdOrCtrl+Shift+Z', 'redo'),
       { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
-      editorItem('Select All', 'CmdOrCtrl+A', 'A'),
+      editorItem('Select All', 'CmdOrCtrl+A', 'selectAll'),
     ] },
     { label: 'View', submenu: [
       zoom('Zoom In', 'CmdOrCtrl+=', 1), zoom('Zoom Out', 'CmdOrCtrl+-', -1),
@@ -138,7 +133,7 @@ async function openWorkspace(dir) {
   const win = new BrowserWindow({
     title: 'Mu', show: false, backgroundColor: '#eeeeef', autoHideMenuBar: true,
     ...windowBounds(screen.getPrimaryDisplay().workAreaSize),
-    ...(mac ? {} : { icon }),
+    ...(mac ? macWindowOptions : { icon }),
     webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
   });
   window = win;
@@ -216,7 +211,7 @@ function failStartup(error) {
 }
 
 if (mac && app.commandLine.hasSwitch('mu-check-startup')) {
-  require('./check-startup.cjs').checkStartup(configureSession).then(
+  require('./check-startup.cjs').checkStartup(configureSession, macWindowOptions).then(
     () => app.exit(0),
     error => { console.error('Mu startup check:', safeDiagnostic(error.message)); app.exit(1); },
   );

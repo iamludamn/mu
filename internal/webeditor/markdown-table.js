@@ -1,0 +1,380 @@
+import { Prec, StateEffect, StateField } from '@codemirror/state'
+import { syntaxTree } from '@codemirror/language'
+import { Decoration, EditorView, keymap, showTooltip, WidgetType } from '@codemirror/view'
+
+function containing(state, pos, name) {
+  for (let node = syntaxTree(state).resolveInner(pos, -1); node; node = node.parent) {
+    if (node.name === name) return node
+  }
+  return null
+}
+
+// Keep the offsets in the source, including when a cell contains an escaped pipe.
+function fields(text, base) {
+  const edges = []
+  let escaped = false
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '|' && !escaped) edges.push(i)
+    escaped = !escaped && text[i] === '\\'
+  }
+  if (!edges.length || text.slice(0, edges[0]).trim()) edges.unshift(-1)
+  if (text.slice(edges.at(-1) + 1).trim()) edges.push(text.length)
+  const cells = []
+  for (let i = 1; i < edges.length; i++) {
+    const from = edges[i - 1] + 1,
+      to = edges[i]
+    const raw = text.slice(from, to),
+      value = raw.trim()
+    const start = value ? from + raw.indexOf(value) : from + Math.min(raw.length, 1)
+    cells.push({
+      from: from + base,
+      to: to + base,
+      start: start + base,
+      end: start + base + value.length,
+      value,
+    })
+  }
+  return cells
+}
+
+function grid(state, table) {
+  const doc = state.doc,
+    first = doc.lineAt(table.from).number,
+    last = doc.lineAt(table.to).number
+  const rows = [],
+    widths = []
+  const rowStarts = new Map(
+    table.getChildren('TableRow').map((row) => [doc.lineAt(row.from).number, row.from]),
+  )
+  for (let n = first; n <= last; n++) {
+    const line = doc.line(n)
+    const start =
+      n === first
+        ? table.from
+        : (rowStarts.get(n) ?? line.from + (line.text.match(/^(?:\s*>\s*)*/)?.[0].length ?? 0))
+    const cells = fields(doc.sliceString(start, line.to), start)
+    rows.push({ line, start, cells })
+    if (n === first + 1) continue
+    for (let c = 0; c < cells.length; c++) {
+      const size = [...cells[c].value].reduce((len, ch) => len + (ch.codePointAt(0) >= 0x2e80 ? 2 : 1), 0)
+      widths[c] = Math.min(32, Math.max(widths[c] ?? 6, size + 2))
+    }
+  }
+  return { rows, widths }
+}
+
+function selectedCell(view) {
+  const { state } = view,
+    pos = state.selection.main.head
+  const table = containing(state, pos, 'Table')
+  if (!table) return null
+  const data = grid(state, table)
+  const i = data.rows.findIndex((row) => row.line.from <= pos && row.line.to >= pos)
+  if (i < 0 || i === 1) return null
+  const j = data.rows[i].cells.findIndex((cell) => pos >= cell.from && pos <= cell.to)
+  return j < 0 ? null : { ...data, i, j }
+}
+
+function tableKey(view, key) {
+  if (view.composing) return false
+  const active = selectedCell(view)
+  if (!active) return false
+  let { rows, widths, i, j } = active
+  if (key === 'Escape') {
+    const end = rows.at(-1).line.to
+    const eof = end === view.state.doc.length
+    view.dispatch({
+      changes: eof ? { from: end, insert: '\n' } : undefined,
+      selection: { anchor: end + 1 },
+      scrollIntoView: true,
+    })
+    return true
+  }
+  if (key === 'Enter') i++
+  else if (key === 'Tab') {
+    if (++j >= widths.length) {
+      i++
+      j = 0
+    }
+  } else if (--j < 0) {
+    i--
+    j = widths.length - 1
+  }
+  if (i === 1) i += key === 'Shift-Tab' ? -1 : 1
+  if (i < 0) return true
+  if (i >= rows.length) {
+    const last = rows.at(-1),
+      prefix = last.line.text.slice(0, last.start - last.line.from)
+    const row = '|' + '  |'.repeat(widths.length)
+    view.dispatch({
+      changes: { from: last.line.to, insert: '\n' + prefix + row },
+      selection: { anchor: last.line.to + 1 + prefix.length + 2 + 3 * j },
+      userEvent: 'input',
+      scrollIntoView: true,
+    })
+  } else {
+    const cell = rows[i].cells[Math.min(j, rows[i].cells.length - 1)]
+    if (!cell) return false
+    view.dispatch({ selection: { anchor: cell.start, head: cell.end }, scrollIntoView: true })
+  }
+  return true
+}
+
+class Cell extends WidgetType {
+  ignoreEvent(event) {
+    return event.type !== 'contextmenu'
+  }
+  constructor(value, width, header) {
+    super()
+    Object.assign(this, { value, width, header })
+  }
+  eq(other) {
+    return this.value === other.value && this.width === other.width && this.header === other.header
+  }
+  toDOM(view) {
+    const span = document.createElement('span')
+    span.className = 'mu-table-cell'
+    span.style.setProperty('--mu-cell', this.width + 'ch')
+    span.setAttribute('role', this.header ? 'columnheader' : 'cell')
+    span.textContent = this.value.replace(/\\\|/g, '|') || '\u00a0'
+    span.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return
+      e.preventDefault()
+      const pos = view.posAtDOM(span)
+      const node = containing(view.state, pos + 1, 'Table')
+      if (!node) return
+      const row = grid(view.state, node).rows.find((r) => r.line.from <= pos && r.line.to >= pos)
+      const cell = row?.cells.find((c) => c.from === pos)
+      if (cell) {
+        view.dispatch({ selection: { anchor: cell.start, head: cell.end } })
+        view.focus()
+      }
+    })
+    return span
+  }
+}
+
+export function decorateTable(view, node, add, visibleFrom, visibleTo) {
+  const { rows, widths } = grid(view.state, node),
+    selection = view.state.selection.main
+  for (let i = 0; i < rows.length; i++) {
+    const { line, start, cells } = rows[i]
+    if (line.to < visibleFrom || line.from > visibleTo) continue
+    const active = line.from <= selection.head && selection.head <= line.to
+    add(
+      Decoration.line({
+        class: 'mu-table-row' + (i === 0 ? ' mu-table-head' : '') + (i === 1 ? ' mu-table-separator' : ''),
+      }),
+      line.from,
+    )
+    if (i === 1) continue
+    let end = start
+    for (let j = 0; j < cells.length; j++) {
+      const cell = cells[j],
+        width = widths[j] ?? 6
+      if (cell.from > end) add(Decoration.mark({ class: 'mu-table-pipe' }), end, cell.from)
+      const editing = active && selection.head >= cell.from && selection.head <= cell.to
+      if (cell.to > cell.from) {
+        const d = editing
+          ? Decoration.mark({
+              class: 'mu-table-cell mu-cell-editing',
+              attributes: { style: '--mu-cell:' + width + 'ch' },
+            })
+          : Decoration.replace({ widget: new Cell(cell.value, width, i === 0) })
+        add(d, cell.from, cell.to)
+      }
+      end = cell.to
+    }
+    if (line.to > end) add(Decoration.mark({ class: 'mu-table-pipe' }), end, line.to)
+  }
+}
+
+export function insertTable(view, rows = 2, cols = 2, range = view.state.selection.main) {
+  const { doc } = view.state,
+    before = doc.sliceString(Math.max(0, range.from - 2), range.from)
+  const prefix = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  const row = '|' + '  |'.repeat(cols)
+  const text = [row, '|' + ' --- |'.repeat(cols), ...Array(Math.max(0, rows - 1)).fill(row)].join('\n')
+  const after = doc.sliceString(range.to, Math.min(doc.length, range.to + 2))
+  const suffix = after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n'
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert: prefix + text + suffix },
+    selection: { anchor: range.from + prefix.length + 2 },
+    userEvent: 'input',
+    scrollIntoView: true,
+  })
+  view.focus()
+  return true
+}
+
+const chooseSize = StateEffect.define()
+const slashMenu = StateField.define({
+  create: () => null,
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(chooseSize)) return effect.value
+    if (!(tr.docChanged || tr.selection)) return value
+    const pos = tr.state.selection.main.head
+    const before = tr.state.doc.lineAt(pos)
+    const m = /(?:^|\s)(\/(?:[a-z]*|表格?))$/i.exec(before.text.slice(0, pos - before.from))
+    if (!m || !['table', '表格'].some((s) => s.startsWith(m[1].slice(1).toLowerCase()))) return null
+    if (!value && (!tr.isUserEvent('input.type') || m[1] !== '/')) return null
+    if (
+      containing(tr.state, pos, 'FencedCode') ||
+      containing(tr.state, pos, 'InlineCode') ||
+      containing(tr.state, pos, 'Table')
+    )
+      return null
+    return { from: pos - m[1].length, to: pos, rows: value?.rows ?? 2, cols: value?.cols ?? 2 }
+  },
+  provide(field) {
+    return showTooltip.from(field, (menu) =>
+      !menu
+        ? null
+        : {
+            pos: menu.from,
+            above: false,
+            create(view) {
+              const dom = document.createElement('div')
+              dom.className = 'mu-table-menu'
+              dom.setAttribute('role', 'group')
+              dom.setAttribute('aria-label', 'Insert table')
+              const label = dom.appendChild(document.createElement('div'))
+              label.textContent = 'Insert table · ' + menu.rows + ' × ' + menu.cols
+              const buttons = dom.appendChild(document.createElement('div'))
+              buttons.className = 'mu-table-sizes'
+              for (let r = 1; r <= 5; r++)
+                for (let c = 1; c <= 5; c++) {
+                  const button = buttons.appendChild(document.createElement('button'))
+                  button.type = 'button'
+                  button.setAttribute('aria-label', r + ' rows, ' + c + ' columns')
+                  button.classList.toggle('selected', r <= menu.rows && c <= menu.cols)
+                  button.onmousedown = (e) => e.preventDefault()
+                  button.onclick = () => insertTable(view, r, c, menu)
+                }
+              return { dom }
+            },
+          },
+    )
+  },
+})
+
+function slashKey(view, key) {
+  const menu = view.state.field(slashMenu)
+  if (!menu || view.composing) return false
+  if (key === 'Enter') return insertTable(view, menu.rows, menu.cols, menu)
+  let value = { ...menu }
+  if (key === 'Escape') value = null
+  else if (key === 'ArrowRight') value.cols = Math.min(5, value.cols + 1)
+  else if (key === 'ArrowLeft') value.cols = Math.max(1, value.cols - 1)
+  else if (key === 'ArrowDown') value.rows = Math.min(5, value.rows + 1)
+  else if (key === 'ArrowUp') value.rows = Math.max(1, value.rows - 1)
+  view.dispatch({ effects: chooseSize.of(value) })
+  return true
+}
+
+export const tableCommands = [
+  slashMenu,
+  Prec.highest(
+    keymap.of([
+      ...['Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].map((key) => ({
+        key,
+        run: (view) => slashKey(view, key),
+      })),
+      ...['Enter', 'Tab', 'Shift-Tab', 'Escape'].map((key) => ({ key, run: (view) => tableKey(view, key) })),
+    ]),
+  ),
+]
+
+function editGrid(view, table, at, column, action) {
+  const { rows, widths } = grid(view.state, table)
+  const row = rows[at],
+    last = rows.at(-1).line
+  const prefix = view.state.sliceDoc(row.line.from, row.start)
+  const changes = []
+  if (action === 'insertRowAbove' || action === 'insertRowBelow') {
+    const above = action === 'insertRowAbove' && at > 1
+    const anchor = above ? row : at === 0 ? rows[1] : row
+    const blank = prefix + '|' + '  |'.repeat(widths.length)
+    changes.push(
+      above
+        ? { from: anchor.line.from, insert: blank + '\n' }
+        : { from: anchor.line.to, insert: '\n' + blank },
+    )
+  } else if (action === 'deleteRow' && at !== 0) {
+    changes.push({ from: row.line.from - 1, to: row.line.to })
+  } else if (
+    (action === 'deleteColumn' && widths.length === 1) ||
+    (action === 'deleteRow' && at === 0 && rows.length === 2)
+  ) {
+    changes.push({ from: rows[0].line.from, to: last.to })
+  } else if (action === 'deleteRow') {
+    // Promote the first body row to the header, keeping the alignment line.
+    changes.push(
+      {
+        from: rows[0].start,
+        to: rows[0].line.to,
+        insert: view.state.sliceDoc(rows[2].start, rows[2].line.to),
+      },
+      { from: rows[2].line.from - 1, to: rows[2].line.to },
+    )
+  } else {
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i],
+        cells = r.cells.map((c) => view.state.sliceDoc(c.from, c.to))
+      while (cells.length < widths.length) cells.push('  ')
+      if (action === 'deleteColumn') cells.splice(column, 1)
+      else cells.splice(column + (action === 'insertColumnRight' ? 1 : 0), 0, i === 1 ? ' --- ' : '  ')
+      changes.push({ from: r.start, to: r.line.to, insert: '|' + cells.join('|') + '|' })
+    }
+  }
+  view.dispatch({ changes, userEvent: 'input', scrollIntoView: true })
+  view.focus()
+}
+
+export const tableMenu = EditorView.domEventHandlers({
+  contextmenu(event, view) {
+    const cellElement = event.target.closest?.('.mu-table-cell')
+    if (!cellElement) return false
+    const pos = view.posAtDOM(cellElement),
+      table = containing(view.state, pos + 1, 'Table')
+    if (!table) return false
+    const { rows } = grid(view.state, table)
+    const at = rows.findIndex((r) => r.line.from <= pos && r.line.to >= pos)
+    const column = rows[at]?.cells.findIndex((c) => c.from <= pos && pos <= c.to)
+    if (column == null || column < 0 || at === 1) return false
+    event.preventDefault()
+    const menu = document.createElement('div')
+    menu.className = 'mu-table-context'
+    menu.setAttribute('role', 'menu')
+    menu.setAttribute('aria-label', 'Table')
+    for (const [action, label] of [
+      ['insertRowAbove', 'Insert row above'],
+      ['insertRowBelow', 'Insert row below'],
+      ['deleteRow', 'Delete row'],
+      ['insertColumnLeft', 'Insert column left'],
+      ['insertColumnRight', 'Insert column right'],
+      ['deleteColumn', 'Delete column'],
+    ]) {
+      const button = menu.appendChild(document.createElement('button'))
+      button.type = 'button'
+      button.textContent = label
+      button.setAttribute('role', 'menuitem')
+      button.onclick = () => {
+        menu.hidePopover()
+        editGrid(view, table, at, column, action)
+      }
+    }
+    menu.popover = 'auto'
+    menu.style.left = event.clientX + 'px'
+    menu.style.top = event.clientY + 'px'
+    view.dom.appendChild(menu)
+    menu.showPopover()
+    const rect = menu.getBoundingClientRect()
+    menu.style.left = Math.max(0, Math.min(event.clientX, window.innerWidth - rect.width)) + 'px'
+    menu.style.top = Math.max(0, Math.min(event.clientY, window.innerHeight - rect.height)) + 'px'
+    menu.addEventListener('toggle', (e) => {
+      if (e.newState === 'closed') menu.remove()
+    })
+    return true
+  },
+})

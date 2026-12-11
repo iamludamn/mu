@@ -1,0 +1,259 @@
+.cm-editor .cm-content {
+  color: #37373e;
+  font-family:
+    'Mu Sans',
+    'Mu Han',
+    -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    sans-serif;
+  font-size: 15.5px;
+  line-height: 28px;
+  caret-color: #1d4ed8;
+  tab-size: 4;
+}
+.cm-editor .cm-cursor {
+  border-left-color: #1d4ed8;
+}
+.cm-editor .cm-line.mu-md-h1,
+.cm-editor .cm-line.mu-md-h2,
+.cm-editor .cm-line.mu-md-h3,
+.cm-editor .cm-line.mu-md-h4,
+.cm-editor .cm-line.mu-md-h5,
+.cm-editor .cm-line.mu-md-h6 {
+  color: #1e1e24;
+  font-weight: 700;
+}
+.mu-md-h1 {
+  font-size: 1.806em;
+  line-height: 1.286;
+}
+.mu-md-h2 {
+  font-size: 1.42em;
+  line-height: 1.455;
+}
+.mu-md-h3 {
+  font-size: 1.194em;
+  line-height: 1.514;
+}
+.mu-md-h4 {
+  font-size: 1.065em;
+  line-height: 1.455;
+}
+.mu-md-h5 {
+  font-size: 1em;
+  line-height: 1.548;
+}
+.mu-md-h6 {
+  font-size: 0.935em;
+  line-height: 1.379;
+}
+.mu-md-marker,
+.mu-md-url {
+  color: #777b84;
+}
+.mu-md-strong {
+  font-weight: 650;
+}
+.mu-md-em {
+  font-style: italic;
+}
+.mu-md-strike {
+  text-decoration: line-through;
+}
+.mu-md-link,
+.mu-link-target {
+  color: #2457a2;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.cm-line.mu-md-quote {
+  background: #f4f5f6;
+  text-align: center;
+  border-left: 2px solid #d8dadf;
+}
+.cm-line.mu-md-list {
+  text-indent: -1.05em;
+  padding-inline-start: calc(4px + 1.05em);
+}
+.cm-line.mu-md-quote.mu-md-list,
+.cm-line.mu-md-quote.mu-md-code {
+  text-align: start;
+}
+.mu-md-inline-code,
+.cm-line.mu-md-code,
+.cm-line.mu-md-fence {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.mu-md-inline-code {
+  background: #f0f1f2;
+  border-radius: 3px;
+}
+.cm-line.mu-md-code,
+.cm-line.mu-md-fence {
+  background: #f6f7f8;
+  font-size: 0.871em;
+  line-height: 1.49;
+  position: relative;
+}
+.cm-line.mu-md-code {
+  padding-inline-start: 3.4em;
+}
+.cm-line.mu-md-code::before {
+  content: attr(data-code-line);
+  position: absolute;
+  inset-inline-start: 0.3em;
+  width: 2em;
+  text-align: end;
+  color: #858a93;
+  user-select: none;
+}
+.cm-line.mu-md-fence {
+  color: #858a93;
+}
+.cm-line.mu-md-rule {
+  color: transparent;
+  background: linear-gradient(#d8dadf, #d8dadf) center / 100% 1px no-repeat;
+}
+.mu-md-task {
+  vertical-align: middle;
+  width: 14px;
+  height: 14px;
+  margin: 0 2px 2px 0;
+  accent-color: #40434a;
+  cursor: pointer;
+}
+.cm-line.mu-image-row {
+  text-align: center;
+}
+.mu-md-image {
+  max-width: 100%;
+  max-height: min(28rem, 50vh);
+  height: auto;
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+.cm-line.mu-table-row {
+  line-height: 1.5;
+  font-size: 0.84em;
+  text-align: start;
+}
+.mu-table-cell {
+  display: inline-block;
+  box-sizing: border-box;
+  width: var(--mu-cell);
+  max-width: 38ch;
+  padding: 2px 5px;
+  min-height: 1.65em;
+  border: 1px solid #d8dadf;
+  margin-inline-end: -1px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.mu-table-head .mu-table-cell {
+  background: #f4f5f6;
+  font-weight: 600;
+}
+.mu-table-pipe {
+  font-size: 0;
+}
+.mu-cell-editing {
+  outline: 1px solid #8497b3;
+  outline-offset: -1px;
+}
+.cm-line.mu-table-separator {
+  font-size: 1px;
+  line-height: 1px;
+  color: transparent;
+}
+.mu-table-menu {
+  padding: 8px;
+  background: white;
+  color: #30333a;
+  font: 13px system-ui;
+}
+.mu-table-sizes {
+  display: grid;
+  grid-template-columns: repeat(5, 17px);
+  gap: 3px;
+  margin-top: 6px;
+}
+.mu-table-sizes button {
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  background: white;
+  border: 1px solid #ccc;
+  border-radius: 2px;
+  padding: 0;
+}
+.mu-table-sizes button.selected,
+.mu-table-sizes button:hover {
+  background: #dbe7f6;
+  border-color: #7294b6;
+}
+.mu-table-context {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #d8dadf;
+  border-radius: 6px;
+  background: white;
+  color: #30333a;
+  box-shadow: 0 4px 16px #0002;
+}
+.mu-table-context button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  background: none;
+  border: none;
+  padding: 5px 10px;
+  border-radius: 3px;
+  font: 13px system-ui;
+  color: inherit;
+}
+.mu-table-context button:hover,
+.mu-table-context button:focus-visible {
+  background: #edf0f4;
+}
+
+.cm-line.mu-title-placeholder::after {
+  content: 'Title';
+  position: absolute;
+  inset-inline-start: 6px;
+  top: 0;
+  font: inherit;
+  font-weight: 700;
+  color: #97979b;
+  pointer-events: none;
+}
+.cm-line.mu-md-h1 {
+  padding-block: 12px 8px;
+}
+.cm-line.mu-md-h2 {
+  padding-block: 8px 6px;
+}
+.cm-line.mu-md-h3,
+.cm-line.mu-md-h4 {
+  padding-block: 4px;
+}
+.cm-content > .cm-line:first-child {
+  padding-top: 0;
+}
+.cm-content > .cm-line:last-child {
+  padding-bottom: 0;
+}
+.cm-line.mu-md-list:not(:first-child) {
+  padding-top: 4px;
+}
+
+.cm-line.mu-title-placeholder {
+  position: relative;
+}
+.mu-editor-parent .cm-content {
+  box-sizing: border-box;
+  padding-inline: 4px 12px;
+}

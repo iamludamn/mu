@@ -1,12 +1,12 @@
 # Mu
 
-Mu is a local-first Markdown notebook for desktop and iPad. The page typesets as you write. Every note is a UTF-8 `.md` file in a folder you choose, ready to open in another editor or keep in Git.
+Mu is a local-first Markdown notebook for macOS. The page typesets as you write. Every note is a UTF-8 `.md` file in a folder you choose, ready to open in another editor or keep in Git.
 
-[Download Mu](https://github.com/iamludamn/mu/releases/tag/v0.12.1) · [Packaging guide](docs/release.md)
+[Previous published release](https://github.com/iamludamn/mu/releases/tag/v0.12.1) · [Mac packaging guide](docs/release.md)
 
 ## Run on desktop
 
-The Electron desktop app, iPad app and browser use the same Go/WebAssembly editor. Electron provides the desktop window and starts a local Go workspace service. The service opens your Markdown folder, saves attachments, checks for conflicting edits and syncs with your notebook. The iPad app displays the editor in its system WebView.
+The macOS app uses Electron, a DOM interface and CodeMirror 6 with Lezer's Markdown grammar. Chromium handles text input and composition. The local Go service opens your Markdown folder, saves attachments, checks for conflicting edits and syncs with your notebook. The same web client also runs against the service in a browser. macOS is the currently maintained client platform.
 
 To run the desktop app from source, install Node.js 22.12 or later, Go 1.27.3 and Python 3. From the repository root:
 
@@ -148,7 +148,8 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Toggle the outline sidebar | `⌘⇧O` | `Ctrl+Shift+O` |
 | Create a note | `⌘N` | `Ctrl+N` |
 | Save now | `⌘S` | `Ctrl+S` |
-| Return to the library | `⌘\` | `Ctrl+\` |
+| Return to the library | `⌘[` | `Ctrl+[` |
+| Toggle the event timeline | `⌘\` | `Ctrl+\` |
 | Zoom out | `⌘−` | `Ctrl+-` |
 | Zoom in | `⌘+` or `⌘=` | `Ctrl++` or `Ctrl+=` |
 | Reset zoom to 100% | `⌘0` | `Ctrl+0` |
@@ -161,7 +162,7 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 
 The palette searches note titles and commands. Use the arrow keys to choose a result, Enter to open it, and Esc to dismiss. Zoom ranges from 75% to 200% and applies to the whole interface. Underline is saved as `<u>…</u>`.
 
-## Run on iPad
+## Previous iPad client
 
 On an Apple silicon Mac with Xcode and an iPadOS simulator installed, run these commands from the repository root. Use the name or UDID reported by `mygo devices`.
 
@@ -187,23 +188,23 @@ Tap the page to bring up the system keyboard. Notes appear in **Files → On My 
 
 ## Development checks
 
-The browser build prepares the patched MyGo workspace, compiles the WebAssembly client and stages the matching runtime and fonts for embedding. Rebuild the web client after editing its Go sources.
+The web build installs the locked client dependencies, bundles the editor and stages its fonts for the local workspace server.
 
 ```sh
 python3 scripts/build-web.py
-go mod tidy
+node --test internal/webeditor/*.test.js
 go vet ./...
 go test ./...
 go build -o bin/mdnote ./cmd/app
 ```
 
-On Linux with Xvfb and xdotool on the path, test real keyboard input, composition, save-on-close and relaunch using the packaged app:
+On the Mac, check the packaged editor in an isolated notebook and a hidden window:
 
 ```sh
-npm --prefix desktop run test:smoke -- --packaged "$PWD/dist/electron/Mu-linux-x64/Mu"
+python3 desktop/test/packaged-mac.py /Applications/Mu.app
 ```
 
-The [client performance comparison](scripts/bench-web/README.md) includes the native baseline, browser measurements and commands to repeat them.
+The [previous client benchmarks](scripts/bench-web/README.md) record the native and Go/WebAssembly implementations.
 
 ### Automatically update the development Mac
 

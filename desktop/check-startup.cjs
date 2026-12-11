@@ -1,15 +1,15 @@
 'use strict';
 
 const { app, BrowserWindow } = require('electron');
-const { realpathSync } = require('node:fs');
+const { realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
 const { startWorkspace, workspaceDir } = require('./helper.cjs');
 
-// A hidden window still gets Chromium compositor frames for the WASM editor.
+// A hidden window still gets Chromium compositor frames for the CodeMirror editor.
 // The activation policy keeps the process out of the Dock and prevents focus.
-async function checkStartup(configureSession) {
+async function checkStartup(configureSession, macWindowOptions) {
   app.setActivationPolicy('prohibited');
   const home = process.env.MU_STARTUP_CHECK_HOME;
   if (!home || process.env.HOME !== home || process.env.CFFIXED_USER_HOME !== home ||
@@ -30,33 +30,152 @@ async function checkStartup(configureSession) {
   try {
     const url = await workspace.ready;
     win = new BrowserWindow({
+      ...macWindowOptions,
       show: false, focusable: false, paintWhenInitiallyHidden: true,
       width: 900, height: 700,
-      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, backgroundThrottling: false },
+      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true,
+        ...macWindowOptions.webPreferences, backgroundThrottling: false },
     });
     const contents = win.webContents;
     configureSession(contents, url);
     await win.loadURL(url);
-    const deadline = Date.now() + 18000;
-    while (!await contents.executeJavaScript(
-      'typeof window.muFinishEditing === "function" && !!document.querySelector("textarea[inputmode=text]")'
-    )) {
-      if (Date.now() >= deadline) throw Error('The packaged Mu editor did not initialize.');
-      await delay(80);
+    await waitFor(contents, '!!document.querySelector(\'.cm-content[contenteditable="true"] .cm-line:last-child\') && typeof window.muFinishWindow === "function"');
+    if (app.commandLine.hasSwitch('mu-capture-toolbar')) {
+      const screenshot = await contents.capturePage({ x: 0, y: 0, width: win.getContentBounds().width, height: 160 }, { stayHidden: true });
+      writeFileSync(path.join(home, 'toolbar.png'), screenshot.toPNG());
     }
-    const error = await contents.executeJavaScript(`(() => {
-      const input = document.querySelector("textarea[inputmode=text]");
-      input.focus();
-      input.dispatchEvent(new InputEvent("beforeinput", {
-        bubbles: true, cancelable: true, inputType: "insertText", data: "StartupProbe"
-      }));
-      return window.muFinishWindow();
-    })()`);
-    if (error) throw Error(String(error));
+    contents.debugger.attach();
+    try {
+      await checkEditing(contents);
+      await checkToolbar(win);
+      await checkNewNote(contents);
+    } finally {
+      contents.debugger.detach();
+    }
   } finally {
     await workspace.stop();
     if (win && !win.isDestroyed()) win.destroy();
   }
+}
+
+async function waitFor(contents, condition) {
+  const deadline = Date.now() + 18000;
+  while (!await contents.executeJavaScript(condition)) {
+    if (Date.now() >= deadline) throw Error('Timed out waiting for ' + condition);
+    await delay(80);
+  }
+}
+
+async function click(contents, x, y, modifiers = 0) {
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await contents.debugger.sendCommand('Input.dispatchMouseEvent', { type, x, y, modifiers, button: 'left', clickCount: 1 });
+  }
+}
+
+async function key(contents, name, keyCode, modifiers = 0, text = '') {
+  const code = /^[a-z]$/.test(name) ? 'Key' + name.toUpperCase() : name;
+  const params = { key: name, code, modifiers, windowsVirtualKeyCode: keyCode };
+  await contents.debugger.sendCommand('Input.dispatchKeyEvent', { ...params, type: 'keyDown', text });
+  await contents.debugger.sendCommand('Input.dispatchKeyEvent', { ...params, type: 'keyUp' });
+}
+
+async function checkEditing(contents) {
+  await waitFor(contents, 'document.querySelector(".cm-line:last-child")?.textContent === "Ready."');
+  const point = await contents.executeJavaScript(`(() => {
+    const line = document.querySelector('.cm-line:last-child');
+    const range = document.createRange();
+    range.selectNodeContents(line);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.right + 1, y: rect.top + rect.height / 2 };
+  })()`);
+  await click(contents, point.x, point.y);
+  const send = (method, params) => contents.debugger.sendCommand('Input.' + method, params);
+  await send('insertText', { text: ' Keyboard' });
+  await key(contents, 'Enter', 13, 0, '\r');
+  for (const text of ['zhong', '中文']) {
+    await send('imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  }
+  await send('insertText', { text: '中文' });
+  await waitFor(contents, 'document.querySelector(".cm-line:last-child")?.textContent === "中文"');
+  await key(contents, 'ArrowLeft', 37, 8);
+  await key(contents, 'ArrowLeft', 37, 8);
+  await waitFor(contents, 'window.getSelection()?.toString() === "中文"');
+  await send('insertText', { text: '已存。' });
+  const wrap = '在同一段写中英文 editor feedback。'.repeat(16);
+  await send('insertText', { text: wrap });
+  const caret = () => contents.executeJavaScript(`(() => {
+    const line = document.querySelector('.cm-line:last-child');
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.setStart(selection.focusNode, selection.focusOffset);
+    range.collapse(true);
+    const y = range.getBoundingClientRect().top - line.getBoundingClientRect().top;
+    range.setStart(line, 0);
+    return { y, offset: range.toString().length };
+  })()`);
+  const end = await caret();
+  await key(contents, 'ArrowUp', 38, 8);
+  const above = await caret();
+  if (end.y - above.y < 5 || above.offset < 3 || above.offset >= end.offset ||
+      !await contents.executeJavaScript('window.getSelection().toString().length > 0')) {
+    throw Error('Shift-Up did not extend the selection onto the preceding visual line.');
+  }
+  await key(contents, 'ArrowDown', 40, 8);
+  const restored = await caret();
+  if (Math.abs(restored.y - end.y) > 1 || restored.offset !== end.offset ||
+      !await contents.executeJavaScript('window.getSelection().isCollapsed')) {
+    throw Error('Shift-Down did not return to the original position on the wrapped line.');
+  }
+  const start = await contents.executeJavaScript(`(() => {
+    const text = document.createTreeWalker(document.querySelector('.cm-line:last-child'), NodeFilter.SHOW_TEXT).nextNode();
+    const r = document.createRange();
+    r.setStart(text, 3);
+    r.collapse(true);
+    const rect = r.getBoundingClientRect();
+    return { x: rect.left, y: rect.top + rect.height / 2 };
+  })()`);
+  await click(contents, start.x, start.y, 8);
+  if (await contents.executeJavaScript('window.getSelection().toString()') !== wrap) {
+    throw Error('Shift-click did not select the wrapped text exactly.');
+  }
+  await key(contents, 'Backspace', 8);
+  const error = await contents.executeJavaScript('window.muFinishWindow()');
+  if (error) throw Error(String(error));
+}
+
+async function checkToolbar(win) {
+  const contents = win.webContents;
+  const outer = win.getBounds();
+  const inner = win.getContentBounds();
+  if (Math.abs(outer.height - inner.height) > 1 || Math.abs(outer.y - inner.y) > 1) {
+    throw Error('The system title bar still occupies a separate row.');
+  }
+  await waitFor(contents, '!!document.querySelector(\'[aria-label="Back to library"]\')');
+  const back = await contents.executeJavaScript(`(() => {
+    const rect = document.querySelector('[aria-label="Back to library"]').getBoundingClientRect();
+    const css = getComputedStyle(document.documentElement);
+    return { left: rect.left, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+      inset: parseFloat(css.getPropertyValue('--mygo-titlebar-inset-left')),
+      height: parseFloat(css.getPropertyValue('--mygo-titlebar-height')) };
+  })()`);
+  if (!(back.inset >= 60 && back.left >= back.inset && back.height > 0 && Math.abs(back.y - back.height / 2) <= 1)) {
+    throw Error('The editor toolbar does not align with the window buttons: ' + JSON.stringify(back));
+  }
+  await click(contents, back.x, back.y);
+  await waitFor(contents, 'document.querySelector(\'input[type="search"]\')?.checkVisibility()');
+}
+
+async function checkNewNote(contents) {
+  await key(contents, 'n', 78, 4);
+  await waitFor(contents, 'document.activeElement?.matches(".cm-content") && document.activeElement.checkVisibility()');
+  await contents.debugger.sendCommand('Input.insertText', { text: '根目录新笔记' });
+  await key(contents, 'Enter', 13, 0, '\r');
+  await contents.debugger.sendCommand('Input.insertText', { text: '正文。' });
+  await key(contents, 's', 83, 4);
+  // Finish the actual pending navigation/save (including the untitled rename)
+  // before the outer test shuts the isolated workspace down.
+  const error = await contents.executeJavaScript('window.muFinishWindow()');
+  if (error) throw Error(String(error));
 }
 
 module.exports = { checkStartup };

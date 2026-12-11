@@ -16,7 +16,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"path"
 	"strings"
 	"time"
 
@@ -26,7 +25,7 @@ import (
 	"github.com/iamludamn/mu/internal/webworkspace"
 )
 
-//go:embed assets
+//go:embed assets/client
 var assets embed.FS
 
 type Host struct {
@@ -35,7 +34,7 @@ type Host struct {
 }
 
 func Start(workspace *webworkspace.Workspace, address string) (*Host, error) {
-	if _, err := assets.Open("assets/app.wasm"); err != nil {
+	if _, err := fs.Stat(assets, "assets/client/app.js"); err != nil {
 		return nil, errors.New("browser client missing: run python3 scripts/build-web.py before building Mu")
 	}
 	host, _, err := net.SplitHostPort(address)
@@ -48,7 +47,7 @@ func Start(workspace *webworkspace.Workspace, address string) (*Host, error) {
 	}
 	addr := l.Addr().String()
 	prefix := "/" + rand.Text() + "/"
-	files, _ := fs.Sub(assets, "assets")
+	files, _ := fs.Sub(assets, "assets/client")
 	server := &http.Server{Handler: routes(workspace, addr, prefix, files), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	h := &Host{"http://" + addr + prefix, server}
 	go func() {
@@ -108,6 +107,20 @@ func routes(ws *webworkspace.Workspace, host, prefix string, files fs.FS) http.H
 				return
 			}
 			imageResponse(w, r)
+		case "attachment":
+			if r.Method != http.MethodGet {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			data, err := ws.Files.ReadImage(r.URL.Query().Get("path"))
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", "attachment")
+			w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+			_, _ = w.Write(data)
 		default:
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				w.WriteHeader(http.StatusMethodNotAllowed)
@@ -125,12 +138,9 @@ func routes(ws *webworkspace.Workspace, host, prefix string, files fs.FS) http.H
 					return
 				}
 			}
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' blob:; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 			if name != "" && name != "index.html" {
 				w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-			}
-			if path.Ext(name) == ".wasm" {
-				w.Header().Set("Content-Type", "application/wasm")
 			}
 			static.ServeHTTP(w, r)
 		}

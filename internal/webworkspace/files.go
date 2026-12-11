@@ -47,6 +47,12 @@ func StoreRPC(files *store.Store, op string, payload json.RawMessage) (any, erro
 		return nil, files.Mkdir(q.Path)
 	case "store.nameUntitled":
 		return files.RenameUntitled(q.Path, q.Text)
+	case "store.finishTitle":
+		title := store.FirstHeadingTitle(q.Text)
+		if title == "" || !store.IsUntitled(q.Path) {
+			return q.Path, nil
+		}
+		return files.RenameUntitled(q.Path, title)
 	case "store.rename":
 		return nil, files.Rename(q.Path, q.To)
 	case "store.delete":

@@ -1,0 +1,54 @@
+.mu-timeline {
+  overflow: auto;
+  height: 100%;
+  padding: 8px 18px 24px;
+  box-sizing: border-box;
+  color: #414348;
+  font-size: 12.5px;
+}
+.mu-timeline article { display: grid; gap: 4px; margin-bottom: 23px; }
+.mu-timeline article time, .mu-timeline-empty { color: #72757a; font-size: 11px; }
+.mu-timeline article p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.mu-timeline article button {
+  color: inherit; background: none; border: 0; padding: 0; text-align: left;
+  font: inherit; cursor: pointer; overflow-wrap: anywhere;
+}
+.mu-timeline article button:hover { text-decoration: underline; }
+.mu-comment-highlight { background-color: #fbde6c6b; }
+.mu-comment-trigger {
+  position: fixed; z-index: 18; height: 26px; padding: 0 9px; border-radius: 6px;
+  border: 1px solid #d7d7d9; background: white; color: #38393c; font: inherit;
+  font-size: 12px; cursor: pointer; box-shadow: 0 2px 6px #16161a1a;
+}
+.mu-comment-trigger[hidden], .mu-timeline[hidden] { display: none; }
+.mu-collab-dialog {
+  width: min(400px, 88vw); max-height: 85vh; padding: 19px;
+  border: 1px solid #d4d4d7; border-radius: 10px; background: #fff;
+  color: #37383c; box-shadow: 0 7px 24px #17171d20; font: inherit;
+}
+.mu-collab-dialog::backdrop { background: #19191d32; }
+.mu-collab-dialog h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+.mu-collab-dialog p, .mu-collab-dialog label { font-size: 13px; overflow-wrap: anywhere; }
+.mu-collab-dialog label { display: block; margin: 9px 0; }
+.mu-collab-dialog textarea, .mu-collab-dialog input {
+  width: 100%; box-sizing: border-box; border: 1px solid #d9d9db; border-radius: 5px;
+  padding: 7px 9px; margin-top: 4px; background: white; color: inherit; font: inherit;
+}
+.mu-collab-dialog textarea { min-height: 58px; resize: vertical; }
+.mu-collab-dialog blockquote {
+  margin: 0 0 12px; padding-left: 8px; border-left: 2px solid #ddd;
+  max-height: 15vh; overflow: auto; white-space: pre-wrap; color: #66696c;
+}
+.mu-collab-dialog footer { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.mu-collab-dialog footer button { font: inherit; font-size: 12px; border: 1px solid #dbdbde; background: #fafafa; border-radius: 5px; padding: 5px 9px; color: inherit; cursor: pointer; }
+.mu-collab-dialog footer button:disabled { opacity: 0.45; cursor: default; }
+.mu-cloud-message:empty, .mu-cloud-status:empty { display: none; }
+.mu-change-review { width: min(680px, 90vw); }
+.mu-changes { max-height: 63vh; overflow: auto; }
+.mu-changes pre, .mu-changes del, .mu-changes ins {
+  display: block; margin: 0; padding: 2px 8px; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: #646670; font: inherit; font-size: 13px; line-height: 1.5;
+}
+.mu-changes pre { opacity: .7; }
+.mu-changes ins { background: #e4f4e7; color: #274e34; text-decoration: none; }
+.mu-changes del { background: #f9e8e7; color: #864740; }

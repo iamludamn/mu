@@ -9,6 +9,25 @@ const origin = new URL(process.env.MU_PUBLIC_URL).origin;
 const resource = origin + '/mcp';
 const ownerKey = (await readFile(process.env.MU_OWNER_KEY_FILE, 'utf8')).trim();
 const syncKey = (await readFile(process.env.MU_SYNC_TOKEN_FILE, 'utf8')).trim();
+const browserOrigin = 'https://web.example.test';
+const preflight = await fetch(origin + '/v1/note', {method: 'OPTIONS', headers: {
+  Origin: browserOrigin, 'Access-Control-Request-Method': 'PUT',
+  'Access-Control-Request-Headers': 'authorization, content-type, if-match, if-none-match, mu-workspace',
+}});
+assert.equal(preflight.status, 204);
+assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
+assert.equal(preflight.headers.get('access-control-allow-credentials'), null);
+assert.match(preflight.headers.get('access-control-allow-methods'), /\bPUT\b/);
+const allowed = preflight.headers.get('access-control-allow-headers').toLowerCase().split(/,\s*/);
+for (const header of ['authorization', 'content-type', 'if-match', 'if-none-match', 'mu-workspace']) {
+  assert.ok(allowed.includes(header));
+}
+const anonymous = await fetch(origin + '/v1/notes', {headers: {Origin: browserOrigin}});
+assert.equal(anonymous.status, 401);
+assert.equal(anonymous.headers.get('access-control-allow-origin'), '*');
+const crossMcp = await fetch(resource, {method: 'POST', headers: {Origin: browserOrigin}});
+assert.equal(crossMcp.status, 403);
+assert.equal(crossMcp.headers.get('access-control-allow-origin'), null);
 const protectedInfo = await fetch(resource, {method: 'POST'});
 assert.equal(protectedInfo.status, 401);
 assert.match(protectedInfo.headers.get('WWW-Authenticate'), /resource_metadata/);
@@ -137,11 +156,15 @@ try {
   assert.equal((await read()).content, payload.replace('Noon', 'Evening'));
   const url = new URL('/v1/note', origin);
   url.searchParams.set('path', path);
-  const synced = await fetch(url, {headers: {Authorization: 'Bearer ' + syncKey}});
+  const headers = {Authorization: 'Bearer ' + syncKey, Origin: browserOrigin};
+  const synced = await fetch(url, {headers});
   assert.equal(synced.status, 200);
+  assert.equal(synced.headers.get('access-control-expose-headers'), 'ETag');
+  assert.equal(synced.headers.get('etag'), '"' + edited.revision + '"');
   assert.equal(await synced.text(), payload.replace('Noon', 'Evening'));
-  const external = await fetch(url, {method: 'PUT', headers: {Authorization: 'Bearer ' + syncKey, 'If-Match': '"' + edited.revision + '"'}, body: 'From sync'});
+  const external = await fetch(url, {method: 'PUT', headers: {...headers, 'If-Match': synced.headers.get('etag')}, body: 'From sync'});
   assert.equal(external.status, 204);
+  assert.equal(external.headers.get('access-control-allow-origin'), '*');
   await mustFail(editor, 'edit_note', {...edit, revision: edited.revision});
   assert.equal((await read()).content, 'From sync');
   await mustFail(editor, 'delete_note', {path, revision: (await read()).revision});

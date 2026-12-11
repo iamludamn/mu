@@ -3,7 +3,7 @@ import {drawSelection, EditorView, keymap, layer, placeholder, RectangleMarker, 
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {ensureSyntaxTree} from '@codemirror/language';
 import {markdownExtensions} from './markdown.js';
-import {LineEndings, imageURL, rpc} from './workspace.js';
+import {LineEndings, browserNotebook, imageURL, rpc} from './workspace.js';
 import {playSound} from './sound.js';
 import {pastedParts, savePastedImages} from './pictures.js';
 
@@ -135,7 +135,7 @@ export class NoteEditor {
     return true;
   }
   async insertImages(parts, marker) {
-    const markdown = await savePastedImages(rpc, this.path, parts);
+    const markdown = await savePastedImages(rpc, this.path, parts, browserNotebook);
     const {from, to} = marker;
     const {doc} = this.view.state;
     const prefix = from && doc.lineAt(from).from !== from ? '\n\n' : '';

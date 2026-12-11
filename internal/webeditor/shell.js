@@ -153,7 +153,9 @@ export function createShell(root, actions) {
   logo.src = wordmark; logo.alt = "Mu";
   const cloud = actionButton("Cloud sync", "cloud", () => run("cloud"));
   const settings = actionButton("Settings", "settings", e => settingsMenu(e.currentTarget));
-  libraryHeader.append(logo, node("span", "mu-spacer"), cloud, settings);
+  libraryHeader.append(logo, node("span", "mu-spacer"));
+  if (actions.cloud) libraryHeader.append(cloud);
+  libraryHeader.append(settings);
   const filters = node("div", "mu-filters");
   const switcher = node("div", "mu-layout-switch");
   const list = actionButton("List", "list", () => run("setSession", { list: true }));
@@ -188,7 +190,7 @@ export function createShell(root, actions) {
   sheet.setAttribute("aria-label", "Note sheet");
   const nav = node("nav", "mu-note-nav mu-drag");
   const back = actionButton("Back to library", "back", () => run("home"));
-  const copy = actionButton("Copy file path", "copy", async () => {
+  const copy = actionButton(actions.importMarkdown ? "Copy note link" : "Copy file path", "copy", async () => {
     try {
       await actions.copyPath();
       copy.replaceChildren(icon("check"));
@@ -253,6 +255,21 @@ export function createShell(root, actions) {
   workspace.append(outline, sheet, closeTimeline, timelineParent, timelineEdge);
   library.prepend(banner);
   root.replaceChildren(library, workspace);
+  const importPicker = node("input");
+  if (actions.importMarkdown) {
+    importPicker.type = "file";
+    importPicker.accept = ".md,.markdown";
+    importPicker.multiple = true;
+    importPicker.hidden = true;
+    importPicker.setAttribute("aria-label", "Import Markdown");
+    root.append(importPicker);
+    importPicker.addEventListener("change", () => {
+      const files = Array.from(importPicker.files);
+      importPicker.value = "";
+      const folder = model.home ? model.folder : model.current.split("/").slice(0,-1).join("/");
+      if (files.length) run("importMarkdown", files, folder || "");
+    });
+  }
   function swipe(element, minimum, finish) {
     let start = null;
     element.addEventListener("pointerdown", event => {
@@ -373,12 +390,16 @@ export function createShell(root, actions) {
   function allNotes() { return (model.allEntries || model.entries || []).filter(e => !e.Dir); }
   function picker(anchor) {
     const recent = allNotes().slice().sort((a,b) => new Date(b.Modified) - new Date(a.Modified));
-    menu(anchor, [["New note", () => run("newNote", model.folder || "")], null,
+    const rows = [["New note", () => run("newNote", model.folder || "")]];
+    if (actions.exportMarkdown) rows.push(["Export Markdown", () => run("exportMarkdown", model.current)]);
+    menu(anchor, [...rows, null,
       ...recent.map(entry => [noteTitle(entry), () => run("open", entry.Path), entry.Path === model.current, dateInfo(entry.Modified).menuStamp])], null, true);
   }
   function settingsMenu(anchor) {
-    menu(anchor, [["Keyboard sound", sounds.map(name =>
-      [name, () => run("setSession", {keySound: name}), name === model.session.keySound])]]);
+    const rows = [["Keyboard sound", sounds.map(name =>
+      [name, () => run("setSession", {keySound: name}), name === model.session.keySound])]];
+    if (actions.importMarkdown) rows.push(null, ["Import Markdown…", () => importPicker.click()]);
+    menu(anchor, rows);
   }
   function folderMenu(anchor) {
     const folders = model.folders || (model.allEntries || model.entries || []).filter(e => e.Dir).map(e => e.Path);
@@ -521,7 +542,9 @@ export function createShell(root, actions) {
         const choices = query ? recent : recent.filter(e => model.home || e.Path !== model.current).slice(0,3);
         for (const e of choices) add(noteTitle(e), e.Path.split("/").slice(0,-1).join("/"), () => run("open", e.Path), "document", e.Path);
         add("New note", shortcut("N"), () => run("newNote", model.folder || ""), "compose");
+        if (actions.importMarkdown) add("Import Markdown…", "", () => importPicker.click(), "document", "导入");
         if (!model.home) {
+          if (actions.exportMarkdown) add("Export Markdown", "", () => run("exportMarkdown", model.current), "document", "下载 导出");
           add("Insert table", "", () => run("insertTable"), "compose", "表格 插入表格");
           add("Back to library", shortcut("["), () => run("home"), "home");
           add("Toggle outline sidebar", shortcut("⇧O"), toggleOutline, "outline");
@@ -529,7 +552,7 @@ export function createShell(root, actions) {
           add("Format CJK spacing", "", () => run("formatCJK"), "compose", "中英文空格 排版 格式化");
         }
         add("Keyboard sound", (model.session.keySound || "Off") + " ›", openSounds, "settings", "键盘声 音效");
-        add("Cloud sync", "", () => run("cloud"), "cloud", "settings");
+        if (actions.cloud) add("Cloud sync", "", () => run("cloud"), "cloud", "settings");
       }
       if (soundPage || query) for (const name of sounds) {
         if (!soundPage && name === model.session.keySound) continue;
@@ -594,7 +617,12 @@ export function createShell(root, actions) {
         button.append(node("span", "mu-preview", entry.Excerpt));
       }
     }
-    const rows = () => [["Rename", () => pathForm("rename", entry.Path)], ["Delete…", () => pathForm("remove", entry.Path)]];
+    const rows = () => {
+      const actionsForNote = [["Rename", () => pathForm("rename", entry.Path)]];
+      if (actions.exportMarkdown) actionsForNote.push(["Export Markdown", () => run("exportMarkdown", entry.Path)]);
+      actionsForNote.push(["Delete…", () => pathForm("remove", entry.Path)]);
+      return actionsForNote;
+    };
     const extra = actionButton(entry.Path + " actions", "more", e => menu(e.currentTarget, rows()));
     extra.classList.add("mu-card-more");
     card.addEventListener("contextmenu", e => { e.preventDefault(); menu(extra, rows(), {x: e.clientX, y: e.clientY}); });

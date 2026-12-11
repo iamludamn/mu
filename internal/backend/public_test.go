@@ -62,3 +62,59 @@ func TestPublicNotebookThroughTLSProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserNotebookSync(t *testing.T) {
+	n, err := Open(filepath.Join(t.TempDir(), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	handler := n.Handler("test")
+	request := func(method, path, auth string, headers map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader("# Hello\n"))
+		req.Header.Set("Origin", "https://web.example.test")
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		if auth != "" {
+			req.Header.Set("Authorization", "Bearer "+auth)
+		}
+		for key, value := range headers {
+			req.Header.Set(key, value)
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, tc := range []struct{ path, method string }{
+		{"/v1/notes", "GET"}, {"/v1/note", "PUT"}, {"/v1/note", "DELETE"}, {"/v1/rename", "POST"},
+	} {
+		pre := request("OPTIONS", tc.path, "", map[string]string{"Access-Control-Request-Method": tc.method,
+			"Access-Control-Request-Headers": "authorization, content-type, if-match, if-none-match, mu-workspace"})
+		if pre.Code != 204 || pre.Header().Get("Access-Control-Allow-Origin") != "*" || pre.Header().Get("Access-Control-Allow-Credentials") != "" ||
+			!strings.Contains(pre.Header().Get("Access-Control-Allow-Methods"), tc.method) ||
+			pre.Header().Get("Access-Control-Allow-Headers") != "Authorization, Content-Type, If-Match, If-None-Match, Mu-Workspace" {
+			t.Fatalf("preflight %s %s: %d %#v", tc.method, tc.path, pre.Code, pre.Header())
+		}
+	}
+	const path = "/v1/note?path=Web.md"
+	for _, token := range []string{"", "wrong"} {
+		if rec := request("PUT", path, token, nil); rec.Code != 401 || rec.Header().Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("expected readable unauthorized response, got %d", rec.Code)
+		}
+	}
+	create := map[string]string{"Mu-Workspace": n.id, "If-None-Match": "*"}
+	written := request("PUT", path, "test", create)
+	if written.Code != 204 || written.Header().Get("ETag") == "" || written.Header().Get("Access-Control-Expose-Headers") != "ETag" {
+		t.Fatalf("write: %d %#v", written.Code, written.Header())
+	}
+	if stale := request("PUT", path, "test", create); stale.Code != 412 || stale.Header().Get("Access-Control-Allow-Origin") != "*" {
+		t.Fatalf("expected readable conflict, got %d", stale.Code)
+	}
+	if rec := request("DELETE", path, "test", map[string]string{"Mu-Workspace": n.id, "If-Match": written.Header().Get("ETag")}); rec.Code != 204 {
+		t.Fatalf("conditional delete: %d", rec.Code)
+	}
+	for _, path := range []string{"/mcp", "/v1/webhook", "/v1/events"} {
+		if rec := request("POST", path, "test", nil); rec.Code != 403 || rec.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Fatalf("unexpected browser access to %s: %d", path, rec.Code)
+		}
+	}
+}

@@ -366,7 +366,7 @@ export function createCollaboration({ rpc, path, editor, editorParent, flush, re
         if (cloud.Profile) form.append(tag('p', 'Configured by Mu/sync.json. Restart Mu after changing it.'))
         form.append(cloudStatus)
       } else {
-        form.append(tag('p', 'Connect this folder to a Mu notebook to sync its Markdown notes.'))
+        form.append(tag('p', 'Use the same server URL and token on each device to sync your Markdown notes.'))
         url.type = 'url'; url.value = cloud.URL || ''; url.placeholder = 'https://notes.example.com'
         token.type = 'password'; token.autocomplete = 'off'; token.placeholder = 'Bearer token'
         for (const [name, input] of [['Server URL', url], ['Bearer token', token]]) {

@@ -4,19 +4,35 @@ import {createShell} from './shell.js';
 import {createCollaboration} from './collaboration.js';
 import {NoteEditor} from './editor.js';
 import {formatCJKSpacing, insertTable} from './markdown.js';
-import {Catalog, rpc, imageURL, relativeFile, startupGeometry} from './workspace.js';
+import {browserNotebook, Catalog, rpc, imageURL, relativeFile, startupGeometry} from './workspace.js';
+import {downloadMarkdown, importMarkdownFiles} from './browser-markdown.js';
 import {createRecovery} from './recovery.js';
 import {previewImage} from './pictures.js';
 import {playSound, prepareSound} from './sound.js';
 
 async function start() {
+  if (browserNotebook && !globalThis.isSecureContext) {
+    throw Error('Open Mu over HTTPS or on localhost to use browser storage and cloud sync.');
+  }
   startupGeometry();
   const boot = await rpc('workspace.open');
-  const recovery = await createRecovery(boot.Directory, rpc);
+  const recovery = await createRecovery(boot.Directory, rpc, globalThis, {beacon:!browserNotebook});
   const recovered = await recovery.restore();
   const session = {...boot.Session};
   const catalog = new Catalog();
   await catalog.refresh();
+  const noteHash = path => path ? '#note=' + encodeURIComponent(path) : '#library';
+  const linkedPath = () => new URLSearchParams(location.hash.slice(1)).get('note');
+  if (browserNotebook && location.hash) {
+    const path = linkedPath();
+    if (path && !catalog.entries.has(path) && boot.State.Cloud.Connected) {
+      try { await rpc('cloud.sync'); await catalog.refresh(); }
+      catch (error) { recovered.push(error.message); }
+    }
+    session.home = !path || !catalog.entries.has(path) || catalog.entries.get(path).Dir;
+    if (!session.home) session.current = path;
+    else if (path) recovered.push('Note not found in this browser notebook: ' + path);
+  }
   const initialText = !session.home && session.current && catalog.entries.has(session.current)
     ? await rpc('store.read', {path:session.current}) : undefined;
   const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, reviewing: false,
@@ -69,7 +85,8 @@ async function start() {
       await rpc('timeline.delete', {Path:path});
       await catalog.refresh(); render(); await updateSession();
     }),
-    copyPath: async () => navigator.clipboard.writeText(await rpc('store.notePath', {path:note.path})),
+    copyPath: async () => navigator.clipboard.writeText(browserNotebook
+      ? new URL(noteHash(note.path), location.href).href : await rpc('store.notePath', {path:note.path})),
     jump(line) {
       if (!note || line < 1 || line > note.view.state.doc.lines) return;
       note.view.dispatch({effects:EditorView.scrollIntoView(note.view.state.doc.line(line).from, {y:'start'})});
@@ -105,6 +122,20 @@ async function start() {
     }),
     retry: () => save(),
   };
+  if (browserNotebook) {
+    actions.importMarkdown = (files, folder) => navigate(async () => {
+      await finish();
+      const paths = await importMarkdownFiles(files, folder, rpc);
+      await catalog.refresh();
+      if (paths.length === 1) await openNote(paths[0]);
+      else { model.folder = folder || ''; model.query = ''; await goHome(); }
+    });
+    actions.exportMarkdown = async path => {
+      const current = note?.path === path ? note : null;
+      if (current) await Promise.all(Array.from(current.pastes, marker => marker.done));
+      downloadMarkdown(path, current ? current.text() : await rpc('store.read', {path}));
+    };
+  }
   const shell = createShell(root, actions);
   function report(error) { shell.showError(error); }
   function attempt(operation) { return Promise.resolve().then(operation).catch(report); }
@@ -138,12 +169,21 @@ async function start() {
     lastContext = key;
     void rpc('workspace.edit', {...edit, Client:client, Seq:++seq}).catch(() => { lastContext = ''; });
   }
-  function navigate(operation) {
+  function updateRoute(method) {
+    if (!browserNotebook) return;
+    const hash = noteHash(model.home ? '' : model.current);
+    if (location.hash !== hash) history[method](null, '', hash);
+  }
+  function navigate(operation, method = 'pushState') {
     const task = navigation.then(async () => {
       const previous = note, wasHome = model.home;
       busy = true;
       shell.editorParent.inert = true;
-      try { return await operation(); }
+      try {
+        const value = await operation();
+        updateRoute(method);
+        return value;
+      }
       finally {
         shell.editorParent.inert = false; busy = false;
         if (!model.home && !document.querySelector('dialog[open]') &&
@@ -235,6 +275,7 @@ async function start() {
       if (path === old) return;
       draft.path = path;
       if (note === draft) model.current = path;
+      if (browserNotebook && location.hash === noteHash(old)) updateRoute('replaceState');
       await rpc('timeline.rename', {Path:old,To:path});
       await catalog.refresh(); collab.noteChanged(); render(); editContext();
       await updateSession();
@@ -269,7 +310,7 @@ async function start() {
     }
   }
   collab = createCollaboration({rpc, path:() => !model.home && note ? note.path : '',
-    editor:() => model.home ? null : note?.view, editorParent:shell.editorParent, flush:save, report,
+    editor:() => model.home ? null : note?.view, editorParent:shell.editorParent, flush:browserNotebook ? finish : save, report,
     restoreSnapshot:raw => note.restoreSnapshot(raw),
     freeze:id => { frozen = id; model.reviewing = !!id; editContext(); render(); },
     onUnread:unread => { if (unread !== model.unreadAgent) { model.unreadAgent = unread; render(); } },
@@ -289,6 +330,21 @@ async function start() {
     render();
   }
   prepareSound(session.keySound);
+  if (browserNotebook) {
+    void rpc('cloud.sync').catch(() => {}); // Use cached notes while the cloud is offline.
+    navigator.serviceWorker?.register('./sw.js').catch(() => {});
+    updateRoute('replaceState');
+    window.addEventListener('hashchange', () => {
+      const target = linkedPath();
+      void navigate(async () => {
+        if (!target) return goHome();
+        await catalog.refresh();
+        if (catalog.entries.has(target) && !catalog.entries.get(target).Dir) return openNote(target);
+        await goHome();
+        report('Note not found in this browser notebook: ' + target);
+      }, 'replaceState').catch(error => { updateRoute('replaceState'); report(error); });
+    });
+  }
   if (recovered.length) shell.showError(recovered.join('\n'));
   async function poll() {
     if (busy) return;
@@ -354,7 +410,7 @@ async function start() {
     if (key === 'k' && !event.shiftKey) shell.openPalette();
     else if (key === 's' && !event.shiftKey) window.muMenuAction('save');
     else if (key === 'n' && !event.shiftKey) window.muMenuAction('new');
-    else if (key === '[' && !event.shiftKey) void attempt(actions.home);
+    else if (key === '[' && !event.shiftKey && !browserNotebook) void attempt(actions.home);
     else if (key === '\\' && !event.shiftKey && !model.home) actions.toggleCollab();
     else if (key === 'm' && event.shiftKey && !model.home) collab.comment();
     else if (key === 'o' && event.shiftKey) void attempt(() => actions.setSession({sidebarOpen:!session.sidebarOpen}));

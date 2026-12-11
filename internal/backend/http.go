@@ -19,6 +19,12 @@ func (n *Notebook) Handler(token string) http.Handler {
 	return n.handler(token, "")
 }
 
+// Only the notebook sync protocol supports cross-origin browser clients.
+// Each actual request still requires its explicit bearer token.
+var browserSyncMethods = map[string]string{
+	"/v1/notes": "GET, HEAD", "/v1/note": "GET, PUT, DELETE", "/v1/rename": "POST",
+}
+
 func (n *Notebook) handler(token, publicHost string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/notes", func(w http.ResponseWriter, r *http.Request) {
@@ -35,11 +41,25 @@ func (n *Notebook) handler(token, publicHost string) http.Handler {
 	mux.HandleFunc("/v1/webhook", n.webhookHTTP)
 	mux.HandleFunc("POST /v1/rename", n.renameHTTP)
 	mux.Handle("/mcp", n.mcpHandler(publicHost != ""))
-	return http.NewCrossOriginProtection().Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	protection := http.NewCrossOriginProtection()
+	for path := range browserSyncMethods {
+		protection.AddInsecureBypassPattern(path)
+	}
+	return protection.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if publicHost != "" && !trustedHost(r.Host, publicHost) {
 			http.Error(w, "invalid Host", http.StatusForbidden)
 			return
+		}
+		if methods := browserSyncMethods[r.URL.Path]; methods != "" {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Access-Control-Expose-Headers", "ETag")
+			if r.Method == http.MethodOptions && r.Header.Get("Origin") != "" && r.Header.Get("Access-Control-Request-Method") != "" {
+				w.Header().Set("Access-Control-Allow-Methods", methods)
+				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, If-Match, If-None-Match, Mu-Workspace")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 		}
 		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="Mu"`)

@@ -1,6 +1,36 @@
-// Keep local paths and credentials in the companion. Each page has its own
-// capability URL and the store checks the previous file contents on every save.
+export const browserNotebook = !!globalThis.document?.documentElement.hasAttribute('data-mu-browser');
+let browserWorkspace;
+
+async function openBrowserWorkspace() {
+  const [{browserRPC}, {createBrowserSync}] = await Promise.all([
+    import('./browser-store.js'), import('./browser-sync.js'),
+  ]);
+  const sync = createBrowserSync(browserRPC);
+  const backgroundSync = () => { void sync.sync().catch(() => {}); }; // Status is shown in Cloud sync.
+  let timer;
+  setInterval(backgroundSync, 30000);
+  window.addEventListener('online', backgroundSync);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) backgroundSync(); });
+  return async (op, data) => {
+    if (op === 'cloud.connect') return sync.connect(data);
+    if (op === 'cloud.disconnect') return sync.disconnect();
+    if (op === 'cloud.sync') return sync.sync();
+    const result = await browserRPC(op, data);
+    if (['store.save', 'store.create', 'store.importMarkdown', 'store.delete', 'store.rename', 'store.finishTitle'].includes(op)) {
+      clearTimeout(timer);
+      timer = setTimeout(backgroundSync, 1500);
+    }
+    if (op === 'workspace.open') result.State.Cloud = await sync.status();
+    if (op === 'workspace.poll') result.Cloud = await sync.status();
+    return result;
+  };
+}
+
 export async function rpc(op, data = {}) {
+  if (browserNotebook) {
+    browserWorkspace ||= openBrowserWorkspace();
+    return (await browserWorkspace)(op, data);
+  }
   const response = await fetch('rpc', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({Op: op, Data: data}),
@@ -24,6 +54,10 @@ export function relativeFile(note, ref) {
 }
 
 export function imageURL(note, ref) {
+  if (/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(ref)) return ref;
+  if (browserNotebook) {
+    return /^https?:\/\//i.test(ref) ? ref : '';
+  }
   if (/^https?:\/\//i.test(ref)) return 'image?url=' + encodeURIComponent(ref);
   try { ref = decodeURIComponent(ref); } catch { return ''; }
   const path = relativeFile(note, ref);

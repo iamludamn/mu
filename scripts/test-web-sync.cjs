@@ -1,0 +1,196 @@
+'use strict';
+
+// python3 scripts/build-web.py --standalone
+// NODE_PATH=/path/to/playwright-core/parent node scripts/test-web-sync.cjs /path/to/chromium
+const {chromium} = require('playwright-core');
+const assert = require('node:assert/strict');
+const {spawn, execFile} = require('node:child_process');
+const {randomBytes} = require('node:crypto');
+const {once} = require('node:events');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const {setTimeout: sleep} = require('node:timers/promises');
+const run = require('node:util').promisify(execFile);
+
+const root = path.resolve(__dirname, '..');
+const output = path.join(root, 'dist/web');
+const token = randomBytes(32).toString('hex');
+
+async function bind(server) {
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server.address().port;
+}
+
+async function waitUntil(check, description, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  while (!await check()) {
+    if (Date.now() >= deadline) throw new Error('Timed out waiting for ' + description);
+    await sleep(100);
+  }
+}
+
+// Two different origins exercise the browser's real CORS preflight on every
+// authenticated sync. Only the generated static files can be served here.
+const types = {'.html':'text/html', '.js':'application/javascript', '.css':'text/css',
+  '.svg':'image/svg+xml', '.otf':'font/otf', '.ttf':'font/ttf', '.woff2':'font/woff2'};
+function staticFiles() {
+  return http.createServer(async (req, res) => {
+    try {
+      const relative = decodeURIComponent(new URL(req.url, 'http://localhost').pathname.slice(1)) || 'index.html';
+      if (relative.split('/').some(part => !part || part.startsWith('.')) || relative.includes('\\')) throw Error();
+      const data = await fs.readFile(path.join(output, relative));
+      res.writeHead(200, {'content-type':types[path.extname(relative)] || 'application/octet-stream'}).end(data);
+    } catch { res.writeHead(404).end(); }
+  });
+}
+
+async function runTest() {
+  await fs.access(path.join(output, 'app.js'));
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'mu-web-sync-'));
+  const folder = path.join(temp, 'notes');
+  const env = {...process.env, HOME: temp, XDG_CONFIG_HOME: path.join(temp, 'config'), CFFIXED_USER_HOME: temp,
+    MU_SYNC_TOKEN: token, MU_PUBLIC_URL: '', MU_SYNC_TOKEN_FILE: ''};
+  const web = staticFiles();
+  let host, browser, page;
+  try {
+    await fs.mkdir(folder);
+    for (const name of ['mu-server', 'mu-sync']) {
+      await run('go', ['build', '-o', path.join(temp, name), './cmd/' + name], {cwd: root});
+    }
+    const reservation = net.createServer();
+    const port = await bind(reservation);
+    await new Promise(resolve => reservation.close(resolve));
+    const server = 'http://127.0.0.1:' + port;
+    host = spawn(path.join(temp, 'mu-server'), ['-listen', '127.0.0.1:' + port, '-db', path.join(temp, 'test.db')],
+      {env, stdio: ['ignore', 'ignore', 'inherit']});
+    const headers = {Authorization:'Bearer ' + token};
+    await waitUntil(async () => {
+      if (host.exitCode !== null) throw new Error('The test sync server exited early.');
+      return fetch(server + '/v1/notes', {headers}).then(res => res.ok, () => false);
+    }, 'the authenticated notebook');
+    const webOrigin = 'http://127.0.0.1:' + await bind(web);
+    browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
+    const context = await browser.newContext();
+    page = await context.newPage();
+    const buttons = name => page.getByRole('button', {name, exact:true});
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const openCloud = () => buttons('Cloud sync').click();
+    const dialog = page.getByRole('dialog', {name:'Cloud sync'});
+    const pressSync = async () => {
+      await openCloud();
+      const sync = dialog.getByRole('button', {name:'Sync now'});
+      const oldButton = await sync.elementHandle();
+      await sync.click();
+      // The real command redraws the form after syncing and reading its status.
+      await page.waitForFunction(el => !el.isConnected, oldButton);
+      const message = (await dialog.getByRole('alert', {includeHidden:true}).textContent()).trim();
+      assert.equal(message, '');
+      await dialog.getByRole('button', {name:'Close'}).click();
+    };
+    await page.goto(webOrigin);
+    await openCloud();
+    await dialog.getByLabel('Server URL').fill(server);
+    await dialog.getByLabel('Bearer token').fill(token);
+    await dialog.getByRole('button', {name:'Connect', exact:true}).click();
+    await dialog.getByRole('button', {name:'Sync now'}).waitFor();
+    await dialog.getByRole('button', {name:'Close'}).click();
+
+    const title = '双端同步', filename = title + '.md', filenameOnDisk = path.join(folder, filename);
+    const openNote = async () => {
+      await buttons(filename).click();
+      await page.waitForFunction(name => location.hash === '#note=' + encodeURIComponent(name), filename);
+    };
+    const original = '# ' + title + '\n网页输入。';
+    await buttons('New note').click();
+    const body = page.getByLabel('Note body');
+    await body.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content') && !document.activeElement.closest('[inert]'));
+    await page.keyboard.insertText(title);
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('网页输入。');
+    await buttons('Back to library').click();
+    await buttons(filename).waitFor();
+    await pressSync();
+    const syncNative = () => run(path.join(temp, 'mu-sync'), ['-dir', folder, '-server', server], {env});
+    await syncNative();
+    assert.equal(await fs.readFile(filenameOnDisk, 'utf8'), original);
+    console.log('PASS browser edit → Go server → native Markdown folder');
+
+    const external = original + '\n来自桌面。';
+    await fs.writeFile(filenameOnDisk, external);
+    await syncNative();
+    await pressSync();
+    await openNote();
+    const documentLines = () => body.locator('.cm-line').allTextContents();
+    await waitUntil(async () => (await documentLines()).join('\n').includes('来自桌面。'), 'the desktop edit in the browser');
+    await page.reload();
+    await body.waitFor();
+    assert.ok((await documentLines()).includes('来自桌面。'));
+    console.log('PASS native edit → Go server → browser, persisted after refresh');
+
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await context.setOffline(true);
+    const finalText = external + '离线续写。';
+    await body.locator('.cm-line').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('离线续写。');
+    await buttons('Back to library').click();
+    await openNote();
+    assert.ok((await documentLines()).includes('来自桌面。离线续写。'));
+    const reloaded = await page.reload();
+    assert.ok(reloaded?.fromServiceWorker(), 'The offline navigation must use the cached app.');
+    await body.waitFor();
+    assert.ok((await documentLines()).includes('来自桌面。离线续写。'));
+    const remoteText = () => fetch(server + '/v1/note?path=' + encodeURIComponent(filename), {headers}).then(res => res.text());
+    assert.equal(await remoteText(), external);
+    await context.setOffline(false);
+    await waitUntil(async () => await remoteText() === finalText, 'automatic sync after reconnect', 40000);
+    await syncNative();
+    assert.equal(await fs.readFile(filenameOnDisk, 'utf8'), finalText);
+    console.log('PASS offline edit → full offline reload → automatic sync after reconnect → native Markdown folder');
+
+    await context.setOffline(true);
+    await body.locator('.cm-line').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText('网页分支。');
+    await buttons('Back to library').click();
+    await buttons(filename).waitFor();
+    const nativeVersion = finalText + '桌面分支。';
+    await fs.writeFile(filenameOnDisk, nativeVersion);
+    await syncNative();
+    await context.setOffline(false);
+    let conflict;
+    await waitUntil(async () => {
+      const manifest = await (await fetch(server + '/v1/notes', {headers})).json();
+      conflict = Object.keys(manifest.notes).find(name => name !== filename);
+      return !!conflict;
+    }, 'both versions of concurrent offline edits', 40000);
+    await syncNative();
+    assert.equal(await fs.readFile(filenameOnDisk, 'utf8'), nativeVersion);
+    assert.equal(await fs.readFile(path.join(folder, conflict), 'utf8'), finalText + '网页分支。');
+    assert.deepEqual(errors, []);
+    console.log('PASS concurrent offline changes preserve both exact versions on the native client');
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');
+      console.error('Browser at', page.url(), visible.slice(0, 800).replaceAll(token, '[test token]'));
+    }
+    throw error;
+  } finally {
+    await browser?.close();
+    if (host?.pid && host.exitCode === null && host.signalCode === null) {
+      const exited = once(host, 'exit');
+      host.kill('SIGTERM');
+      await exited;
+    }
+    if (web.listening) await new Promise(resolve => web.close(resolve));
+    await fs.rm(temp, {recursive:true, force:true});
+  }
+}
+
+runTest().catch(error => { console.error(String(error.stack || error).replaceAll(token, '[test token]')); process.exitCode = 1; });

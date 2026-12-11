@@ -42,7 +42,7 @@ async function saveRecoveredCopy(rpc, path, id, text) {
 
 // Initialize before indexing the notebook. Calling preserve at page dismissal
 // is synchronous; editing and selection events never need to serialize a note.
-export async function createRecovery(directory, rpc, env = globalThis) {
+export async function createRecovery(directory, rpc, env = globalThis, {beacon = true} = {}) {
   const digest = await env.crypto.subtle.digest('SHA-256', new TextEncoder().encode(directory));
   const prefix = 'mu-draft-' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('') + '-';
   let local;
@@ -74,7 +74,7 @@ export async function createRecovery(directory, rpc, env = globalThis) {
     }
     // The host performs the same compare-and-swap as autosave. A queued
     // beacon alone cannot guarantee durability if the note has changed on disk.
-    if (serialized !== staged && previous.length + text.length <= 65536) {
+    if (beacon && serialized !== staged && previous.length + text.length <= 65536) {
       try {
         const body = new Blob([JSON.stringify({Op:'store.save', Data:{path:note.path, previous, text}})], {type:'application/json'});
         if (body.size <= 65536) env.navigator?.sendBeacon?.('rpc', body);

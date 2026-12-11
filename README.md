@@ -1,12 +1,29 @@
 # Mu
 
-Mu is a local-first Markdown notebook for macOS. The page typesets as you write. Every note is a UTF-8 `.md` file in a folder you choose, ready to open in another editor or keep in Git.
+Mu is a local-first Markdown notebook for macOS and the web. The Mac app keeps UTF-8 `.md` files in a folder you choose. The web app keeps a local copy in your browser. Both can sync with the same Mu cloud notebook.
 
 [Previous published release](https://github.com/iamludamn/mu/releases/tag/v0.12.1) · [Mac packaging guide](docs/release.md)
 
+## Run the standalone web app
+
+Install Node.js 22.12 or later and Python 3.8 or later. From the repository root, build the static site and start a local server.
+
+```sh
+python3 scripts/build-web.py --standalone
+python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/web
+```
+
+Open `http://localhost:8080/` on the same machine. To host the app, publish the contents of `dist/web/` to an HTTPS static site. The build includes the editor, styles, and fonts.
+
+In the library, open **Cloud sync**. Enter the same server URL and bearer token that you use on the Mac, then choose **Connect**. Mu combines the browser and cloud notes on the first sync. Changes travel in both directions after edits, on reconnect and at periodic checks while the app is open. **Sync now** runs a check immediately. The Mac app writes incoming changes to its configured Markdown folder. When the same note has changed on both sides, the browser keeps a conflict copy.
+
+Host the site over HTTPS or use localhost. For a separate website origin, use a Mu sync server or Cloudflare Worker with browser CORS support from this revision. A reverse proxy serving the site and the sync API at the same origin also works. The browser stores its connection and cache in IndexedDB for this site, directory and browser profile. Use **Disconnect** to remove the saved credential. Once the site has cached its assets, you can reopen it offline and sync later.
+
+Library **Settings → Import Markdown** accepts one or more UTF-8 files. To download a note, choose **Export Markdown** from its menu. Pasted images are embedded in the Markdown; external attachment files, empty folders and browser-local comments do not travel through Markdown sync. Clearing site data removes the browser copy and any edits that have not yet synced.
+
 ## Run on desktop
 
-The macOS app uses Electron, a DOM interface and CodeMirror 6 with Lezer's Markdown grammar. Chromium handles text input and composition. The local Go service opens your Markdown folder, saves attachments, checks for conflicting edits and syncs with your notebook. The same web client also runs against the service in a browser. macOS is the currently maintained client platform.
+The macOS app uses Electron, a DOM interface and CodeMirror 6 with Lezer's Markdown grammar. Chromium handles text input and composition. The local Go service opens your Markdown folder, saves attachments, checks for conflicting edits and syncs with your notebook. The same web client also runs against the service in a browser. macOS is the currently maintained desktop platform.
 
 To run the desktop app from source, install Node.js 22.12 or later, Go 1.27.3 and Python 3. From the repository root:
 
@@ -21,7 +38,7 @@ The app opens the configured sync folder, or `~/notes` if no folder is configure
 npm --prefix desktop start -- --dir "$HOME/Documents/Notes"
 ```
 
-### Run in a browser
+### Open a desktop notes folder in a browser
 
 Start the same workspace service and open the private local URL it prints. The URL is valid while that process is running. The editor, fonts and notes are available offline. Close any other Mu process that owns the same folder before starting a second service.
 
@@ -203,6 +220,11 @@ On the Mac, check the packaged editor in an isolated notebook and a hidden windo
 ```sh
 python3 desktop/test/packaged-mac.py /Applications/Mu.app
 ```
+
+To check the standalone browser and desktop sync protocol together, build with
+`python3 scripts/build-web.py --standalone`, set up Chromium and `playwright-core`
+as described in the [browser benchmark setup](scripts/bench-web/README.md), then run
+`node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token.
 
 The [previous client benchmarks](scripts/bench-web/README.md) record the native and Go/WebAssembly implementations.
 

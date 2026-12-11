@@ -47,10 +47,11 @@ export function pastedParts(clipboard) {
   flushText();
   return parts.concat(files.slice(images));
 }
-export async function savePastedImages(rpc, path, parts) {
+export async function savePastedImages(rpc, path, parts, embed = false) {
   const images = await Promise.all(parts.filter(part => typeof part !== 'string')
     .map(part => part instanceof File ? readFile(part) : part));
-  const refs = await rpc('store.paste', {path, images});
+  const refs = embed ? images.map(image => 'data:image/' + image.Format + ';base64,' + image.Data.replace(/\s/g, ''))
+    : await rpc('store.paste', {path, images});
   let index = 0, result = '', lastImage = false;
   for (const part of parts) {
     const isImage = typeof part !== 'string';

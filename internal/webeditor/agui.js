@@ -4,6 +4,8 @@ import {Decoration, EditorView, WidgetType, keymap} from '@codemirror/view'
 import {createParser} from '@openuidev/lang-core'
 import catalog from '../backend/agui.json' with {type: 'json'}
 
+import {renderDiagram} from './agui-diagram.js'
+
 const schemas = {
   string: {type: 'string'},
   strings: {type: 'array', items: {type: 'string'}},
@@ -63,6 +65,7 @@ function renderBlock(doc, root) {
     const {typeName, props} = node
     if (typeName === 'Heading') return text('h3', props.text)
     if (typeName === 'TextContent') return text('p', props.text)
+    if (typeName === 'Diagram') return renderDiagram(doc, props, check)
     if (typeName === 'Table') return table(props.columns)
     if (!['Stack', 'Card', 'Details'].includes(typeName) || !Array.isArray(props.children))
       throw Error('Expected a layout or text component.')

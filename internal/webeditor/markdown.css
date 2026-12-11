@@ -260,3 +260,8 @@
 .mu-agui th, .mu-agui td { padding: 4px 8px; text-align: start; border-bottom: 1px solid #8884 }
 .mu-agui > button { background: transparent; border: 0; color: inherit; opacity: .7; padding: 2px 0; font: inherit; font-size: .8em; cursor: pointer }
 .mu-agui-error { color: #a33 }
+.mu-agui-diagram { max-width: 100%; overflow-x: auto }
+.mu-agui-diagram svg { display: block; margin-inline: auto }
+.mu-agui-diagram .mu-diagram-node { fill: #f3f6fa; stroke: #b3bfce }
+.mu-agui-diagram .mu-node-label { fill: #283747 }
+.mu-agui-diagram .mu-edge-label { fill: #4c5664; stroke: white; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke fill }

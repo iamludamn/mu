@@ -220,6 +220,44 @@ async function runTest() {
     assert.ok((await documentLines()).some(line => line.includes('UnknownHeading')));
     assert.deepEqual(errors, []);
     console.log('PASS MCP catalog → Markdown write → interactive OpenUI → source edit → MCP and disk; invalid blocks remain editable');
+
+    await buttons('Back to library').click();
+    const diagramPath = 'Architecture.md';
+    await tool('write_note', {path:diagramPath, content:spec.diagramExample});
+    await pressSync();
+    await buttons(diagramPath).click();
+    const diagram = body.getByRole('img', {name:'Note sync'});
+    await diagram.waitFor();
+    assert.equal(await diagram.locator('rect').count(), 3);
+    assert.equal(await diagram.locator('polyline').count(), 2);
+    assert.ok(await diagram.getByText('sync', {exact:true}).isVisible());
+    await buttons('View source').click();
+    await body.locator('.cm-line').filter({hasText:'client = DiagramNode'}).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.insertText(' v2');
+    await page.keyboard.press('Escape');
+    await diagram.getByText('Editor v2', {exact:true}).waitFor();
+    await buttons('Back to library').click();
+    await pressSync();
+    const updated = await tool('read_note', {path:diagramPath});
+    assert.equal(updated.content, spec.diagramExample.replace('"Editor"', '"Editor v2"'));
+    const rewire = updated.content.replace('DiagramEdge("client", "server"', 'DiagramEdge("client", "disk"');
+    await tool('write_note', {path:diagramPath, revision:updated.revision, content:rewire});
+    await pressSync();
+    await buttons(diagramPath).click();
+    await diagram.waitFor();
+    assert.match(await diagram.locator('desc').textContent(), /Editor v2 → sync → Notebook/);
+    await buttons('Back to library').click();
+    const latest = await tool('read_note', {path:diagramPath});
+    await tool('write_note', {path:diagramPath, revision:latest.revision,
+      content:rewire.replace('DiagramEdge("client", "disk"', 'DiagramEdge("client", "missing"')});
+    await pressSync();
+    await buttons(diagramPath).click();
+    await body.getByText(/must connect two declared node ids/).waitFor();
+    assert.deepEqual(errors, []);
+    console.log('PASS MCP diagram DSL → SVG nodes and arrows → edit node source → sync → reroute edge; invalid endpoint is editable');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

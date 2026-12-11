@@ -170,7 +170,7 @@ details = Details("Next step", [TextContent("Review the release notes.")])
 ```
 ````
 
-The web and Electron editors render these blocks with the OpenUI Lang parser. Click a summary to expand it. Choose **View source** to edit the block, then press **Escape** to see the result. The Markdown source travels with the note through sync, export and offline edits. Mu supports static text, headings, layouts, tables and expandable sections.
+The web and Electron editors render these blocks with the OpenUI Lang parser. Click a summary to expand it. Choose **View source** to edit the block, then press **Escape** to see the result. The Markdown source travels with the note through sync, export and offline edits. Mu supports static text, headings, layouts, tables, expandable sections and directed diagrams. For architecture diagrams use the `diagramExample` returned by `get_agui_spec`. Define nodes with `DiagramNode(id, text)` and connect them with `DiagramEdge(from, to, text)`. Mu lays out and renders the graph locally from its source.
 
 ## Keyboard shortcuts
 

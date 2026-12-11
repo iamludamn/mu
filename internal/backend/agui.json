@@ -23,8 +23,25 @@
     "Col": [
       "label:string",
       "values:strings"
+    ],
+    "Diagram": [
+      "title:string",
+      "direction:string",
+      "nodes:components",
+      "edges:components"
+    ],
+    "DiagramNode": [
+      "id:string",
+      "text:string"
+    ],
+    "DiagramEdge": [
+      "from:string",
+      "to:string",
+      "text:string"
     ]
   },
   "arguments": "Arguments are positional, in the listed order (name:type). Details expands on click. Table takes one or more Col components with equally many string values. Col is valid only inside Table. Use at most 16,384 UTF-16 units, 256 rendered components and 2,048 table cells per block. Use static data only.",
-  "example": "# Weekly update\n\n```openui\nroot = Card([title, status, notes])\ntitle = Heading(\"Release checklist\")\nstatus = Table([Col(\"Task\", [\"Build\", \"Review\"]), Col(\"Status\", [\"Done\", \"Pending\"])])\nnotes = Details(\"Next step\", [TextContent(\"Review the release notes.\")])\n```"
+  "example": "# Weekly update\n\n```openui\nroot = Card([title, status, notes])\ntitle = Heading(\"Release checklist\")\nstatus = Table([Col(\"Task\", [\"Build\", \"Review\"]), Col(\"Status\", [\"Done\", \"Pending\"])])\nnotes = Details(\"Next step\", [TextContent(\"Review the release notes.\")])\n```",
+  "diagram": "Diagram renders a directed graph. Choose LR (left to right) or TB (top to bottom). Give each DiagramNode a unique id and a nonempty label. DiagramEdge endpoints are node ids; use an empty string for an unlabeled arrow. Include up to 32 nodes and 64 edges. Node and edge labels may include line breaks and are limited to 160 UTF-16 units.",
+  "diagramExample": "# Architecture\n\n```openui\nroot = Diagram(\"Note sync\", \"LR\", [client, server, disk], [upload, save])\nclient = DiagramNode(\"client\", \"Editor\")\nserver = DiagramNode(\"server\", \"Mu server\")\ndisk = DiagramNode(\"disk\", \"Notebook\")\nupload = DiagramEdge(\"client\", \"server\", \"sync\")\nsave = DiagramEdge(\"server\", \"disk\", \"save\")\n```"
 }

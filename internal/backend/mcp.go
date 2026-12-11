@@ -2,6 +2,7 @@ package backend
 
 import (
 	"context"
+	_ "embed"
 	"net/http"
 	"strings"
 
@@ -9,6 +10,9 @@ import (
 	"github.com/iamludamn/mu/internal/collab"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+//go:embed agui.json
+var aguiSpec string
 
 type pathInput struct {
 	Path string `json:"path" jsonschema:"Workspace-relative Markdown path"`
@@ -30,6 +34,9 @@ type revisionResult struct {
 
 func (n *Notebook) mcpHandler(checkedHost bool) http.Handler {
 	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, nil)
+	mcp.AddTool(s, &mcp.Tool{Name: "get_agui_spec", Description: "Get the Mu OpenUI component catalog and a complete Markdown example for writing agent-generated UI into notes.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: aguiSpec}}}, nil, nil
+	})
 	mcp.AddTool(s, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()
 		return nil, m.Notes, err
@@ -38,7 +45,7 @@ func (n *Notebook) mcpHandler(checkedHost bool) http.Handler {
 		note, err := n.read(in.Path)
 		return nil, note, err
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "write_note", Description: "Create a note or replace the Markdown of a specific revision."}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
+	mcp.AddTool(s, &mcp.Tool{Name: "write_note", Description: "Create a note or replace the Markdown of a specific revision. For interactive AGUI blocks, call get_agui_spec and include the fenced OpenUI source in content."}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
 		rev, id, err := n.changeWithEvent(in.Path, in.Revision, &in.Content, &in.Summary)
 		return nil, revisionResult{Revision: rev, EventID: id}, err
 	})

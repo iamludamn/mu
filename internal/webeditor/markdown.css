@@ -249,3 +249,14 @@
 }
 @property --mu-prose-digit { syntax: '<length>'; inherits: true; initial-value: 10px }
 .cm-content { --mu-prose-digit: 1ch }
+
+.mu-agui { margin-block: 8px; white-space: normal; overflow-wrap: anywhere }
+.mu-agui h3, .mu-agui p { margin: 0; line-height: 1.5 }
+.mu-agui h3 { font-size: 1.1em }
+.mu-agui-card, .mu-agui-stack { display: grid; gap: 8px; min-width: 0 }
+.mu-agui-card { border: 1px solid #8885; border-radius: 8px; padding: 12px }
+.mu-agui summary { cursor: pointer }
+.mu-agui table { width: 100%; border-collapse: collapse; table-layout: fixed }
+.mu-agui th, .mu-agui td { padding: 4px 8px; text-align: start; border-bottom: 1px solid #8884 }
+.mu-agui > button { background: transparent; border: 0; color: inherit; opacity: .7; padding: 2px 0; font: inherit; font-size: .8em; cursor: pointer }
+.mu-agui-error { color: #a33 }

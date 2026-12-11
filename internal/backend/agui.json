@@ -1,0 +1,30 @@
+{
+  "format": "Place a fenced openui block at the top level of the note, surrounded by blank lines. Define root using OpenUI Lang. Use literal strings, arrays, nested component calls and named component references. Put each named assignment on its own line. Each block is independent. Use the note write or edit tool with the current revision to save the Markdown.",
+  "components": {
+    "Stack": [
+      "children:components"
+    ],
+    "Card": [
+      "children:components"
+    ],
+    "Heading": [
+      "text:string"
+    ],
+    "TextContent": [
+      "text:string"
+    ],
+    "Details": [
+      "label:string",
+      "children:components"
+    ],
+    "Table": [
+      "columns:columns"
+    ],
+    "Col": [
+      "label:string",
+      "values:strings"
+    ]
+  },
+  "arguments": "Arguments are positional, in the listed order (name:type). Details expands on click. Table takes one or more Col components with equally many string values. Col is valid only inside Table. Use at most 16,384 UTF-16 units, 256 rendered components and 2,048 table cells per block. Use static data only.",
+  "example": "# Weekly update\n\n```openui\nroot = Card([title, status, notes])\ntitle = Heading(\"Release checklist\")\nstatus = Table([Col(\"Task\", [\"Build\", \"Review\"]), Col(\"Status\", [\"Done\", \"Pending\"])])\nnotes = Details(\"Next step\", [TextContent(\"Review the release notes.\")])\n```"
+}

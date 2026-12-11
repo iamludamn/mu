@@ -146,16 +146,31 @@ The first sync combines the local and cloud notes. While Mu is running, it check
 
 ### Connect an MCP client
 
-Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Set its `Authorization` header to `Bearer <your token>` using the client's secret settings. The endpoint exposes four tools:
+Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Set its `Authorization` header to `Bearer <your token>` using the client's secret settings. The note tools include the following.
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
+| `get_agui_spec` | None | OpenUI component signatures and a complete Markdown example |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
 
 Read a note before updating or deleting it. A stale revision returns an error, allowing the client to read and reconcile the latest edit. MCP changes reach connected folders on their next sync.
+
+### Agent-generated UI in notes
+
+An MCP agent can call `get_agui_spec` and include its example in a new note with `write_note`. On the OAuth Worker, use `create_note` or `edit_note`. The same Markdown can mix prose with multiple top-level `openui` fences.
+
+````markdown
+```openui
+root = Card([title, details])
+title = Heading("Release checklist")
+details = Details("Next step", [TextContent("Review the release notes.")])
+```
+````
+
+The web and Electron editors render these blocks with the OpenUI Lang parser. Click a summary to expand it. Choose **View source** to edit the block, then press **Escape** to see the result. The Markdown source travels with the note through sync, export and offline edits. Mu supports static text, headings, layouts, tables and expandable sections.
 
 ## Keyboard shortcuts
 

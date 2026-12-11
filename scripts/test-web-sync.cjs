@@ -175,6 +175,51 @@ async function runTest() {
     assert.equal(await fs.readFile(path.join(folder, conflict), 'utf8'), finalText + '网页分支。');
     assert.deepEqual(errors, []);
     console.log('PASS concurrent offline changes preserve both exact versions on the native client');
+
+    // Use the exact example returned to a real MCP client. Nothing here writes to a user's notebook.
+    async function tool(name, args) {
+      const res = await fetch(server + '/mcp', {method:'POST',
+        headers:{...headers, 'Content-Type':'application/json', Accept:'application/json, text/event-stream'},
+        body:JSON.stringify({jsonrpc:'2.0', id:1, method:'tools/call', params:{name, arguments:args}})});
+      assert.equal(res.status, 200);
+      const {result, error} = await res.json();
+      assert.ok(!error && result && !result.isError, JSON.stringify(error ?? result?.content));
+      return JSON.parse(result.content[0].text);
+    }
+    const spec = await tool('get_agui_spec', {});
+    const componentNote = 'Weekly update.md';
+    await tool('write_note', {path:componentNote, content:spec.example});
+    await pressSync();
+    await buttons(componentNote).click();
+    const card = body.locator('.mu-agui-card');
+    await card.getByRole('heading', {name:'Release checklist'}).waitFor();
+    assert.equal(await card.getByRole('cell', {name:'Pending'}).count(), 1);
+    await card.locator('summary').click();
+    assert.ok(await card.getByText('Review the release notes.').isVisible());
+    await buttons('View source').click();
+    const titleLine = body.locator('.cm-line').filter({hasText:'title = Heading'});
+    await titleLine.click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.insertText(' v2');
+    await page.keyboard.press('Escape');
+    await card.getByRole('heading', {name:'Release checklist v2'}).waitFor();
+    await buttons('Back to library').click();
+    await pressSync();
+    const saved = await tool('read_note', {path:componentNote});
+    assert.equal(saved.content, spec.example.replace('Release checklist', 'Release checklist v2'));
+    await syncNative();
+    assert.equal(await fs.readFile(path.join(folder, componentNote), 'utf8'), saved.content);
+    await tool('write_note', {path:componentNote, revision:saved.revision,
+      content:saved.content.replace('Heading(', 'UnknownHeading(')});
+    await pressSync();
+    await buttons(componentNote).click();
+    await body.locator('.mu-agui-error').waitFor();
+    await buttons('View source').click();
+    assert.ok((await documentLines()).some(line => line.includes('UnknownHeading')));
+    assert.deepEqual(errors, []);
+    console.log('PASS MCP catalog → Markdown write → interactive OpenUI → source edit → MCP and disk; invalid blocks remain editable');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

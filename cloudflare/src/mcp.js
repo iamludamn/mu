@@ -3,6 +3,7 @@ import {WebStandardStreamableHTTPServerTransport} from '@modelcontextprotocol/sd
 import {CfWorkerJsonSchemaValidator} from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
 import {createTwoFilesPatch} from 'diff';
 import {z} from 'zod';
+import aguiSpec from '../../internal/backend/agui.json' with {type: 'json'};
 import {editMarkdown, sectionRange} from './markdown.js';
 
 const path = z.string().min(1).describe('Workspace-relative Markdown path');
@@ -23,6 +24,8 @@ function register(server, name, description, inputSchema, hints, fn) {
 
 function toolsFor(book, scopes) {
   const server = new McpServer({name: 'mu', version: '1.0.0'}, {jsonSchemaValidator: new CfWorkerJsonSchemaValidator()});
+  register(server, 'get_agui_spec', 'Get the Mu OpenUI component catalog and a complete Markdown example for writing agent-generated UI into notes.',
+    {}, annotations(true), () => aguiSpec);
   register(server, 'list_notes', 'List a page of Markdown paths and revisions.', page, annotations(true),
     ({prefix = '', cursor = '', limit = 50}) => book.listNotes(prefix, cursor, limit));
   register(server, 'search_notes', 'Search note paths and content for literal text. Returns snippets, revisions, and a cursor.',
@@ -43,10 +46,10 @@ function toolsFor(book, scopes) {
     });
 
   if (!scopes.includes('notes:write')) return server;
-  register(server, 'create_note', 'Create a new Markdown note. Fails if the path already exists.',
+  register(server, 'create_note', 'Create a new Markdown note. Fails if the path already exists. For AGUI, call get_agui_spec and include the fenced OpenUI source.',
     {path, content: z.string()}, annotations(false), async ({path, content}) =>
       ({revision: await book.changeNote(path, '', content)}));
-  register(server, 'edit_note', 'Append verbatim, replace unique text, or replace a named ATX heading’s body. Preview returns a unified diff without writing.',
+  register(server, 'edit_note', 'Append verbatim, replace unique text, or replace a named ATX heading’s body. Preview returns a unified diff without writing. Call get_agui_spec to insert interactive OpenUI blocks.',
     {path, revision, operation: z.enum(['append', 'replace_text', 'replace_section']), content: z.string(),
       find: z.string().min(1).optional(), section: z.string().min(1).optional(), preview: z.boolean().optional()},
     annotations(false, true), async edit => {
@@ -63,7 +66,7 @@ function toolsFor(book, scopes) {
     });
 
   if (scopes.includes('notes:legacy')) {
-    register(server, 'write_note', 'Create or replace a whole note. Replacement requires its exact current revision.',
+    register(server, 'write_note', 'Create or replace a whole note. Replacement requires its exact current revision. Call get_agui_spec for interactive OpenUI blocks.',
       {path, content: z.string(), revision: revision.optional()}, annotations(false, true),
       async ({path, content, revision = ''}) => ({revision: await book.changeNote(path, revision, content)}));
     register(server, 'delete_note', 'Delete the supplied revision of a note.', {path, revision}, annotations(false, true),

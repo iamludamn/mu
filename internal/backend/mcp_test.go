@@ -28,7 +28,7 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 7 {
+	if err != nil || len(tools.Tools) != 8 {
 		t.Fatalf("list tools: %v, %v", tools, err)
 	}
 	call := func(name string, input any, wantError bool) {
@@ -44,6 +44,7 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	if err != nil || note.Content != "monday" {
 		t.Fatalf("read back %v, %v", note, err)
 	}
+	call("get_agui_spec", struct{}{}, false)
 	call("list_notes", struct{}{}, false)
 	call("read_note", pathInput{name}, false)
 	call("write_note", writeInput{Path: name, Content: "tuesday", Revision: note.Revision}, false)

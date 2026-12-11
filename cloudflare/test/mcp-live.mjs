@@ -109,12 +109,12 @@ async function grant(scopes, checkDeny = false) {
 await grant(['notes:read'], true);
 const readonly = await grant(['notes:read']);
 const readerTools = (await readonly.listTools()).tools.map(t => t.name).sort();
-assert.deepEqual(readerTools, ['list_notes', 'read_note', 'search_notes']);
+assert.deepEqual(readerTools, ['get_agui_spec', 'list_notes', 'read_note', 'search_notes']);
 assert.equal((await fetch(resource, {method: 'POST', headers: {Authorization: 'Bearer ' + syncKey}})).status, 401);
 
 const editor = await grant(['notes:read', 'notes:write']);
 assert.deepEqual((await editor.listTools()).tools.map(t => t.name).sort(),
-  ['create_note', 'edit_note', 'list_notes', 'read_note', 'search_notes']);
+  ['create_note', 'edit_note', 'get_agui_spec', 'list_notes', 'read_note', 'search_notes']);
 const legacy = await grant(['notes:read', 'notes:write', 'notes:legacy', 'offline_access']);
 const path = 'mu-e2e-' + randomUUID() + '.md';
 const payload = '# Date\nTomorrow\n## Time\nNoon\n# Place\nPark\n';

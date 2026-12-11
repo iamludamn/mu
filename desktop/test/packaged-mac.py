@@ -30,7 +30,7 @@ def check(bundle):
         (config / (marker + ".json")).write_text(json.dumps({"current": note.name, "keySound": "Off"}))
         env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home), MU_STARTUP_CHECK_HOME=str(home))
         env.pop("ELECTRON_RUN_AS_NODE", None)
-        proc = subprocess.Popen([executable, "--mu-check-startup", "--dir", str(notes),
+        proc = subprocess.Popen([executable, "--mu-check-startup", "--use-mock-keychain", "--dir", str(notes),
                                  "--user-data-dir=" + str(home / "chromium-profile")],
                                 cwd=home, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
         try:

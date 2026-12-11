@@ -16,6 +16,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8787", "HTTP listen address")
 	db := flag.String("db", "mu.db", "persistent notebook database")
 	publicURL := flag.String("public-url", os.Getenv("MU_PUBLIC_URL"), "external HTTPS notebook URL behind a reverse proxy")
+	webDir := flag.String("web-dir", os.Getenv("MU_WEB_DIR"), "serve the standalone Mu web build at /app/ from this directory")
 	flag.Parse()
 	token, err := serverToken(os.Getenv("MU_SYNC_TOKEN_FILE"), os.Getenv("MU_SYNC_TOKEN"))
 	if err != nil {
@@ -26,7 +27,19 @@ func main() {
 		log.Fatal(err)
 	}
 	defer notebook.Close()
-	handler, err := notebook.PublicHandler(token, *publicURL)
+	var web http.Handler
+	if *webDir != "" {
+		root, err := os.OpenRoot(*webDir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer root.Close()
+		web, err = webClient(root)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	handler, err := notebook.PublicHandlerWithWeb(token, *publicURL, web)
 	if err != nil {
 		log.Fatal(err)
 	}

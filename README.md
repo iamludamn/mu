@@ -13,7 +13,7 @@ python3 scripts/build-web.py --standalone
 python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/web
 ```
 
-Open `http://localhost:8080/` on the same machine. To host the app, publish the contents of `dist/web/` to an HTTPS static site. The build includes the editor, styles, and fonts.
+Open `http://localhost:8080/` on the same machine. To host the app, publish `dist/web/` to an HTTPS static site or [serve it from your existing Mu sync server](docs/self-hosting.md#serve-the-browser-app-at-the-notebook-url). The build includes the editor, styles, and fonts.
 
 In the library, open **Cloud sync**. Enter the same server URL and bearer token that you use on the Mac, then choose **Connect**. Mu combines the browser and cloud notes on the first sync. Changes travel in both directions after edits, on reconnect and at periodic checks while the app is open. **Sync now** runs a check immediately. The Mac app writes incoming changes to its configured Markdown folder. When the same note has changed on both sides, the browser keeps a conflict copy.
 

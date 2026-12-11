@@ -367,7 +367,10 @@ export function createCollaboration({ rpc, path, editor, editorParent, flush, re
         form.append(cloudStatus)
       } else {
         form.append(tag('p', 'Use the same server URL and token on each device to sync your Markdown notes.'))
-        url.type = 'url'; url.value = cloud.URL || ''; url.placeholder = 'https://notes.example.com'
+        url.type = 'url'
+        const hosted = document.documentElement.hasAttribute('data-mu-browser') && location.pathname.startsWith('/app/')
+        url.value = cloud.URL || (hosted ? location.origin : '')
+        url.placeholder = 'https://notes.example.com'
         token.type = 'password'; token.autocomplete = 'off'; token.placeholder = 'Bearer token'
         for (const [name, input] of [['Server URL', url], ['Bearer token', token]]) {
           input.required = true

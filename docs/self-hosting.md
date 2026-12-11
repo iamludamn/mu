@@ -64,6 +64,10 @@ notes.example.com {
 
 Set `MU_PUBLIC_URL=https://notes.example.com` in `server.env` and restart the Mu service. The same arrangement works with another HTTPS proxy that preserves the original Host header. To select a different local port, also set `MU_LISTEN=127.0.0.1:8788` and change the proxy's upstream to that address. [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
 
+## Serve the browser app at the notebook URL
+
+Build the standalone client with `python3 scripts/build-web.py --standalone`. Install the contents of `dist/web/` in a dedicated directory readable by the service. Set `MU_WEB_DIR` in `server.env` to its absolute path and restart `mu-server.service`. The service serves the editor at `/app/` on the existing HTTPS origin. Open **Cloud sync** in the library and enter the notebook's bearer token to connect. Static assets can load before signing in. Requests for notes still require the bearer token.
+
 ## Check both protocols
 
 Run these commands in one shell on the Linux server. Use the HTTPS address you configured to check the proxy and the backend together. The first request should return `401`, the second `200`, and the MCP request should list `list_notes`, `read_note`, `write_note` and `delete_note`. The helper reads the credential into curl through standard input.

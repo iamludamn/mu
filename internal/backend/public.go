@@ -11,15 +11,20 @@ import (
 // PublicHandler accepts the authority advertised by a TLS-terminating proxy.
 // Proxies may either preserve the public Host or rewrite it to loopback.
 func (n *Notebook) PublicHandler(token, address string) (http.Handler, error) {
+	return n.PublicHandlerWithWeb(token, address, nil)
+}
+
+// PublicHandlerWithWeb enables the optional browser client on the notebook origin.
+func (n *Notebook) PublicHandlerWithWeb(token, address string, web http.Handler) (http.Handler, error) {
 	if address == "" {
-		return n.Handler(token), nil
+		return n.handler(token, "", web), nil
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(u.Host, "*%") {
 		return nil, errors.New("public URL must be an HTTPS URL without credentials, query, fragment or wildcard")
 	}
-	return n.handler(token, httpsAuthority(u.Host)), nil
+	return n.handler(token, httpsAuthority(u.Host), web), nil
 }
 
 func httpsAuthority(host string) string {

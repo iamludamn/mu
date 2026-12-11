@@ -16,7 +16,7 @@ import (
 )
 
 func (n *Notebook) Handler(token string) http.Handler {
-	return n.handler(token, "")
+	return n.handler(token, "", nil)
 }
 
 // Only the notebook sync protocol supports cross-origin browser clients.
@@ -25,7 +25,7 @@ var browserSyncMethods = map[string]string{
 	"/v1/notes": "GET, HEAD", "/v1/note": "GET, PUT, DELETE", "/v1/rename": "POST",
 }
 
-func (n *Notebook) handler(token, publicHost string) http.Handler {
+func (n *Notebook) handler(token, publicHost string, web http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/notes", func(w http.ResponseWriter, r *http.Request) {
 		m, err := n.manifest()
@@ -49,6 +49,10 @@ func (n *Notebook) handler(token, publicHost string) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		if publicHost != "" && !trustedHost(r.Host, publicHost) {
 			http.Error(w, "invalid Host", http.StatusForbidden)
+			return
+		}
+		if web != nil && (r.URL.Path == "/" || r.URL.Path == "/app" || strings.HasPrefix(r.URL.Path, "/app/")) {
+			web.ServeHTTP(w, r)
 			return
 		}
 		if methods := browserSyncMethods[r.URL.Path]; methods != "" {

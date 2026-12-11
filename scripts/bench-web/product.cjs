@@ -11,7 +11,13 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const { chromium } = require('playwright-core');
 
 const section = '## Riverside\n\nAlong the bank there was a **small sign** at the crossing. 江边有一座木桥。\n\n> A quiet quote with `inline code`.\n\n- [ ] Remember the bridge\n\n';
-const sizes = [1, 60, 300];
+const args = process.argv.slice(2);
+const soundOption = args.find(arg => arg.startsWith('--sound='));
+const sound = soundOption?.slice('--sound='.length);
+if (soundOption && !['Off', 'Creamy', 'Thocky', 'Tactile'].includes(sound)) {
+  throw new Error('Unknown Mu sound setting: ' + sound);
+}
+const sizes = soundOption ? [300] : [1, 60, 300];
 const samples = 22;
 const warmup = 5;
 const passes = samples + warmup;
@@ -31,7 +37,7 @@ function installFrameProbe() {
       armed = {event, resolve, timer};
     },
   };
-  for (const kind of ['beforeinput', 'compositionupdate', 'compositionend']) {
+  for (const kind of ['keydown', 'beforeinput', 'compositionupdate', 'compositionend']) {
     document.addEventListener(kind, event => {
       if (armed?.event === event.type && armed.start === undefined) armed.start = performance.now();
     }, true);
@@ -50,6 +56,27 @@ function installFrameProbe() {
   });
 }
 
+// Verify the worklet gets sound even though Chromium's physical output is muted.
+// Stop scanning once we see signal, before collecting steady-state samples.
+function installAudioProbe() {
+  window.muAudioSignal = false;
+  window.muAudioRan = false;
+  const resume = AudioContext.prototype.resume;
+  AudioContext.prototype.resume = function (...args) {
+    const resumed = resume.apply(this, args);
+    resumed.then(() => { if (this.state === 'running') window.muAudioRan = true; }, () => {});
+    return resumed;
+  };
+  const post = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function (message, ...args) {
+    if (message instanceof Float32Array && message.some(value => value !== 0)) {
+      window.muAudioSignal = true;
+      MessagePort.prototype.postMessage = post;
+    }
+    return post.call(this, message, ...args);
+  };
+}
+
 function stats(samples) {
   const sorted = [...samples].sort((a, b) => a - b);
   const pick = i => Number(sorted[i].toFixed(3));
@@ -57,11 +84,17 @@ function stats(samples) {
 }
 
 async function expectSaved(filename, expected) {
+  let actual;
   for (let attempt = 0; attempt < 80; attempt++) {
-    if (await fs.readFile(filename, 'utf8') === expected) return;
+    actual = await fs.readFile(filename, 'utf8');
+    if (actual === expected) return;
     await sleep(75);
   }
-  throw new Error('Unexpected saved Markdown in ' + path.basename(filename));
+  let offset = 0;
+  while (offset < expected.length && actual[offset] === expected[offset]) offset++;
+  throw new Error('Unexpected Markdown in ' + path.basename(filename) +
+    ' at offset ' + offset + ', expected ' + JSON.stringify(expected.slice(offset, offset + 24)) +
+    ', got ' + JSON.stringify(actual.slice(offset, offset + 24)));
 }
 
 function hostURL(host) {
@@ -82,7 +115,9 @@ async function measure(page, url, directory, bodies, modifier) {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(installFrameProbe);
-  const ready = () => page.waitForFunction(() => typeof muFinishEditing === 'function' && document.activeElement?.tagName === 'TEXTAREA');
+  if (soundOption) await page.addInitScript(installAudioProbe);
+  const ready = () => page.waitForFunction(() =>
+    typeof muFinishEditing === 'function' && document.activeElement?.matches('textarea[inputmode="text"]'));
   await page.goto(url);
   await ready();
   const cdp = await page.context().newCDPSession(page);
@@ -108,7 +143,12 @@ async function measure(page, url, directory, bodies, modifier) {
     await draw();
     const latin = [], ime = [];
     for (let j = 0; j < passes; j++) {
-      const t = await frame('beforeinput', () => cdp.send('Input.insertText', {text: 'x'}));
+      const t = soundOption
+        ? await frame('keydown', () => page.keyboard.press('x'))
+        : await frame('beforeinput', () => cdp.send('Input.insertText', {text: 'x'}));
+      if (sound && sound !== 'Off' && j === warmup - 1) {
+        await page.waitForFunction(() => window.muAudioSignal && window.muAudioRan, undefined, {timeout: 10000});
+      }
       if (j >= warmup) latin.push(t);
     }
     const expected = body + ' ' + 'x'.repeat(passes);
@@ -125,7 +165,15 @@ async function measure(page, url, directory, bodies, modifier) {
     }
     const final = expected + ' ' + '您'.repeat(passes);
     await expectSaved(path.join(directory, file), final);
-    console.log(JSON.stringify({bytes: Buffer.byteLength(body), latin: stats(latin), ime: stats(ime)}));
+    const result = {bytes: Buffer.byteLength(body), latin: stats(latin), ime: stats(ime)};
+    if (soundOption) {
+      result.sound = sound;
+      result.nonzeroAudio = await page.evaluate(() => window.muAudioSignal);
+      result.audioRan = await page.evaluate(() => window.muAudioRan);
+      assert.equal(result.audioRan, sound !== 'Off');
+      assert.equal(result.nonzeroAudio, sound !== 'Off');
+      result.samples_ms = {latin, ime};
+    }
     if (i === bodies.length - 1) {
       await page.reload();
       await ready();
@@ -134,13 +182,14 @@ async function measure(page, url, directory, bodies, modifier) {
       await page.keyboard.insertText('。');
       await expectSaved(path.join(directory, file), final + '。');
     }
+    console.log(JSON.stringify(result));
   }
   assert.deepEqual(errors, []);
   console.log('PASS saved Markdown, IME commit and editing after reload');
 }
 
 async function run() {
-  const [binary, executablePath] = process.argv.slice(2);
+  const [binary, executablePath] = args.filter(arg => arg !== soundOption);
   if (!binary) throw new Error('Usage: node product.cjs /path/to/mdnote [/path/to/chromium]');
   const work = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mu-web-bench-')));
   const directory = path.join(work, 'notes');
@@ -153,7 +202,7 @@ async function run() {
     const bodies = sizes.map(n => '# Test note\n\n' + section.repeat(n) + '这里继续写一段');
     for (const [i, body] of bodies.entries()) await fs.writeFile(path.join(directory, sizes[i] + '.md'), body);
     await fs.mkdir(path.dirname(marker), {recursive: true});
-    await fs.writeFile(marker + '.json', JSON.stringify({current: '1.md', zoomStep: 2, keySound: 'Off', order: 1}), {flag: 'wx'});
+    await fs.writeFile(marker + '.json', JSON.stringify({current: sizes[0] + '.md', zoomStep: 2, keySound: sound || 'Off', order: 1}), {flag: 'wx'});
     ownsMarker = true;
     host = spawn(path.resolve(binary), ['-web', '-dir', directory, '-web-listen', '127.0.0.1:0'], {
       env: {...process.env, XDG_CONFIG_HOME: configDir}, stdio: ['ignore', 'pipe', 'inherit'],

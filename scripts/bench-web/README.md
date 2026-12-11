@@ -21,6 +21,23 @@ node scripts/bench-web/product.cjs ./bin/mdnote /path/to/chromium
 
 To measure the pre-migration client, prepare a checkout at `c418742`, run its `scripts/patch-mygo.py` there, then run `python3 scripts/bench-web/frames.py native --repo /path/to/that/checkout` from the new checkout. The driver uses a Go build overlay, so it can exercise the same fixture on both revisions. The product runner supports macOS and Linux, launches a headless Chromium process, and removes its synthetic notes and workspace settings on exit.
 
+## Compare keyboard sound
+
+The `--sound` option measures a 48,934-byte note in a fresh instance. Latin input starts at Chromium's keydown event for `x`. The Chinese sequence and end-of-frame boundary match the product test above. An enabled-sound run checks that the AudioContext resumed and the worklet received nonzero PCM before recording samples. The browser process is muted. An unset preference in Mu selects Off.
+
+```sh
+for sound in Off Creamy Creamy Off Creamy Off Off Creamy; do
+  node scripts/bench-web/product.cjs ./bin/mdnote /path/to/chromium --sound="$sound" || break
+done
+```
+
+On the same M5 and Chromium 158, revision `0fb1b44` produced the following milliseconds over four runs per setting, with 88 measured samples per input mode. Each trial verified the saved content and resumed editing after a reload.
+
+| Keyboard sound | Latin p50 / p95 | IME sequence p50 / p95 |
+| --- | ---: | ---: |
+| Off | 15.9 / 20.0 | 46.6 / 50.9 |
+| Creamy | 15.8 / 20.7 | 46.5 / 51.1 |
+
 ## Reference run
 
 Measured on 2026-12-11 on one Apple M5 MacBook Pro with Go 1.27.3 and Chromium 158. The native binary was built from `c418742`. The Web client ran in headless Chromium. Numeric cells show milliseconds as **median / p95**.

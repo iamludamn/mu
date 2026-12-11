@@ -1,102 +1,47 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
-	"github.com/iamludamn/mu/internal/cloud"
-	"github.com/iamludamn/mu/internal/collab"
-	"github.com/iamludamn/mu/internal/store"
-	"github.com/iamludamn/mu/internal/theme"
-	mu "github.com/iamludamn/mu/internal/ui"
+	"github.com/iamludamn/mu/internal/webhost"
+	"github.com/iamludamn/mu/internal/webworkspace"
 )
 
-func run(dir string, useProfileFolder bool) error {
-	config, err := os.UserConfigDir()
-	if err != nil {
-		return err
-	}
-	configDir := filepath.Join(config, "Mu")
-	var profile *cloud.Config
-	var setupFile string
-	if runtime.GOOS == "ios" {
-		setupFile = filepath.Join(filepath.Dir(dir), "mu-sync.json")
-	} else {
-		profile, err = cloud.LoadConfig(configDir)
-		if err != nil {
-			log.Printf("Could not read cloud sync configuration: %v", err)
-		}
-	}
-	if profile != nil && useProfileFolder {
-		dir = profile.Directory
-	}
-	files, err := store.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer files.Close()
-	if !profile.Matches(files.Dir()) {
-		profile = nil
-	}
-	seedExamples := profile == nil
-	if setupFile != "" {
-		_, err := os.Lstat(setupFile)
-		seedExamples = errors.Is(err, os.ErrNotExist)
-	}
-	settings, err := files.Prepare(configDir, seedExamples)
-	if err != nil {
-		return err
-	}
-	lastSaved, err := settings.Load()
-	if err != nil {
-		log.Printf("Could not read workspace settings: %v", err)
-	}
-	theme.LoadSatoshi(configDir)
-	var window *mygo.Window
-	app, err := mu.New(files, func() { window.Invalidate() }, lastSaved)
-	if err != nil {
-		return err
-	}
-	stateFile, err := files.SyncStatePath(configDir)
-	if err != nil {
-		return err
-	}
-	collabFile, err := files.CollabStatePath(configDir)
-	if err != nil {
-		return err
-	}
-	timelines, err := collab.Open(collabFile)
-	if err != nil {
-		return err
-	}
-	defer timelines.Close()
-	defer app.StopCloud()
+func run(dir string, useProfileFolder, browserOnly bool, listen string) error {
 	mygo.App.SetName("Mu")
-	mygo.App.SetLanguages("en")
-	mygo.Theme.SetSource(mygo.ThemeLight)
-	save := func(session store.Session) error {
-		if session != lastSaved {
-			if err := settings.Save(session); err != nil {
-				return err
-			}
-			lastSaved = session
-		}
+	workspace, err := webworkspace.OpenWorkspace(dir, useProfileFolder)
+	if err != nil {
+		return err
+	}
+	defer workspace.Close()
+	host, err := webhost.Start(workspace, listen)
+	if err != nil {
+		return err
+	}
+	defer host.Close()
+	if browserOnly {
+		fmt.Println(host.URL)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		<-ctx.Done()
 		return nil
 	}
-	persist := func() {
-		if err := save(app.Session()); err != nil {
-			log.Printf("Could not save workspace settings: %v", err)
-		}
-	}
+	mygo.App.SetLanguages("en")
+	mygo.Theme.SetSource(mygo.ThemeLight)
 	mygo.App.WhenReady(func() {
-		lastView := lastSaved
 		var area mygo.Rectangle
 		if runtime.GOOS != "ios" {
 			display := mygo.Screen.PrimaryDisplay()
@@ -106,70 +51,59 @@ func run(dir string, useProfileFolder bool) error {
 			}
 		}
 		width, height := paperWindowSize(area)
-		// On Wayland the compositor chooses placement when the surface is first
-		// mapped. Release the initial size hint as soon as the window has focus.
-		initialSizeHint := runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") != ""
-		window = mygo.NewWindow(mygo.WindowOptions{
+		waylandHint := runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") != ""
+		origin, _ := url.Parse(host.URL)
+		window := mygo.NewWindow(mygo.WindowOptions{
+			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 44, TrafficLightPosition: &mygo.Point{X: 16, Y: 18},
+			Page:  mygo.PageOptions{TrustedOrigins: []string{origin.Scheme + "://" + origin.Host}},
 			Title: "Mu", Width: width, Height: height, MinWidth: min(440, width), MinHeight: min(360, height),
-			DisableResize: initialSizeHint,
-			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 44, AutoHideMenuBar: true,
-			TrafficLightPosition: &mygo.Point{X: 16, Y: 18},
-			BackgroundColor:      "#EEEEEF", Content: ui.View(func(c *ui.Context) {
-				app.View(c)
-				if session := app.Session(); session != lastView {
-					lastView = session
-					persist()
-				}
-			}),
+			DisableResize: waylandHint, AutoHideMenuBar: true,
+			BackgroundColor: "#EEEEEF", URL: host.URL,
 		})
-		app.StartCloud(stateFile, profile, setupFile, save, timelines)
-		app.StartLocalWatch()
-		if setupFile != "" {
-			mygo.App.OnDidBecomeActive(func() { app.ImportCloudSetup(setupFile, save) })
-		}
-		if runtime.GOOS == "darwin" {
-			bindZoomMenu(mygo.App.Menu(), app.AdjustZoom)
-		}
+		window.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
+			if strings.SplitN(e.URL, "#", 2)[0] != host.URL {
+				e.PreventDefault()
+			}
+		})
 		window.OnFocus(func() {
-			if initialSizeHint {
-				initialSizeHint = false
+			if waylandHint {
+				waylandHint = false
 				window.SetResizable(true)
 			}
-			app.Refresh()
-			window.Invalidate()
 		})
-		flush := func() {
-			err := app.FinishEditing()
-			persist()
-			if err != nil {
-				log.Print(err)
-				window.Invalidate()
-			}
+		if runtime.GOOS == "darwin" {
+			bindZoomMenu(mygo.App.Menu(), func(step int) { _, _ = window.Page().Eval("window.muAdjustZoom?.(" + strconv.Itoa(step) + ")") })
 		}
-		window.OnBlur(flush)
-		if runtime.GOOS == "ios" {
-			mygo.App.OnDidResignActive(flush)
-			mygo.Power.OnSuspend(flush)
-			mygo.Power.OnResume(func() {
-				app.Refresh()
-				window.Invalidate()
-			})
+		flush := func(script string) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			value, err := window.Page().EvalContext(ctx, script)
+			if err != nil {
+				return err
+			}
+			if message, ok := value.(string); ok && message != "" {
+				return errors.New(message)
+			}
+			return nil
 		}
 		window.OnClose(func(e *mygo.CloseEvent) {
-			err := app.FinishEditing()
-			persist()
-			if err != nil {
+			if err := flush("window.muFinishWindow?.() || ''"); err != nil {
+				log.Print(err)
 				e.PreventDefault()
-				window.Invalidate()
 			}
 		})
+		if runtime.GOOS == "ios" {
+			mygo.App.OnDidBecomeActive(workspace.ImportSetup)
+			suspend := func() {
+				if err := flush("window.muFinishEditing?.() || ''"); err != nil {
+					log.Print(err)
+				}
+			}
+			mygo.App.OnDidResignActive(suspend)
+			mygo.Power.OnSuspend(suspend)
+		}
 	})
-	if err := mygo.App.Run(); err != nil {
-		return err
-	}
-	err = app.FinishEditing()
-	persist()
-	return err
+	return mygo.App.Run()
 }
 
 // AppKit routes these shortcuts through the View menu before the native editor.
@@ -214,12 +148,20 @@ func defaultNotesDir(macBundle bool) (string, error) {
 }
 
 func main() {
+	// Packaging runs the binary to emit MyGo bindings, before there is a
+	// user-selected workspace or a browser window.
+	if os.Getenv("MYGO_GENERATE") != "" {
+		if err := mygo.App.Run(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if runtime.GOOS == "ios" {
 		documents, err := mygo.App.Path(mygo.PathDocuments)
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := run(filepath.Join(documents, "notes"), false); err != nil {
+		if err := run(filepath.Join(documents, "notes"), false, false, "127.0.0.1:0"); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -229,8 +171,10 @@ func main() {
 		log.Fatal(err)
 	}
 	dir := flag.String("dir", defaultDir, "local Markdown notes folder")
+	browserOnly := flag.Bool("web", false, "serve the client for a browser and print its private local URL")
+	listen := flag.String("web-listen", "127.0.0.1:0", "loopback IP address and port for the workspace")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Mu · Local Markdown notes\nUsage: mdnote [-dir folder]")
+		fmt.Fprintln(flag.CommandLine.Output(), "Mu · Local Markdown notes\nUsage: mdnote [-dir folder] [-web]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -244,7 +188,7 @@ func main() {
 			useProfileFolder = false
 		}
 	})
-	if err := run(*dir, useProfileFolder); err != nil {
+	if err := run(*dir, useProfileFolder, *browserOnly, *listen); err != nil {
 		log.Fatal(err)
 	}
 }

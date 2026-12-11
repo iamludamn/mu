@@ -1,13 +1,15 @@
+//go:build !js
+
 package ui
 
 import (
 	"context"
+	"maps"
 	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/iamludamn/mu/internal/collab"
-	"github.com/iamludamn/mu/internal/store"
 )
 
 const (
@@ -128,39 +130,6 @@ func (a *App) stopExternalSyncTimer() {
 	}
 }
 
-type fileStamp struct {
-	mod  int64
-	size int64
-}
-
-func snapshotStamps(files *store.Store) map[string]fileStamp {
-	stamps := make(map[string]fileStamp)
-	notes, _, err := files.SyncPaths()
-	if err != nil {
-		return stamps
-	}
-	for _, name := range notes {
-		info, err := files.StatNote(name)
-		if err != nil {
-			continue
-		}
-		stamps[name] = fileStamp{mod: info.ModTime().UnixNano(), size: info.Size()}
-	}
-	return stamps
-}
-
-func stampsEqual(a, b map[string]fileStamp) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if b[k] != v {
-			return false
-		}
-	}
-	return true
-}
-
 // StartLocalWatch polls note metadata on desktop so local-FS AI edits surface
 // live in Mu even when the window is unfocused or split-screen.
 func (a *App) StartLocalWatch() {
@@ -176,7 +145,7 @@ func (a *App) StartLocalWatch() {
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
-		prev := snapshotStamps(a.files)
+		prev, _ := a.files.NoteStamps()
 		ticker := time.NewTicker(localWatchInterval)
 		defer ticker.Stop()
 		for {
@@ -184,8 +153,8 @@ func (a *App) StartLocalWatch() {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				cur := snapshotStamps(a.files)
-				if stampsEqual(prev, cur) {
+				cur, err := a.files.NoteStamps()
+				if err != nil || maps.Equal(prev, cur) {
 					continue
 				}
 				prev = cur

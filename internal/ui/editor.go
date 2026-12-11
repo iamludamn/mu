@@ -38,6 +38,8 @@ type page struct {
 	ready                  bool
 	last                   pageLayout
 	decoration             documentPaint
+	plainTail              *paragraphLayout
+	codeWidths             map[codeMeasure]float32
 	paintedBackground      documentBackgroundGeometry
 	currentBackgroundRects []paintedRange
 	quoteHighlights        []editor.TextBackground
@@ -264,9 +266,26 @@ func (p *page) layoutDocument(width, taskTarget float32, touch bool, scheme them
 	if p.ready && k == p.last {
 		return false
 	}
-	if !p.ready || k.version != p.last.version || k.buffer != p.last.buffer {
+	changed := !p.ready || k.version != p.last.version || k.buffer != p.last.buffer
+	if changed {
 		p.markdown.Set(p.inputMethod.text())
+	}
+	start, plain := p.plainLastParagraph(k)
+	if p.ready && plain && p.plainTail.matches(k, p.last, p.markdown.Source()[:start]) {
+		if p.plainTail.resetAt != p.inputMethod.layoutResets {
+			// A full buffer reset also removed the editor decorations.
+			p.plainTail.resetAt = p.inputMethod.layoutResets
+			p.plainTail.apply(&p.state)
+		}
+		p.last = k
+		return true
+	}
+	if changed {
 		p.indexHeadings()
+	}
+	p.plainTail = nil
+	if plain {
+		p.plainTail = &paragraphLayout{prefix: p.markdown.Source()[:start], resetAt: p.inputMethod.layoutResets}
 	}
 	p.typeset(k, scheme, follow)
 	p.ready, p.last = true, k

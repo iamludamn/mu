@@ -1,3 +1,5 @@
+//go:build !js
+
 package store
 
 import (
@@ -7,11 +9,6 @@ import (
 	"path"
 	"strings"
 )
-
-type PastedImage struct {
-	Data   []byte
-	Format string
-}
 
 // SavePastedImages saves a paste beside the note and returns paths relative
 // to the note. If a write fails, remove the files created for this paste.

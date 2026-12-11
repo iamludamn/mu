@@ -8,6 +8,8 @@ import (
 )
 
 const (
+	proseLatin  = "Mu Sans"
+	proseHan    = "Mu Han"
 	Measure     = 560
 	BodySize    = 15.5
 	Leading     = 28.0 / BodySize

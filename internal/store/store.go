@@ -1,3 +1,5 @@
+//go:build !js
+
 package store
 
 import (
@@ -15,12 +17,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-)
-
-var (
-	ErrPath     = errors.New("Choose a visible path inside the notes folder without symbolic links")
-	ErrNote     = errors.New("Choose a UTF-8 Markdown (.md) file")
-	ErrConflict = errors.New("Another app changed this note on disk")
 )
 
 type Store struct {
@@ -65,31 +61,6 @@ func Open(dir string) (*Store, error) {
 func (s *Store) Dir() string  { return s.root.Name() }
 func (s *Store) Close() error { return s.root.Close() }
 
-func isNote(name string) bool { return strings.EqualFold(path.Ext(name), ".md") }
-
-func validPath(name string) error {
-	if name == "." || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") || !filepath.IsLocal(filepath.FromSlash(name)) {
-		return fmt.Errorf("%w: %q", ErrPath, name)
-	}
-	for part := range strings.SplitSeq(name, "/") {
-		if strings.HasPrefix(part, ".") {
-			return fmt.Errorf("%w: %s", ErrPath, part)
-		}
-	}
-	return nil
-}
-
-func ValidateNotePath(name string) error {
-	if err := validPath(name); err != nil {
-		return err
-	}
-	if !isNote(name) {
-		return ErrNote
-	}
-	return nil
-}
-
-// os.Root also enforces confinement if a path changes between validation and use.
 func (s *Store) check(name string) error {
 	if err := validPath(name); err != nil {
 		return err
@@ -222,10 +193,6 @@ func (s *Store) Create(name, text string) error {
 	}
 	return s.create(name, text)
 }
-
-const untitled = "Untitled"
-
-const NewNoteBody = "# "
 
 // CreateUntitled reserves a Markdown file with an empty title without replacing an existing note.
 func (s *Store) CreateUntitled(dir string) (Entry, error) {

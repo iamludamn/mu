@@ -1,0 +1,318 @@
+--- a/internal/web/surface.go
++++ b/internal/web/surface.go
+@@ -24,6 +24,7 @@
+ type surface struct {
+ 	w             *window
+ 	canvas, input js.Value
++	access        js.Value
+ 	gl            *gl.Context
+ 	presenter     gl.Presenter
+ 	ctx2d         js.Value
+@@ -77,6 +78,7 @@
+ 		return nil
+ 	})
+ 	s.listen()
++	s.installAccessibility()
+ 	return s, nil
+ }
+ 
+@@ -376,6 +378,21 @@
+ 					s.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: t.String()})
+ 				}
+ 			}
++		case "insertParagraph", "insertLineBreak", "deleteContentBackward", "deleteContentForward":
++			// Physical keydown is prevented for these keys. Software keyboards
++			// can send only beforeinput, especially on iPadOS and Android.
++			e.Call("preventDefault")
++			if !s.composing {
++				key := platform.KeyEnter
++				switch e.Get("inputType").String() {
++				case "deleteContentBackward":
++					key = platform.KeyBackspace
++				case "deleteContentForward":
++					key = platform.KeyDelete
++				}
++				s.send(platform.SurfaceEvent{Kind: platform.KeyPressed, Key: key})
++				s.send(platform.SurfaceEvent{Kind: platform.KeyReleased, Key: key})
++			}
+ 		case "insertCompositionText", "deleteCompositionText", "insertFromComposition":
+ 		default:
+ 			// Keys did what the rest do (Enter, Backspace, …); a paste
+@@ -390,8 +407,13 @@
+ 	})
+ 	s.on(in, "compositionend", true, func(e js.Value) {
+ 		s.composing = false
+-		s.send(platform.SurfaceEvent{Kind: platform.TextComposition})
+-		if t := e.Get("data"); t.Type() == js.TypeString && t.String() != "" {
++		t := e.Get("data")
++		// ReplaceText(nil, commit) replaces the current marked range.
++		// A plain event consumer still needs an explicit preedit end.
++		if s.text.Client == nil || t.Type() != js.TypeString || t.String() == "" {
++			s.send(platform.SurfaceEvent{Kind: platform.TextComposition})
++		}
++		if t.Type() == js.TypeString && t.String() != "" {
+ 			s.send(platform.SurfaceEvent{Kind: platform.TextInput, Text: t.String()})
+ 		}
+ 		in.Set("value", "")
+@@ -416,14 +438,64 @@
+ 				reps = append(reps, transfer.Bytes(transfer.Format(f), []byte(v)))
+ 			}
+ 		}
+-		s.w.b.mu.Lock()
+-		s.w.b.clip = data.Call("getData", "text/plain").String()
+-		s.w.b.clipData = transfer.Data{}
++		text := data.Call("getData", "text/plain").String()
++		var items []transfer.Item
+ 		if len(reps) > 0 {
+-			s.w.b.clipData = transfer.New(transfer.NewItem(reps...))
+-		}
+-		s.w.b.mu.Unlock()
+-		s.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: "paste"})
++			items = append(items, transfer.NewItem(reps...))
++		}
++		var reads []any
++		var formats []transfer.Format
++		files := data.Get("files")
++		for i := range files.Length() {
++			file := files.Index(i)
++			format := transfer.Format(file.Get("type").String())
++			switch format {
++			case "image/png", "image/jpeg", "image/gif", "image/webp":
++				if file.Get("size").Float() <= 32<<20 {
++					formats = append(formats, format)
++					reads = append(reads, file.Call("arrayBuffer"))
++				}
++			}
++		}
++		deliver := func() {
++			s.w.b.mu.Lock()
++			s.w.b.clip = text
++			s.w.b.clipData = transfer.New(items...)
++			s.w.b.mu.Unlock()
++			s.send(platform.SurfaceEvent{Kind: platform.SurfaceCommand, Text: "paste"})
++		}
++		if len(reads) == 0 {
++			deliver()
++			return
++		}
++		target := s.text.Client
++		var selection platform.TextSelection
++		if target != nil {
++			selection = target.Selection()
++		}
++		var done js.Func
++		done = js.FuncOf(func(_ js.Value, args []js.Value) any {
++			done.Release()
++			results := args[0]
++			s.w.b.sync(func() {
++				if s.closed || !s.w.focused || s.text.Client != target || target != nil && target.Selection() != selection {
++					return
++				}
++				for i, format := range formats {
++					r := results.Index(i)
++					if r.Get("status").String() != "fulfilled" {
++						continue
++					}
++					buf := js.Global().Get("Uint8Array").New(r.Get("value"))
++					image := make([]byte, buf.Length())
++					js.CopyBytesToGo(image, buf)
++					items = append(items, transfer.NewItem(transfer.Bytes(format, image)))
++				}
++				deliver()
++			})
++			return nil
++		})
++		js.Global().Get("Promise").Call("allSettled", reads).Call("then", done)
+ 	})
+ }
+ 
+@@ -842,7 +914,6 @@
+ 	st.Set("height", ftoa(max(t.Caret.H, 1))+"px")
+ }
+ 
+-func (s *surface) UpdateAccessibility(*platform.AccessTree)  {}
+ func (s *surface) StartDataDrag(platform.DragRequest)        {}
+ func (s *surface) CancelDataDrag()                           {}
+ func (s *surface) SetDropFormats([]transfer.Format)          {}
+--- a/internal/web/web.go
++++ b/internal/web/web.go
+@@ -19,6 +19,7 @@
+ 	"errors"
+ 	"runtime"
+ 	"strconv"
++	"strings"
+ 	"sync"
+ 	"syscall/js"
+ 	"time"
+@@ -83,7 +84,8 @@
+ 	installFiles()
+ 	nav := js.Global().Get("navigator")
+ 	platformName := nav.Get("platform")
+-	b.mac = !platformName.IsUndefined() && len(platformName.String()) >= 3 && platformName.String()[:3] == "Mac"
++	name := platformName.String()
++	b.mac = strings.HasPrefix(name, "Mac") || strings.HasPrefix(name, "iP")
+ 	changed := b.funcOf(func(js.Value, []js.Value) any {
+ 		b.sync(func() { b.h.ThemeChanged() })
+ 		return nil
+@@ -391,6 +393,8 @@
+ // gives the surface its text (surface.paste).
+ type clipboard struct{ b *Backend }
+ 
++var ignoreRejection = js.FuncOf(func(js.Value, []js.Value) any { return nil })
++
+ func (clipboard) WatchChanges(func()) (func(), error) {
+ 	return nil, platform.ErrUnsupported
+ }
+@@ -408,7 +412,7 @@
+ 	c.b.mu.Unlock()
+ 	if cb := js.Global().Get("navigator").Get("clipboard"); !cb.IsUndefined() {
+ 		p := cb.Call("writeText", text)
+-		p.Call("catch", js.Global().Get("Function").New("")) // without the user acting
++		p.Call("catch", ignoreRejection) // without the user acting
+ 	}
+ }
+ 
+@@ -454,19 +458,14 @@
+ 	c.b.mu.Lock()
+ 	d := c.b.clipData
+ 	c.b.mu.Unlock()
+-	var reps []transfer.Representation
+-	for _, f := range formats {
+-		if b, err := d.Read(f); err == nil {
+-			reps = append(reps, transfer.Bytes(f, b))
+-		}
+-	}
+ 	if formats == nil {
+ 		return d, nil
+ 	}
+-	if len(reps) == 0 {
++	filtered, err := d.Materialize(formats)
++	if errors.Is(err, transfer.ErrFormat) {
+ 		return transfer.Data{}, nil
+ 	}
+-	return transfer.New(transfer.NewItem(reps...)), nil
++	return filtered, err
+ }
+ 
+ // WriteData keeps data's text formats, which the copy event under way
+--- a/internal/web/window.go
++++ b/internal/web/window.go
+@@ -184,12 +184,12 @@
+ 	doc := js.Global().Get("document")
+ 	if v {
+ 		if fn := w.el.Get("requestFullscreen"); fn.Type() == js.TypeFunction {
+-			w.el.Call("requestFullscreen").Call("catch", js.Global().Get("Function").New(""))
++			w.el.Call("requestFullscreen").Call("catch", ignoreRejection)
+ 		}
+ 		w.h.EnteredFullScreen()
+ 	} else {
+ 		if !doc.Get("fullscreenElement").IsNull() {
+-			doc.Call("exitFullscreen").Call("catch", js.Global().Get("Function").New(""))
++			doc.Call("exitFullscreen").Call("catch", ignoreRejection)
+ 		}
+ 		w.h.LeftFullScreen()
+ 	}
+--- /dev/null
++++ b/internal/web/access.go
+@@ -0,0 +1,101 @@
++//go:build js
++
++package web
++
++import (
++	"encoding/json"
++	"strconv"
++	"syscall/js"
++
++	"github.com/egoist/mygo/internal/platform"
++)
++
++// A host page can supply an ARIA view for the canvas. Access trees are
++// requested by that view on first use, as in the desktop bridges.
++func (s *surface) installAccessibility() {
++	factory := js.Global().Get("mygoAccessibilitySurface")
++	if factory.Type() != js.TypeFunction {
++		return
++	}
++	enable := js.FuncOf(func(js.Value, []js.Value) any {
++		s.w.b.sync(func() { s.send(platform.SurfaceEvent{Kind: platform.AccessibilityOn}) })
++		return nil
++	})
++	action := js.FuncOf(func(_ js.Value, args []js.Value) any {
++		if len(args) < 2 {
++			return nil
++		}
++		id, err := strconv.ParseUint(args[0].String(), 10, 64)
++		if err != nil {
++			return nil
++		}
++		ev := platform.SurfaceEvent{Kind: platform.AccessAction, ID: id}
++		switch args[1].String() {
++		case "press":
++			ev.Action = platform.AccessPress
++		case "focus":
++			ev.Action = platform.AccessFocus
++		case "value":
++			ev.Action, ev.Text = platform.AccessSetValue, args[2].String()
++		case "select":
++			ev.Action, ev.From, ev.To = platform.AccessSelectText, args[2].Int(), args[3].Int()
++		default:
++			return nil
++		}
++		s.w.b.sync(func() { s.send(ev) })
++		return nil
++	})
++	s.funcs = append(s.funcs, enable, action)
++	s.access = factory.Invoke(s.w.el, enable, action)
++}
++
++type accessElement struct {
++	ID                                                                                                string
++	Parent                                                                                            int
++	Role, Label, Value, Description                                                                   string
++	Level                                                                                             int
++	Checked, Mixed, Selected, Disabled, Expandable, Expanded, ReadOnly, Multiline, Password, Editable bool
++	Popup                                                                                             string
++	Bounds                                                                                            platform.RectF
++}
++
++var roles = [...]string{
++	platform.RoleGroup: "group", platform.RoleText: "text", platform.RoleButton: "button", platform.RoleLink: "link",
++	platform.RoleCheckBox: "checkbox", platform.RoleRadio: "radio", platform.RoleSwitch: "switch", platform.RoleSlider: "slider",
++	platform.RoleProgress: "progressbar", platform.RoleTextField: "textbox", platform.RoleImage: "img", platform.RoleList: "list",
++	platform.RoleScroll: "group", platform.RoleDialog: "dialog", platform.RolePopup: "group", platform.RoleTooltip: "tooltip",
++	platform.RolePopUpButton: "button", platform.RoleTabList: "tablist", platform.RoleTab: "tab", platform.RoleSplitter: "separator",
++	platform.RoleStatus: "status", platform.RoleTable: "table", platform.RoleRow: "row", platform.RoleCell: "cell",
++	platform.RoleColumnHeader: "columnheader", platform.RoleTree: "tree", platform.RoleTreeItem: "treeitem", platform.RoleListItem: "listitem",
++	platform.RoleMenuButton: "button", platform.RoleToolbar: "toolbar", platform.RoleRadioGroup: "radiogroup", platform.RoleToggleButton: "button",
++	platform.RoleComboBox: "combobox", platform.RoleDisclosure: "button", platform.RoleMeter: "meter", platform.RoleStepper: "spinbutton",
++	platform.RoleColorWell: "button", platform.RoleAlertDialog: "alertdialog", platform.RoleMenu: "menu", platform.RoleMenuBar: "menubar",
++	platform.RoleMenuItem: "menuitem", platform.RoleMenuItemCheckBox: "menuitemcheckbox", platform.RoleMenuItemRadio: "menuitemradio",
++	platform.RoleHeading: "heading", platform.RoleRegion: "region", platform.RoleLog: "log", platform.RoleTimer: "timer", platform.RoleAlert: "alert",
++	platform.RoleSeparator: "separator", platform.RoleRowHeader: "rowheader", platform.RoleSearch: "search", platform.RoleArticle: "article",
++	platform.RoleNavigation: "navigation", platform.RoleGrid: "grid", platform.RoleTreeGrid: "treegrid", platform.RoleDeletion: "deletion",
++	platform.RoleInsertion: "insertion", platform.RoleTabPanel: "tabpanel", platform.RoleMain: "main", platform.RoleBanner: "banner",
++	platform.RoleContentInfo: "contentinfo", platform.RoleComplementary: "complementary",
++}
++
++func (s *surface) UpdateAccessibility(tree *platform.AccessTree) {
++	if s.access.Type() != js.TypeFunction || tree == nil {
++		return
++	}
++	nodes := make([]accessElement, len(tree.Nodes))
++	for i, n := range tree.Nodes {
++		has := func(state platform.AccessStates) bool { return n.States&state != 0 }
++		nodes[i] = accessElement{
++			ID: strconv.FormatUint(n.ID, 10), Parent: n.Parent, Role: roles[n.Role],
++			Label: n.Label, Value: n.Value, Description: n.Description, Level: n.Level,
++			Checked: has(platform.AccessChecked), Mixed: has(platform.AccessMixed), Selected: has(platform.AccessSelected),
++			Disabled: has(platform.AccessDisabled), Expandable: has(platform.AccessExpandable), Expanded: has(platform.AccessExpanded),
++			ReadOnly: has(platform.AccessReadOnly), Multiline: has(platform.AccessMultiline), Password: has(platform.AccessPassword),
++			Editable: n.Actions&platform.ActionSetValue != 0, Popup: n.HasPopup.String(), Bounds: n.Bounds,
++		}
++	}
++	data, err := json.Marshal(nodes)
++	if err == nil {
++		s.access.Invoke(string(data))
++	}
++}

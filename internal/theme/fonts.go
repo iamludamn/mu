@@ -1,3 +1,5 @@
+//go:build !js
+
 package theme
 
 import (
@@ -14,11 +16,6 @@ import (
 
 //go:embed fonts/*.otf fonts/*-OFL.txt
 var fontFiles embed.FS
-
-const (
-	proseLatin = "Mu Sans"
-	proseHan   = "Mu Han"
-)
 
 // PrepareFonts registers Inter 4.1 and Source Han Sans 2.005R under Mu's aliases.
 // On macOS, mygo picks the nearest registered descriptor by weight and slant,

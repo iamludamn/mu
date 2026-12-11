@@ -1,0 +1,129 @@
+--- a/audio/output_js.go
++++ b/audio/output_js.go
+@@ -1,6 +1,7 @@
+ package audio
+ 
+ import (
++	_ "embed"
+ 	"errors"
+ 	"fmt"
+ 	"syscall/js"
+@@ -18,43 +19,13 @@
+ 	jsChunks = 3    // queued in the worklet to begin with, and at least
+ )
+ 
+-const worklet = `
+-class MyGoOutput extends AudioWorkletProcessor {
+-	constructor() {
+-		super();
+-		this.queue = [];
+-		this.offset = 0;
+-		this.port.onmessage = (e) => this.queue.push(e.data);
+-		for (let i = 0; i < %d; i++) this.port.postMessage(0);
+-	}
+-	process(inputs, outputs) {
+-		const left = outputs[0][0], right = outputs[0][1];
+-		let i = 0;
+-		while (i < left.length) {
+-			const chunk = this.queue[0];
+-			if (!chunk) {
+-				left.fill(0, i);
+-				right.fill(0, i);
+-				break;
+-			}
+-			const n = Math.min(left.length - i, chunk.length / 2 - this.offset);
+-			for (let j = 0; j < n; j++) {
+-				left[i + j] = chunk[2 * (this.offset + j)];
+-				right[i + j] = chunk[2 * (this.offset + j) + 1];
+-			}
+-			i += n;
+-			this.offset += n;
+-			if (this.offset * 2 >= chunk.length) {
+-				this.queue.shift();
+-				this.offset = 0;
+-				this.port.postMessage(0);
+-			}
+-		}
+-		return true;
+-	}
+-}
+-registerProcessor("mygo-output", MyGoOutput);
+-`
++// A packaged page can serve this same module from its own origin under a
++// strict script-src policy. Other pages retain the default inline worklet.
++//
++//go:embed output_worklet.js
++var worklet string
++
++var jsWorkletURL string
+ 
+ var (
+ 	jsContext js.Value
+@@ -90,8 +61,12 @@
+ 		jsErr = errors.New("audio: this browser has no AudioWorklet")
+ 		return jsErr
+ 	}
+-	blob := js.Global().Get("Blob").New([]any{fmt.Sprintf(worklet, jsChunks)}, map[string]any{"type": "text/javascript"})
+-	url := js.Global().Get("URL").Call("createObjectURL", blob)
++	url := jsWorkletURL
++	if url == "" {
++		blob := js.Global().Get("Blob").New([]any{worklet}, map[string]any{"type": "text/javascript"})
++		url = js.Global().Get("URL").Call("createObjectURL", blob).String()
++		defer js.Global().Get("URL").Call("revokeObjectURL", url)
++	}
+ 	done := make(chan error, 1)
+ 	var ok, fail js.Func
+ 	ok = js.FuncOf(func(this js.Value, args []js.Value) any {
+@@ -106,13 +81,13 @@
+ 	err := <-done
+ 	ok.Release()
+ 	fail.Release()
+-	js.Global().Get("URL").Call("revokeObjectURL", url)
+ 	if err != nil {
+ 		jsErr = err
+ 		return err
+ 	}
+ 	node := js.Global().Get("AudioWorkletNode").New(ctx, "mygo-output", map[string]any{
+ 		"numberOfInputs":     0,
++		"processorOptions":   map[string]any{"chunks": jsChunks},
+ 		"outputChannelCount": []any{channels},
+ 	})
+ 	node.Call("connect", ctx.Get("destination"))
+--- /dev/null
++++ b/audio/output_worklet.js
+@@ -0,0 +1,35 @@
++class MyGoOutput extends AudioWorkletProcessor {
++	constructor(options) {
++		super();
++		this.queue = [];
++		this.offset = 0;
++		this.port.onmessage = (e) => this.queue.push(e.data);
++		for (let i = 0; i < options.processorOptions.chunks; i++) this.port.postMessage(0);
++	}
++	process(inputs, outputs) {
++		const left = outputs[0][0], right = outputs[0][1];
++		let i = 0;
++		while (i < left.length) {
++			const chunk = this.queue[0];
++			if (!chunk) {
++				left.fill(0, i);
++				right.fill(0, i);
++				break;
++			}
++			const n = Math.min(left.length - i, chunk.length / 2 - this.offset);
++			for (let j = 0; j < n; j++) {
++				left[i + j] = chunk[2 * (this.offset + j)];
++				right[i + j] = chunk[2 * (this.offset + j) + 1];
++			}
++			i += n;
++			this.offset += n;
++			if (this.offset * 2 >= chunk.length) {
++				this.queue.shift();
++				this.offset = 0;
++				this.port.postMessage(0);
++			}
++		}
++		return true;
++	}
++}
++registerProcessor("mygo-output", MyGoOutput);

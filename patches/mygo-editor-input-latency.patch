@@ -43,12 +43,12 @@
  }
  
  func branch(a, b *Node) *Node {
-@@ -336,6 +350,28 @@
+@@ -336,6 +350,35 @@
  	return n.left.sum.add(Prefix(n.right, at-n.left.sum.Bytes))
  }
  
-+// LineOf counts only newlines before at. The last partial leaf can be
-+// counted bytewise; line positions do not need rune or UTF-16 counts.
++// LineOf uses the same per-leaf index as LineStart. Each stored offset
++// begins a new line, including when at equals that offset.
 +func LineOf(n *Node, at int) int {
 +	lines := 0
 +	for n != nil && at > 0 {
@@ -56,7 +56,14 @@
 +			return lines + n.sum.Lines
 +		}
 +		if n.left == nil {
-+			return lines + strings.Count(n.text[:at], "\n")
++			lo, hi := 0, len(n.lineStarts)
++			for lo < hi {
++				mid := lo + (hi-lo)/2
++				if int(n.lineStarts[mid]) <= at {
++					lo = mid+1
++				} else { hi = mid }
++			}
++			return lines + lo
 +		}
 +		if at < n.left.sum.Bytes {
 +			n = n.left
@@ -72,7 +79,7 @@
  // LineStart returns the byte line starts at, the end of the text past
  // the last line.
  func LineStart(n *Node, line int) int {
-@@ -355,11 +391,7 @@
+@@ -355,11 +398,7 @@
  			n = n.right
  		}
  	}

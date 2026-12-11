@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <title>Mu</title>
+  <style>
+    html,body {height:100%; margin:0; overflow:hidden; background:#eeeef0}
+    #mygo {position:fixed; inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+    .mu-reader-trigger {position:absolute; top:0; left:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); z-index:1}
+    .mu-reader-trigger:focus-visible {width:auto; height:auto; clip-path:none}
+    .mu-reader-tree {position:absolute; inset:0; pointer-events:none; opacity:0}
+    .mu-reader-tree * {position:absolute; padding:0; border:0; margin:0; overflow:hidden; box-sizing:border-box}
+    #loading {position:absolute; inset:45% 1em auto; margin:0; text-align:center; font:16px system-ui; color:#46464b}
+  </style>
+  <script defer src="wasm_exec.js"></script>
+  <script defer src="accessibility.js"></script>
+  <script defer src="start.js"></script>
+</head>
+<body><main id="mygo"></main><p id="loading" role="status">Opening Mu…</p></body>
+</html>

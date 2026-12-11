@@ -41,7 +41,7 @@ type SyncOptions struct {
 	BeforePull     func(path string) error
 	IsDirty        func(path string) bool
 	CoalesceWindow time.Duration
-	FrozenEventID  func() string
+	FrozenEventID  func(path string) string
 }
 
 func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateFile string, options SyncOptions) (Result, error) {
@@ -128,7 +128,7 @@ func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateF
 					}
 					frozen := ""
 					if options.FrozenEventID != nil {
-						frozen = options.FrozenEventID()
+						frozen = options.FrozenEventID(name)
 					}
 					if _, recorded, err := timelines.RecordExternalUpdate(name, text, window, frozen); err != nil {
 						failures = append(failures, fmt.Errorf("%s baseline: %w", name, err))
@@ -235,6 +235,9 @@ func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, 
 				return nil, "", err
 			}
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, copyName, err
 	}
 	if err := files.ApplyNote(name, local, next); err != nil {
 		return nil, copyName, err

@@ -1,0 +1,59 @@
+package webhost
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestWorkspaceLaunchBoundary(t *testing.T) {
+	const host = "127.0.0.1:4321"
+	handler := routes(nil, host, "/private/", fstest.MapFS{
+		"index.html":     {Data: []byte("Mu")},
+		"fonts/face.otf": {Data: []byte("font")},
+	})
+	for _, test := range []struct {
+		method, path, host, origin, contentType string
+		want                                    int
+	}{
+		{"GET", "/private/", host, "", "", 200},
+		{"GET", "/private/fonts", host, "", "", 404},
+		{"GET", "/private/index.html", "unrelated.test", "", "", 404},
+		{"GET", "/rpc", host, "", "", 404},
+		{"GET", "/private/rpc", host, "", "", 405},
+		{"POST", "/private/rpc", host, "https://unrelated.test", "application/json", 403},
+		{"POST", "/private/rpc", host, "", "text/plain", 403},
+		{"POST", "/private/rpc", host, "http://" + host, "application/json", 400},
+	} {
+		r := httptest.NewRequest(test.method, "http://"+test.host+test.path, strings.NewReader("{"))
+		r.Header.Set("Content-Type", test.contentType)
+		r.Header.Set("Origin", test.origin)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != test.want {
+			t.Errorf("%s %s got %d, want %d", test.method, test.path, w.Code, test.want)
+		}
+	}
+}
+
+func TestRemoteImageDeliveredAsInertBytes(t *testing.T) {
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "" {
+			t.Error("forwarded a browser cookie")
+		}
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "arbitrary image host content")
+	}))
+	defer source.Close()
+	r := httptest.NewRequest("GET", "http://localhost/private/image?url="+source.URL, nil)
+	r.Header.Set("Cookie", "other=private")
+	w := httptest.NewRecorder()
+	imageResponse(w, r)
+	if w.Code != 200 || w.Header().Get("Content-Type") != "application/octet-stream" ||
+		w.Header().Get("Content-Disposition") != "attachment" || w.Body.String() != "arbitrary image host content" {
+		t.Errorf("image response %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+}

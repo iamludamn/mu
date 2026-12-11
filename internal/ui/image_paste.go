@@ -28,7 +28,7 @@ func isPaste(ev ui.InputEvent) bool {
 }
 
 func (a *App) pasteImages(services ui.Services) bool {
-	formats := append([]transfer.Format{clipboardRTFD}, clipboardImageFormats[:]...)
+	formats := append([]transfer.Format{clipboardRTFD, transfer.HTML}, clipboardImageFormats[:]...)
 	available := services.ClipboardFormats()
 	formats = slices.DeleteFunc(formats, func(format transfer.Format) bool { return !slices.Contains(available, format) })
 	if len(formats) == 0 {
@@ -97,6 +97,9 @@ func imageParagraphGap(left, right string) int {
 }
 
 func clipboardParts(data transfer.Data) []clipboardPart {
+	if parts := pasteHTMLImages(data); len(parts) != 0 {
+		return parts
+	}
 	var parts []clipboardPart
 	for _, item := range data.Items() {
 		var next []clipboardPart

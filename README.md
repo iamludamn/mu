@@ -6,12 +6,14 @@ Mu is a local-first Markdown notebook for desktop and iPad. The page typesets as
 
 ## Run on desktop
 
-Mu uses Go 1.27.3 and the MyGo revision pinned in `go.mod` for native GPU rendering. On Linux, you need GTK 3 and a graphical session.
+Mu runs the editor in a web client. The desktop and iPad apps present it in the system WebView. The browser runs the Markdown parser, layout, input methods and sound locally using Go WebAssembly and MyGo. A Go companion opens the selected folder, checks file revisions before saving, tracks collaboration and talks to your sync server. It uses the existing Markdown files, workspace settings, databases and system credentials in place.
+
+Build with Go 1.27.3 and Python 3. The desktop window on Linux requires GTK 3, WebKitGTK and a graphical session.
 
 ```sh
 git clone https://github.com/iamludamn/mu.git
 cd mu
-python3 scripts/patch-mygo.py
+python3 scripts/build-web.py
 go build -o bin/mdnote ./cmd/app
 ./bin/mdnote
 ```
@@ -20,6 +22,12 @@ The window opens in A4 portrait proportions and can be resized. The command-line
 
 ```sh
 ./bin/mdnote -dir "$HOME/Documents/Notes"
+```
+
+To use the same editor in a regular browser, start the companion and open the private URL printed by the command. The URL belongs to that running workspace. Markdown, attachments and cloud credentials stay under the companion's existing local storage rules. The page and fonts are bundled with Mu and work without an Internet connection.
+
+```sh
+./bin/mdnote -web -dir "$HOME/Documents/Notes"
 ```
 
 An empty workspace opens with two linked field notes, [Rain on Three Roofs](internal/store/examples/Rain%20on%20Three%20Roofs.md) and [Sound Archive](internal/store/examples/Methods/Sound%20Archive.md). Mu adds them on the first visit. If you delete them, the folder stays empty.
@@ -157,8 +165,9 @@ The palette searches note titles and commands. Use the arrow keys to choose a re
 On an Apple silicon Mac with Xcode and an iPadOS simulator installed, run these commands from the repository root. Use the name or UDID reported by `mygo devices`.
 
 ```sh
-go install github.com/egoist/mygo/cmd/mygo@"$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
+go install github.com/egoist/mygo/cmd/mygo@"$(GOWORK=off go list -m -f '{{.Version}}' github.com/egoist/mygo)"
 export PATH="$(go env GOPATH)/bin:$PATH"
+python3 scripts/build-web.py
 mygo devices
 mygo dev -platform ios -device "iPad mini (A17 Pro)"
 ```
@@ -177,15 +186,17 @@ Tap the page to bring up the system keyboard. Notes appear in **Files → On My 
 
 ## Development checks
 
-The MyGo patch script creates the local Go workspace used by the editor and release builds.
+The browser build prepares the patched MyGo workspace, compiles the WebAssembly client and stages the matching runtime and fonts for embedding. Rebuild the web client after editing its Go sources.
 
 ```sh
-python3 scripts/patch-mygo.py
+python3 scripts/build-web.py
 go mod tidy
 go vet ./...
 go test ./...
 go build -o bin/mdnote ./cmd/app
 ```
+
+The [client performance comparison](scripts/bench-web/README.md) includes the native baseline, browser measurements and commands to repeat them.
 
 ### Automatically update the development Mac
 

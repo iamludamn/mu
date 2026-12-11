@@ -1,3 +1,5 @@
+//go:build !js
+
 package store
 
 import (
@@ -10,19 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 )
-
-type Session struct {
-	CloudURL         string `json:"cloudURL,omitempty"`
-	CloudPreviousURL string `json:"cloudPreviousURL,omitempty"`
-	CloudWorkspace   string `json:"cloudWorkspace,omitempty"`
-	Current          string `json:"current"`
-	Order            Order  `json:"order"`
-	SidebarOpen      bool   `json:"sidebarOpen,omitempty"`
-	KeySound         string `json:"keySound,omitempty"`
-	Home             bool   `json:"home,omitempty"`
-	List             bool   `json:"list,omitempty"`
-	ZoomStep         int    `json:"zoomStep,omitempty"`
-}
 
 type SessionFile struct{ path string }
 

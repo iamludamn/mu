@@ -1,0 +1,99 @@
+--- a/ui/editor/buffer.go
++++ b/ui/editor/buffer.go
+@@ -35,6 +35,7 @@
+ // Methods are safe from any goroutine; schedule changes with
+ // Window.Update so the window shows them.
+ type Buffer struct {
++	forkOf  *Buffer // immutable origin of a composition fork
+ 	mu      sync.Mutex
+ 	text    rope.Text
+ 	version uint64
+@@ -151,7 +152,7 @@
+ 	b.mu.Lock()
+ 	defer b.mu.Unlock()
+ 	return &Buffer{
+-		text: b.text, saved: b.text, ends: b.ends, savedEnds: b.ends,
++		forkOf: b, text: b.text, saved: b.text, ends: b.ends, savedEnds: b.ends,
+ 		language: b.language,
+ 	}
+ }
+--- /dev/null
++++ b/ui/editor/composition_view.go
+@@ -0,0 +1,43 @@
++package editor
++
++import "slices"
++
++// UseCompositionBuffer keeps the current layout when moving between a buffer
++// and its direct IME fork. Both must hold the same text, language and syntax
++// restart boundaries. A custom highlighter can depend on the buffer identity,
++// so it needs the normal reset. The caller restores its own selection.
++func (st *State) UseCompositionBuffer(b *Buffer) bool {
++	old := st.Buffer
++	if b == nil || old == nil || (b.forkOf != old && old.forkOf != b) {
++		return false
++	}
++	lang := old.Language()
++	if lang != b.Language() || (lang != nil && lang.Highlighter != nil) {
++		return false
++	}
++	st.ensure()
++	ed := &st.ed
++	v := &ed.view
++	next := b.Snapshot()
++	if !v.text.Same(next.t) && (v.text.Len() != next.t.Len() || v.text.String() != next.t.String()) {
++		return false
++	}
++	if !slices.Equal(st.Buffer.Snapshot().restarts, next.restarts) {
++		return false
++	}
++
++	// Widths and wrapping depend on source text and styling. The new
++	// buffer owns its highlighter, search versions and edit history.
++	st.Buffer, v.buf, v.text, v.version = b, b, next.t, next.version
++	v.hl = b.highlighter()
++	v.hlGen++
++	v.lines.m = nil
++	ed.brackets = bracketCache{}
++	ed.find.stale, ed.find.lowerVer, ed.find.lower = true, 0, ""
++	ed.selUndo, ed.selRedo, ed.autoclosed, ed.snippet = nil, nil, nil, nil
++	ed.complete.close()
++	ed.hover.close()
++	ed.popup.shown = false
++	ed.needsBuild = true
++	return true
++}
+--- /dev/null
++++ b/ui/editor/composition_view_test.go
+@@ -0,0 +1,31 @@
++package editor
++
++import "testing"
++
++func TestCompositionBufferRetainsLayoutOnlyForMatchingFork(t *testing.T) {
++	base := NewBuffer("first\nsecond")
++	base.SetLanguage(LanguageNamed("Markdown"))
++	st := State{Buffer: base}
++	st.SetLineStyles([]LineStyle{{Line: 1, LineHeight: 1.8}})
++	st.Select(3, 3)
++	fork := base.Fork()
++	if !st.UseCompositionBuffer(fork) || st.Selection().Head != 3 || len(st.LineStyles()) != 1 {
++		t.Fatal("lost layout or selection on fork")
++	}
++	fork.Edit(Edit{Start: 0, End: 0, Text: "预"})
++	if st.UseCompositionBuffer(base) || st.Buffer != fork || base.CanUndo() {
++		t.Fatal("marked edit switched or touched committed history")
++	}
++	base.Edit(Edit{Start: 0, End: 0, Text: "预"})
++	if !st.UseCompositionBuffer(base) || len(st.LineStyles()) != 1 {
++		t.Fatal("equal committed text could not reuse fork geometry")
++	}
++	if !base.Undo() || base.String() != "first\nsecond" || fork.String() != "预first\nsecond" {
++		t.Fatal("composition histories crossed")
++	}
++	unrelated := NewBuffer(base.String())
++	unrelated.SetLanguage(base.Language())
++	if st.UseCompositionBuffer(unrelated) {
++		t.Fatal("unrelated document reused the view")
++	}
++}

@@ -1,0 +1,87 @@
+--- a/internal/web/surface.go
++++ b/internal/web/surface.go
+@@ -179,7 +179,17 @@
+ 		}
+ 	})
+ 	s.on(c, "pointerdown", false, func(e js.Value) {
+-		e.Call("preventDefault")
++		if s.w.nativeDrag {
++			s.w.nativeDrag = false
++			c.Get("style").Call("removeProperty", "--app-region")
++		}
++		// Let the desktop bridge handle its real compatibility mousedown
++		// only when the editor's hit test chose a draggable window region.
++		defer func() {
++			if !s.w.nativeDrag {
++				e.Call("preventDefault")
++			}
++		}()
+ 		s.touch(e, platform.TouchDown)
+ 		if !primary(e) {
+ 			return
+@@ -775,6 +785,7 @@
+ 	if w == s.width && h == s.height && scale == s.scale {
+ 		return false
+ 	}
++	s.w.readTitleBar()
+ 	s.width, s.height, s.scale = w, h, scale
+ 	s.send(platform.SurfaceEvent{Kind: platform.SurfaceResize})
+ 	return true
+--- a/internal/web/window.go
++++ b/internal/web/window.go
+@@ -23,6 +23,9 @@
+ 	focused bool
+ 	closed  bool
+ 	full    bool
++
++	titleBar   platform.TitleBar
++	nativeDrag bool
+ }
+ 
+ // css is the style sheet of windows, added to the page once.
+@@ -133,9 +136,9 @@
+ func (w *window) SetIcon([]byte) error                       { return errUnsupported }
+ func (w *window) SetMenu(*platform.Menu)                     {}
+ func (w *window) SetAutoHideMenu(bool)                       {}
+-func (w *window) TitleBar() platform.TitleBar                { return platform.TitleBar{} }
+-func (w *window) StartDrag()                                 {}
+-func (w *window) TitleBarDoubleClicked()                     {}
++func (w *window) TitleBar() platform.TitleBar                { return w.titleBar }
++func (w *window) StartDrag()                                 { w.startTitleDrag() }
++func (w *window) TitleBarDoubleClicked()                     { w.startTitleDrag() }
+ func (w *window) PlaceFlyout(platform.Flyout, platform.Size) {}
+ 
+ // Show shows the window and gives it the keyboard, unless the app is in a
+--- /dev/null
++++ b/internal/web/titlebar.go
+@@ -0,0 +1,30 @@
++//go:build js
++
++package web
++
++import (
++	"strconv"
++	"strings"
++	"syscall/js"
++
++	"github.com/egoist/mygo/internal/platform"
++)
++
++// MyGo exposes desktop window controls in CSS pixels to its hosted pages.
++func (w *window) readTitleBar() {
++	root := js.Global().Get("document").Get("documentElement")
++	style := js.Global().Call("getComputedStyle", root)
++	pixels := func(name string) int {
++		value := style.Call("getPropertyValue", "--mygo-titlebar-"+name).String()
++		n, _ := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(value), "px"), 64)
++		return int(n)
++	}
++	w.titleBar = platform.TitleBar{Height: pixels("height"), Left: pixels("inset-left"), Right: pixels("inset-right"), Bottom: pixels("controls-bottom")}
++}
++
++func (w *window) startTitleDrag() {
++	if w.titleBar.Height > 0 {
++		w.nativeDrag = true
++		w.s.canvas.Get("style").Call("setProperty", "--app-region", "drag")
++	}
++}

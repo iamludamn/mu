@@ -27,7 +27,7 @@ def run(*args, **kwargs):
 def mygo(work, targets, *options):
     module = "github.com/egoist/mygo"
     pin = subprocess.check_output(
-        ["go", "list", "-m", "-f", "{{.Version}}", module], cwd=ROOT, text=True
+        ["go", "list", "-m", "-f", "{{.Version}}", module], cwd=ROOT, text=True, env=dict(os.environ, GOWORK="off")
     ).strip()
     run("go", "run", f"{module}/cmd/mygo@{pin}", "build", "-o", work,
         "-platform", targets, *options)

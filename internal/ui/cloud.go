@@ -1,3 +1,5 @@
+//go:build !js
+
 package ui
 
 import (
@@ -11,13 +13,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
+
 	"github.com/iamludamn/mu/internal/cloud"
 	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 )
-
-var cloudIcon = glyph(`<path d="M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 0 0 1 18 18Z"/>`)
 
 type cloudSync struct {
 	url, profileURL, stateFile, status string
@@ -99,7 +99,7 @@ func (a *App) setFrozenDiff(id string) {
 	a.cloud.frozenDiff.Store(&v)
 }
 
-func (a *App) frozenDiffID() string {
+func (a *App) frozenDiffID(_ string) string {
 	if p := a.cloud.frozenDiff.Load(); p != nil {
 		return *p
 	}
@@ -250,74 +250,41 @@ func (a *App) requestCloudSync() {
 	}
 }
 
-func (a *App) cloudPanel(c *ui.Context, panel ui.Element) {
-	s, d := &a.cloud, &a.dialog
-	panel.Label("Cloud sync").Padding(20).Gap(12)
-	ui.Text(c, "Cloud sync").FontSize(18).FontWeight(650)
-	if s.profileURL != "" {
-		ui.Text(c, s.profileURL)
-		ui.Text(c, "Configured by Mu/sync.json. Restart Mu after changing it.").FontSize(12)
-		ui.Text(c, s.status).Label("Sync status").FontSize(12)
-	} else if s.request != nil {
-		ui.Text(c, s.url)
-		ui.Text(c, s.status).Label("Sync status").FontSize(12)
-	} else {
-		ui.Text(c, "Connect this folder to a Mu notebook to sync its Markdown notes.")
-		ui.TextInput(c.Key("cloud-url"), &d.input).Label("Server URL").Placeholder("https://notes.example.com").Autocorrect(false).Capitalize(ui.CapitalizeNone).Height(a.layout.target(36))
-		ui.TextInput(c.Key("cloud-token"), &d.token).Password().Label("Bearer token").Placeholder("Bearer token").Autocorrect(false).Capitalize(ui.CapitalizeNone).Height(a.layout.target(36))
-	}
-	if d.message != "" {
-		ui.Text(c, d.message).Role(ui.RoleAlert).FontSize(12)
-	}
-	ui.Row(c).Justify(ui.End).Gap(8).Children(func() {
-		if s.profileURL == "" && s.url != "" {
-			ui.Button(c, "Disconnect").OnClick(func() {
-				if err := mygo.Secrets.Delete(s.key(s.url)); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-					d.message = err.Error()
-					return
-				}
-				if s.cancel != nil {
-					s.cancel()
-				}
-				s.url, s.status, s.request, s.cancel = "", "", nil, nil
-				s.migration = cloud.Migration{}
-				d.input, d.token, d.message = "", "", ""
-			})
-		}
-		ui.Button(c, "Close").OnClick(func() { d.token = ""; d.open = false })
-		if s.request != nil {
-			ui.PrimaryButton(c, "Sync now").OnClick(func() {
-				if err := a.Flush(); err != nil {
-					d.message = err.Error()
-					return
-				}
-				a.requestCloudSync()
-				s.status = "Syncing…"
-			})
-		} else if s.profileURL == "" {
-			ui.PrimaryButton(c, "Connect").Disabled(d.input == "" || d.token == "").OnClick(func() {
-				client, err := cloud.NewClient(d.input, d.token)
-				if err != nil {
-					d.message = err.Error()
-					return
-				}
-				if err := a.Flush(); err != nil {
-					d.message = err.Error()
-					return
-				}
-				err = mygo.Secrets.Set(s.key(client.Endpoint), []byte(d.token))
-				if err != nil && !errors.Is(err, errors.ErrUnsupported) {
-					d.message = err.Error()
-					return
-				}
-				d.message = ""
-				if err != nil {
-					d.message = "Credential storage is unavailable. Enter your token again after restarting Mu."
-				}
-				s.url, d.token = client.Endpoint, ""
-				s.migration = cloud.Migration{}
-				a.runCloud(client)
-			})
-		}
-	})
+func initialCloud(saved store.Session) cloudSync {
+	return cloudSync{url: saved.CloudURL, migration: cloud.Migration{From: saved.CloudPreviousURL, Workspace: saved.CloudWorkspace}}
 }
+
+func (a *App) disconnectCloud() error {
+	s := &a.cloud
+	if err := mygo.Secrets.Delete(s.key(s.url)); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return err
+	}
+	if s.cancel != nil {
+		s.cancel()
+	}
+	s.url, s.status, s.request, s.cancel = "", "", nil, nil
+	s.migration = cloud.Migration{}
+	return nil
+}
+
+func (a *App) connectCloud(endpoint, token string) string {
+	client, err := cloud.NewClient(endpoint, token)
+	if err != nil {
+		return err.Error()
+	}
+	if err = a.Flush(); err != nil {
+		return err.Error()
+	}
+	err = mygo.Secrets.Set(a.cloud.key(client.Endpoint), []byte(token))
+	if err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		return err.Error()
+	}
+	a.cloud.url, a.cloud.migration = client.Endpoint, cloud.Migration{}
+	a.runCloud(client)
+	if err != nil {
+		return "Credential storage is unavailable. Enter your token again after restarting Mu."
+	}
+	return ""
+}
+
+func (a *App) sendEditContext(bool) {}

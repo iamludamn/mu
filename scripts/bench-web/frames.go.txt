@@ -1,0 +1,86 @@
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	myui "github.com/egoist/mygo/ui"
+	"github.com/iamludamn/mu/internal/store"
+	"github.com/iamludamn/mu/internal/theme"
+)
+
+const benchmarkSection = "## Riverside\n\nAlong the bank there was a **small sign** at the crossing. 江边有一座木桥。\n\n> A quiet quote with `inline code`.\n\n- [ ] Remember the bridge\n\n"
+
+// This file is mounted into the UI package with Go's -overlay option. Both
+// architectures exercise the production note view using the same frame driver.
+func MeasureClientFrames() {
+	if err := theme.PrepareFonts(); err != nil {
+		panic(err)
+	}
+	const title = "# Test note\n\n"
+	for _, sections := range []int{1, 60, 300} {
+		body := title + strings.Repeat(benchmarkSection, sections) + "这里继续写一段"
+		benchmarkAt(body, "end", len(body), true)
+		if sections == 300 {
+			middle := len(title) + len(benchmarkSection)*(sections/2)
+			proseEnd := strings.Index(benchmarkSection, "木桥。") + len("木桥")
+			quoteEnd := strings.Index(benchmarkSection, "quote with") + len("quote")
+			benchmarkAt(body, "middle-prose", middle+proseEnd, true)
+			benchmarkAt(body, "middle-quote", middle+quoteEnd, false)
+		}
+	}
+	fmt.Println("FRAME_PROBE_FINISHED")
+}
+
+func benchmarkAt(body, place string, offset int, afterCJK bool) {
+	const path = "Benchmark.md"
+	const warmup, samples = 5, 22
+	for _, mode := range []string{"Latin", "IME"} {
+		// Exercise ordinary catalog indexing and draft scheduling. No disk save
+		// belongs in the timed frame, so settle the in-memory draft afterwards.
+		app := &App{
+			files: &store.Store{}, rootName: "fixture", keySound: keySoundOff, zoomStep: 2,
+			catalog: store.Catalog{path: {Path: path}}, titleCounts: make(map[string]int),
+		}
+		app.catalog.Update(path, body, time.Time{})
+		app.titleCounts[app.catalog[path].Title()] = 1
+		app.bind(path, body)
+		tester := myui.NewTesterWith(app.View, 920, 740, myui.TesterOptions{Preferences: myui.Preferences{ReduceMotion: true}})
+		app.page.state.Select(offset, offset)
+		tester.Frame()
+		timings := make([]time.Duration, 0, samples)
+		for i := range warmup + samples {
+			start := time.Now()
+			if mode == "Latin" {
+				tester.Type("x")
+			} else {
+				tester.Compose("ni", 2)
+				tester.Compose("nin", 3)
+				tester.Type("您")
+			}
+			elapsed := time.Since(start)
+			if i >= warmup {
+				timings = append(timings, elapsed)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		insert := strings.Repeat("x", warmup+samples)
+		if mode == "IME" {
+			insert = strings.Repeat("您", warmup+samples)
+		}
+		if (mode == "Latin") == afterCJK {
+			insert = " " + insert
+		}
+		want := body[:offset] + insert + body[offset:]
+		if app.page.state.Buffer.String() != want {
+			panic(fmt.Sprintf("incorrect final document for %s/%s", place, mode))
+		}
+		app.draft.Edit(body)
+		slices.Sort(timings)
+		ms := func(index int) float64 { return float64(timings[index]) / float64(time.Millisecond) }
+		fmt.Printf("FRAME %dB/%s/%s p50=%.3f p95=%.3f max=%.3f n=%d\n",
+			len(body), place, mode, ms(len(timings)/2), ms((len(timings)-1)*95/100), ms(len(timings)-1), len(timings))
+	}
+}

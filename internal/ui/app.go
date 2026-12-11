@@ -5,12 +5,11 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/iamludamn/mu/internal/cloud"
+
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/theme"
 )
@@ -54,10 +53,10 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 		return nil, err
 	}
 	a := &App{
-		cloud: cloudSync{url: saved.CloudURL, migration: cloud.Migration{From: saved.CloudPreviousURL, Workspace: saved.CloudWorkspace}},
+		cloud: initialCloud(saved),
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
 		keySound: keySoundNamed(saved.KeySound), list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
-		layout: viewport{touch: runtime.GOOS == "ios"},
+		layout: viewport{touch: touchFirst()},
 	}
 	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
 		a.order = store.ByModified
@@ -265,6 +264,7 @@ func (a *App) edited() {
 		a.report(a.reloadDraft())
 		return
 	}
+	a.sendEditContext(false)
 	a.indexCurrent()
 	if a.home || a.picker || store.IsUntitled(a.current) {
 		a.rebuildNoteLists()
@@ -340,6 +340,7 @@ func (a *App) state() store.SaveState {
 	if state.Modified.IsZero() || state.Modified.Equal(a.lastWrite) {
 		return state
 	}
+	a.sendEditContext(false)
 	a.lastWrite = state.Modified
 	e, ok := a.catalog[a.current]
 	if ok && !state.Modified.Equal(e.Modified) {

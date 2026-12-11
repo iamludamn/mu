@@ -198,7 +198,8 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 			addSpacing(line, false, 8)
 		}
 	}
-	p.state.SetLineStyles(append(t.quoteStyles, t.lines...))
+	styles := append(t.quoteStyles, t.lines...)
+	p.state.SetLineStyles(styles)
 	for _, quote := range t.paint.quotes {
 		spacing = append(spacing,
 			editor.Block{Line: quote.first, Above: true, Height: quotePaddingY, Content: documentSpacer},
@@ -213,6 +214,9 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 	p.inputMethod.listLines = t.listLines
 	t.centerQuotes()
 	p.state.SetInlays(t.inlays)
+	if cached := p.plainTail; cached != nil {
+		cached.marks, cached.styles, cached.blocks, cached.inlays = t.marks, styles, spacing, t.inlays
+	}
 	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
 	t.paint.quoteColor, t.paint.codeColor = scheme.UI.Text.Alpha(.05), scheme.UI.SurfaceHover
 	t.paint.markerInk = scheme.UI.TextMuted
@@ -762,6 +766,28 @@ func inlineCodeFont(font ui.Font) ui.Font {
 	return ui.Font{Family: theme.Mono, Size: font.Size * inlineCodeScale}
 }
 
+type codeMeasure struct {
+	font ui.Font
+	text string
+}
+
+func (p *page) measureCode(text string, font ui.Font) float32 {
+	key := codeMeasure{font: font, text: text}
+	if w, ok := p.codeWidths[key]; ok {
+		return w
+	}
+	w, _ := ui.ShapeText(text, font, 0).Size()
+	// Inline spans can point into old versions of the entire note.
+	if len(text) <= 1024 {
+		if p.codeWidths == nil || len(p.codeWidths) >= 1024 {
+			p.codeWidths = make(map[codeMeasure]float32)
+		}
+		key.text = strings.Clone(text)
+		p.codeWidths[key] = w
+	}
+	return w
+}
+
 func (t *typesetter) codeSpan(v parser.Inline, font ui.Font, run int) bool {
 	s := t.key.caret
 	if t.key.focused && s.End() >= v.Start && s.Start() <= v.End &&
@@ -769,7 +795,7 @@ func (t *typesetter) codeSpan(v parser.Inline, font ui.Font, run int) bool {
 		return false
 	}
 	code := inlineCodeFont(font)
-	w, _ := ui.ShapeText(v.Text, code, 0).Size()
+	w := t.page.measureCode(v.Text, code)
 	if w+2*inlineCodePad > t.key.width-26 {
 		return false
 	}

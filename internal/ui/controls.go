@@ -35,7 +35,7 @@ var (
 )
 
 func shortcut(key string) string {
-	if commandKey() == ui.Super {
+	if appleShortcuts() {
 		return "⌘" + key
 	}
 	return "Ctrl+" + key

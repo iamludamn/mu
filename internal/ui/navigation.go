@@ -25,7 +25,7 @@ func (a *App) titleDetail(e store.Entry) string {
 }
 
 func hasMacWindowControls(bar ui.TitleBar) bool {
-	return runtime.GOOS == "darwin" && bar.Left > 0 && bar.Height > 0
+	return (runtime.GOOS == "darwin" || runtime.GOOS == "js" && appleShortcuts()) && bar.Left > 0 && bar.Height > 0
 }
 
 func (a *App) noteNav(c *ui.Context, width, sheetLeft, sheetTop, safeRight float32) {

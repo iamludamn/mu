@@ -35,6 +35,7 @@ type textInput struct {
 	onKeySound      func(keySoundKind)
 	onSlash         func()
 	layoutDocument  func() bool
+	layoutResets    uint64
 
 	cached  *editor.Buffer
 	version uint64
@@ -42,20 +43,30 @@ type textInput struct {
 	syntax  editor.Highlighter
 }
 
-// A buffer switch discards measured wraps. Keep the visible source lines and
-// the partial first row instead of restoring a pixel offset into estimates.
+// Keep a source-line anchor for cancellation and switches that reset layout.
 type compositionViewport struct {
 	first, last int
 	offset      float64
 }
 
-func (in *textInput) switchBuffer(buffer *editor.Buffer) {
-	if in.viewport == nil && in.state.ViewportHeight() > 0 {
-		scroll := in.state.ScrollY()
-		first := in.lineAt(scroll)
-		last := in.lineAt(scroll + in.state.ViewportHeight())
-		in.viewport = &compositionViewport{first, last, scroll - in.state.LineTop(first)}
+func (in *textInput) captureViewport() *compositionViewport {
+	if in.state.ViewportHeight() <= 0 {
+		return nil
 	}
+	scroll := in.state.ScrollY()
+	first := in.lineAt(scroll)
+	last := in.lineAt(scroll + in.state.ViewportHeight())
+	return &compositionViewport{first, last, scroll - in.state.LineTop(first)}
+}
+
+func (in *textInput) switchBuffer(buffer *editor.Buffer) {
+	if in.state.UseCompositionBuffer(buffer) {
+		return
+	}
+	if in.viewport == nil {
+		in.viewport = in.captureViewport()
+	}
+	in.layoutResets++
 	in.state.Buffer = buffer
 	// Bind the buffer before editing it so mygo follows the edit and installs
 	// its syntax highlighter before measuring the new text.
@@ -148,8 +159,8 @@ func (in *textInput) SetMarkedText(r *ui.TextInputRange, s string, selected ui.T
 	if in.marked == nil {
 		in.original = in.state.Selections()
 		in.primary = slices.Index(in.original, in.state.Selection())
+		in.savedViewport = in.captureViewport()
 		in.switchBuffer(in.stored.Fork())
-		in.savedViewport = in.viewport
 	}
 	in.state.Buffer.Edit(editor.Edit{Start: a, End: z, Text: s})
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
@@ -289,9 +300,6 @@ func (in *textInput) commitMarkedText(positions ...*int) {
 			after = insertSpacing(after, 0, len(after), offsets, append(positions, &sel.Anchor, &sel.Head)...)
 		}
 	}
-	in.switchBuffer(in.stored)
-	in.savedViewport = nil
-	in.marked = nil
 	// Apply only the replacement to the original buffer. Its undo history,
 	// untouched line endings and the original Markdown stay intact.
 	i := 0
@@ -313,6 +321,9 @@ func (in *textInput) commitMarkedText(positions ...*int) {
 	if i != a || i != z {
 		in.stored.Edit(editor.Edit{Start: i, End: a, Text: after[i:z]})
 	}
+	in.switchBuffer(in.stored)
+	in.savedViewport = nil
+	in.marked = nil
 	in.state.Select(sel.Anchor, sel.Head)
 	if in.refreshSlash != nil {
 		in.refreshSlash()

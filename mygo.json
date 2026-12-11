@@ -3,6 +3,7 @@
   "identifier": "com.iamludamn.mu",
   "version": "0.12.1",
   "main": "./cmd/app",
+  "buildCommand": "python3 scripts/build-web.py",
   "icon": "assets/icon.png",
   "resources": [
     "internal/theme/fonts/Inter-OFL.txt",

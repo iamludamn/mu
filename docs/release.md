@@ -12,7 +12,7 @@ python3 scripts/package-release.py desktop
 python3 scripts/package-release.py cloud
 ```
 
-The desktop build produces a GTK 3 Linux x86-64 archive containing `mu`
+The packaging command builds and embeds the browser client for each host. The desktop build produces a GTK 3 / WebKitGTK Linux x86-64 archive containing `mu`
 and a Windows x86-64 portable ZIP containing `Mu.exe`. Extract the archive
 and run the executable inside it. Each cloud archive contains `mu-server`
 and `mu-sync` for one OS and architecture. See the

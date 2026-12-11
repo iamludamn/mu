@@ -136,7 +136,7 @@ async function openWorkspace(dir) {
   if (stopping) return;
   const icon = path.join(base, app.isPackaged ? '' : 'assets', 'icon.png');
   const win = new BrowserWindow({
-    title: 'Mu', show: false, backgroundColor: '#eeeeef', autoHideMenuBar: true,
+    title: 'Mu', show: false, backgroundColor: '#ffffff', autoHideMenuBar: true,
     ...windowBounds(screen.getPrimaryDisplay().workAreaSize),
     ...(mac ? macWindowOptions : { icon }),
     webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },

@@ -5,6 +5,8 @@
 @font-face { font-family:"Mu Han"; src:url("./fonts/SourceHanSansCN-Regular.otf") format("opentype"); font-style:normal; font-weight:400; font-display:swap }
 @font-face { font-family:"Mu Han"; src:url("./fonts/SourceHanSansCN-Medium.otf") format("opentype"); font-style:normal; font-weight:600; font-display:swap }
 * { scrollbar-width: none }
+html { background: #fff }
+.mu-startup-error { margin: calc(var(--mygo-titlebar-height, 0px) + 16px) 16px; font: 13px/1.4 system-ui, sans-serif }
 .mu-app {
   --mu-shell: #eeeeef; --mu-ink: #1e1e24; --mu-muted: #555960;
   --mu-line: #dfe0e3; --mu-focus: #1d4ed8; --mu-zoom: 1;

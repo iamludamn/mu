@@ -17,6 +17,8 @@ async function start() {
   const session = {...boot.Session};
   const catalog = new Catalog();
   await catalog.refresh();
+  const initialText = !session.home && session.current && catalog.entries.has(session.current)
+    ? await rpc('store.read', {path:session.current}) : undefined;
   const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, reviewing: false,
     unreadAgent: false, rootName: boot.Directory.split('/').filter(Boolean).at(-1) || '/', headings: []};
   let note, collab, timer, frozen = '', lastContext = '', seq = 0;
@@ -279,8 +281,8 @@ async function start() {
     }});
   shell.timelineParent.append(collab.panel);
   collab.update(boot.State);
-  if (session.current && catalog.entries.has(session.current) && !session.home) {
-    bind(session.current, await rpc('store.read', {path:session.current}));
+  if (initialText !== undefined) {
+    bind(session.current, initialText);
   } else {
     model.current = catalog.entries.has(session.current) ? session.current : '';
     if (!session.current && !session.home) session.order = 1;
@@ -364,6 +366,11 @@ async function start() {
     if (model.collabOpen) collab.toggle(false);
     else if (!model.home && session.sidebarOpen) void attempt(() => actions.setSession({sidebarOpen:false}));
   });
-  document.getElementById('loading').hidden = true;
 }
-start().catch(error => { document.getElementById('loading').textContent = 'Mu could not open this workspace. ' + error.message; });
+start().catch(error => {
+  const message = document.createElement('p');
+  message.className = 'mu-startup-error';
+  message.setAttribute('role', 'alert');
+  message.textContent = 'Mu could not open this workspace. ' + error.message;
+  document.getElementById('mu').replaceWith(message);
+});

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -20,7 +22,15 @@ import (
 	"github.com/iamludamn/mu/internal/webworkspace"
 )
 
-func run(dir string, useProfileFolder, browserOnly bool, listen string) error {
+type clientMode int
+
+const (
+	windowClient clientMode = iota
+	browserClient
+	desktopHelper
+)
+
+func run(dir string, useProfileFolder bool, mode clientMode, listen string) error {
 	mygo.App.SetName("Mu")
 	workspace, err := webworkspace.OpenWorkspace(dir, useProfileFolder)
 	if err != nil {
@@ -32,10 +42,20 @@ func run(dir string, useProfileFolder, browserOnly bool, listen string) error {
 		return err
 	}
 	defer host.Close()
-	if browserOnly {
-		fmt.Println(host.URL)
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	if mode != windowClient {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
+		if mode == desktopHelper {
+			// Electron owns the write end. EOF also releases the workspace
+			// after an unexpected parent exit, including on Windows.
+			go func() {
+				_, _ = io.Copy(io.Discard, os.Stdin)
+				stop()
+			}()
+		}
+		if _, err := fmt.Fprintln(os.Stdout, host.URL); err != nil {
+			return err
+		}
 		<-ctx.Done()
 		return nil
 	}
@@ -161,7 +181,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if err := run(filepath.Join(documents, "notes"), false, false, "127.0.0.1:0"); err != nil {
+		if err := run(filepath.Join(documents, "notes"), false, windowClient, "127.0.0.1:0"); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -172,6 +192,7 @@ func main() {
 	}
 	dir := flag.String("dir", defaultDir, "local Markdown notes folder")
 	browserOnly := flag.Bool("web", false, "serve the client for a browser and print its private local URL")
+	helper := flag.Bool("desktop-host", false, "serve the Electron workspace until its parent closes stdin")
 	listen := flag.String("web-listen", "127.0.0.1:0", "loopback IP address and port for the workspace")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Mu · Local Markdown notes\nUsage: mdnote [-dir folder] [-web]")
@@ -188,7 +209,23 @@ func main() {
 			useProfileFolder = false
 		}
 	})
-	if err := run(*dir, useProfileFolder, *browserOnly, *listen); err != nil {
+	mode := windowClient
+	switch {
+	case *helper:
+		mode = desktopHelper
+		if useProfileFolder {
+			// A packaged desktop launch has no user-selected working directory.
+			// OpenWorkspace can still override this with the saved sync folder.
+			home, err := os.UserHomeDir()
+			if err != nil {
+				log.Fatal(err)
+			}
+			*dir = filepath.Join(home, "notes")
+		}
+	case *browserOnly:
+		mode = browserClient
+	}
+	if err := run(*dir, useProfileFolder, mode, *listen); err != nil {
 		log.Fatal(err)
 	}
 }

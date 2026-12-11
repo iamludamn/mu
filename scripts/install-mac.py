@@ -36,16 +36,25 @@ def install(sha):
         run("git", "-C", REPO, "worktree", "prune", "--expire", "now")
         run("git", "-C", REPO, "worktree", "add", "--detach", source, sha)
         try:
-            version = subprocess.check_output(
-                ["go", "list", "-m", "-f", "{{.Version}}", "github.com/egoist/mygo"],
-                cwd=source, text=True, env=dict(os.environ, GOWORK="off")).strip()
             patch_script = source / "scripts/patch-mygo.py"
             if patch_script.is_file():
                 run(sys.executable, str(patch_script), str(source), cwd=source)
             run("go", "test", "./...", cwd=source)
-            run("go", "run", "github.com/egoist/mygo/cmd/mygo@" + version, "build",
-                "-platform", "darwin/arm64", "-skip-dmg", cwd=source)
-            built = source / "dist/darwin-arm64/Mu.app"
+            desktop = source / "desktop"
+            if (desktop / "package-lock.json").is_file():
+                run("npm", "ci", "--no-audit", "--no-fund", cwd=desktop)
+                run("npm", "run", "package", "--", "--platform", "darwin", "--arch", "arm64", "--unpacked",
+                    cwd=desktop)
+                built = source / "dist/electron/Mu-darwin-arm64/Mu.app"
+                run("codesign", "--verify", "--deep", "--strict", built)
+            else:
+                # Previously queued WebView revisions still use the MyGo packager.
+                version = subprocess.check_output(
+                    ["go", "list", "-m", "-f", "{{.Version}}", "github.com/egoist/mygo"],
+                    cwd=source, text=True, env=dict(os.environ, GOWORK="off")).strip()
+                run("go", "run", "github.com/egoist/mygo/cmd/mygo@" + version, "build",
+                    "-platform", "darwin/arm64", "-skip-dmg", cwd=source)
+                built = source / "dist/darwin-arm64/Mu.app"
             with (built / "Contents/Info.plist").open("rb") as info:
                 if plistlib.load(info)["CFBundleIdentifier"] != "com.iamludamn.mu":
                     raise ValueError("Unexpected application identifier")
@@ -54,7 +63,9 @@ def install(sha):
                 staged = Path(stage) / "Mu.app"
                 run("ditto", built, staged)
                 (staged / STAMP).write_text(sha + "\n")
-                run("codesign", "--force", "--deep", "--sign", "-", staged)
+                # Only the outer seal changed. Keep the signatures and JIT
+                # entitlements of the nested Chromium helpers intact.
+                run("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags", staged)
                 run("codesign", "--verify", "--deep", "--strict", staged)
                 if APP.exists():
                     # RENAME_SWAP keeps the live path valid throughout the replacement.

@@ -1,5 +1,18 @@
 # Package a Mu release
 
+## Electron desktop
+
+From the repository root, install the locked Node dependencies and build the current platform:
+
+```sh
+npm --prefix desktop ci
+npm --prefix desktop run package
+```
+
+The output in `dist/electron/` includes a runnable app directory and an archive. Both contain Chromium, the local Go service, the shared editor and its fonts. Keep the full application directory together when distributing it. Use an Apple silicon Mac to produce the locally signed macOS app. For a public macOS release, sign and notarize it with the publisher’s credentials.
+
+## System WebView, iPad and cloud packages
+
 Use the same source revision on both builders. Set the release number in
 `mygo.json`. The Git tag uses that number with a `v` prefix.
 The packaging script selects the MyGo CLI version from `go.mod`.

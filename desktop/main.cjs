@@ -1,0 +1,219 @@
+'use strict';
+
+const { app, BrowserWindow, dialog, Menu, screen, shell } = require('electron');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { safeDiagnostic, startWorkspace, workspaceDir } = require('./helper.cjs');
+
+const mac = process.platform === 'darwin';
+let window;
+let workspace;
+let stopping = false;
+let stopped = false;
+let hostLost = false;
+let checkingClose = false;
+let exitCode = 0;
+
+function windowBounds(area) {
+  const height = Math.max(1, Math.floor(Math.min(1089, area.height * 0.9, area.width * 0.9 * 99 / 70)));
+  const width = Math.max(1, Math.round(height * 70 / 99));
+  return { width, height, minWidth: Math.min(440, width), minHeight: Math.min(360, height) };
+}
+
+function configureSession(contents, url) {
+  const origin = new URL(url).origin;
+  const isPage = raw => typeof raw === 'string' && raw.split('#', 1)[0] === url;
+  const clipboard = (sender, permission) => sender === contents && isPage(sender.getURL()) &&
+    ['clipboard-read', 'clipboard-sanitized-write', 'clipboard-write'].includes(permission);
+  contents.session.setPermissionCheckHandler((sender, permission, requestingOrigin) =>
+    clipboard(sender, permission) && URL.parse(requestingOrigin)?.origin === origin);
+  contents.session.setPermissionRequestHandler((sender, permission, reply, details) =>
+    reply(clipboard(sender, permission) && details.isMainFrame && isPage(details.requestingUrl)));
+  contents.on('will-frame-navigate', event => {
+    if (!event.isMainFrame || !isPage(event.url)) event.preventDefault();
+  });
+  contents.on('will-redirect', event => {
+    if (!event.isMainFrame || !isPage(event.url)) event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({ url: target }) => {
+    const external = URL.parse(target);
+    if (isPage(contents.getURL()) && external && external.origin !== origin &&
+        ['https:', 'http:', 'mailto:'].includes(external.protocol)) {
+      shell.openExternal(external.href).catch(() => {
+        if (window) void dialog.showMessageBox(window, { message: 'Could not open the link in its default application.' });
+      });
+    }
+    return { action: 'deny' };
+  });
+}
+
+// Menu clicks use the same shortcuts as the canvas editor. Browser undo and
+// select-all would target only the hidden textarea used by the input method.
+function editorItem(label, accelerator, letter, shift = false) {
+  return {
+    label, accelerator,
+    click: () => {
+      const key = { key: letter.toLowerCase(), code: 'Key' + letter, bubbles: true,
+        cancelable: true, metaKey: mac, ctrlKey: !mac, shiftKey: shift };
+      runInEditor(`for (const type of ['keydown','keyup']) document.activeElement?.dispatchEvent(new KeyboardEvent(type, ${JSON.stringify(key)}))`);
+    },
+  };
+}
+
+function runInEditor(script) {
+  if (window && !window.isDestroyed()) {
+    window.webContents.executeJavaScript(script).catch(() => {});
+  }
+}
+
+function setMenu() {
+  const zoom = (label, accelerator, step) => ({
+    label, accelerator, click: () => runInEditor('window.muAdjustZoom?.(' + step + ')'),
+  });
+  const file = [editorItem('New Note', 'CmdOrCtrl+N', 'N'), editorItem('Save', 'CmdOrCtrl+S', 'S'),
+    { type: 'separator' }, { role: 'close', accelerator: 'CmdOrCtrl+W' }];
+  if (!mac) file.push({ role: 'quit', accelerator: 'Ctrl+Q' });
+  const menu = [
+    { label: 'File', submenu: file },
+    { label: 'Edit', submenu: [
+      editorItem('Undo', 'CmdOrCtrl+Z', 'Z'), editorItem('Redo', 'CmdOrCtrl+Shift+Z', 'Z', true),
+      { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
+      editorItem('Select All', 'CmdOrCtrl+A', 'A'),
+    ] },
+    { label: 'View', submenu: [
+      zoom('Zoom In', 'CmdOrCtrl+=', 1), zoom('Zoom Out', 'CmdOrCtrl+-', -1),
+      zoom('Actual Size', 'CmdOrCtrl+0', 0), { type: 'separator' }, { role: 'togglefullscreen' },
+    ] },
+    { role: 'windowMenu' },
+  ];
+  if (mac) menu.unshift({ role: 'appMenu' });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menu));
+}
+
+async function finishApp() {
+  if (stopping) return;
+  stopping = true;
+  if (workspace) await workspace.stop();
+  stopped = true;
+  app.exit(exitCode);
+}
+
+async function closeEditor(win) {
+  if (checkingClose) return;
+  checkingClose = true;
+  let timer;
+  try {
+    if (hostLost) throw new Error('The workspace service has stopped.');
+    const result = await Promise.race([
+      win.webContents.executeJavaScript("window.muFinishWindow?.() || ''"),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The editor did not respond.')), 10000); }),
+    ]);
+    if (result) throw new Error(String(result));
+  } catch (error) {
+    if (!win.isDestroyed()) {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning', message: 'Mu could not save the note.',
+        detail: safeDiagnostic(error.message),
+        buttons: ['Keep Editing', 'Close Without Saving'], defaultId: 0, cancelId: 0,
+      });
+      if (response === 0) return;
+    }
+  } finally {
+    clearTimeout(timer);
+    checkingClose = false;
+  }
+  // Saving has been acknowledged (or the user explicitly discarded the draft).
+  // Destroy bypasses another native close event and a duplicate unload prompt.
+  if (!win.isDestroyed()) win.destroy();
+}
+
+async function openWorkspace(dir) {
+  const executable = process.platform === 'win32' ? 'mu-workspace.exe' : 'mu-workspace';
+  const base = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..');
+  workspace = startWorkspace(path.join(base, 'bin', executable), dir);
+  const url = await workspace.ready;
+  if (stopping) return;
+  const icon = path.join(base, app.isPackaged ? '' : 'assets', 'icon.png');
+  const win = new BrowserWindow({
+    title: 'Mu', show: false, backgroundColor: '#eeeeef', autoHideMenuBar: true,
+    ...windowBounds(screen.getPrimaryDisplay().workAreaSize),
+    ...(mac ? {} : { icon }),
+    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
+  });
+  window = win;
+  configureSession(win.webContents, url);
+  setMenu();
+  // Mu consumes modified keydowns inside its input surface. Handle window
+  // shortcuts before that event reaches the renderer (including hidden menus).
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.shift || input.alt ||
+        !(mac ? input.meta && !input.control : input.control && !input.meta)) return;
+    switch (input.key.toLowerCase()) {
+      case 'w':
+        event.preventDefault();
+        win.close();
+        break;
+      case 'q':
+        event.preventDefault();
+        app.quit();
+        break;
+    }
+  });
+  workspace.exited.then(() => {
+    if (!stopping && !win.isDestroyed()) {
+      hostLost = true;
+      void dialog.showMessageBox(win, {
+        type: 'error', message: 'The workspace service stopped unexpectedly.',
+        detail: 'Copy any unsaved text before closing and reopening Mu.',
+      });
+    }
+  });
+  win.on('close', event => { event.preventDefault(); void closeEditor(win); });
+  win.on('closed', () => { window = undefined; void finishApp(); });
+  win.once('ready-to-show', () => win.show());
+  await win.loadURL(url);
+}
+
+function start() {
+  const dir = workspaceDir(process.argv.slice(1));
+  // Chromium profiles belong to the Electron shell; Go owns the existing Mu
+  // settings and credentials. Independent workspace launches need separate locks.
+  const profile = dir ? createHash('sha256').update(dir).digest('hex') : 'default';
+  const base = app.commandLine.getSwitchValue('user-data-dir') || path.join(app.getPath('appData'), 'Mu Electron');
+  const userData = path.resolve(base, profile);
+  fs.mkdirSync(userData, { recursive: true });
+  app.setPath('userData', userData);
+  app.setPath('sessionData', userData);
+  if (!app.requestSingleInstanceLock()) { app.quit(); return; }
+  app.on('second-instance', () => {
+    if (window) {
+      if (window.isMinimized()) window.restore();
+      window.show();
+      window.focus();
+    }
+  });
+  app.on('before-quit', event => {
+    if (stopped) return;
+    event.preventDefault();
+    if (window) window.close();
+    else void finishApp();
+  });
+  app.on('window-all-closed', () => { void finishApp(); });
+  process.on('SIGINT', () => app.quit());
+  process.on('SIGTERM', () => app.quit());
+  app.whenReady().then(() => openWorkspace(dir)).catch(failStartup);
+}
+
+function failStartup(error) {
+  if (stopping) return;
+  exitCode = 1;
+  const detail = safeDiagnostic(error.message);
+  const hint = /timeout|locked/i.test(detail) ? '\nClose any other copy of Mu that is using this folder and try again.' : '';
+  dialog.showErrorBox('Mu could not open the workspace', detail + hint);
+  if (window) window.destroy();
+  else void finishApp();
+}
+
+try { start(); }
+catch (error) { failStartup(error); }

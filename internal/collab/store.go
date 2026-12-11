@@ -5,6 +5,8 @@ package collab
 import (
 	"crypto/rand"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"strings"
 	"sync/atomic"
@@ -52,6 +54,9 @@ type timeline struct {
 
 func Open(file string) (*Store, error) {
 	db, err := bolt.Open(file, 0600, &bolt.Options{Timeout: time.Second})
+	if errors.Is(err, bolt.ErrTimeout) {
+		return nil, fmt.Errorf("this workspace is already open in another Mu process: %w", err)
+	}
 	if err != nil {
 		return nil, err
 	}

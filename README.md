@@ -6,27 +6,28 @@ Mu is a local-first Markdown notebook for desktop and iPad. The page typesets as
 
 ## Run on desktop
 
-Mu runs the editor in a web client. The desktop and iPad apps present it in the system WebView. The browser runs the Markdown parser, layout, input methods and sound locally using Go WebAssembly and MyGo. A Go companion opens the selected folder, checks file revisions before saving, tracks collaboration and talks to your sync server. It uses the existing Markdown files, workspace settings, databases and system credentials in place.
+The Electron desktop app, iPad app and browser use the same Go/WebAssembly editor. Electron provides the desktop window and starts a local Go workspace service. The service opens your Markdown folder, saves attachments, checks for conflicting edits and syncs with your notebook. The iPad app displays the editor in its system WebView.
 
-Build with Go 1.27.3 and Python 3. The desktop window on Linux requires GTK 3, WebKitGTK and a graphical session.
+To run the desktop app from source, install Node.js 22.12 or later, Go 1.27.3 and Python 3. From the repository root:
 
 ```sh
-git clone https://github.com/iamludamn/mu.git
-cd mu
+npm --prefix desktop ci
+npm --prefix desktop start
+```
+
+The app opens the configured sync folder, or `~/notes` if no folder is configured. To choose a folder explicitly:
+
+```sh
+npm --prefix desktop start -- --dir "$HOME/Documents/Notes"
+```
+
+### Run in a browser
+
+Start the same workspace service and open the private local URL it prints. The URL is valid while that process is running. The editor, fonts and notes are available offline. Close any other Mu process that owns the same folder before starting a second service.
+
+```sh
 python3 scripts/build-web.py
 go build -o bin/mdnote ./cmd/app
-./bin/mdnote
-```
-
-The window opens in A4 portrait proportions and can be resized. The command-line default is `./notes`. Opening the app from Finder on macOS uses `~/notes`. To open an existing collection, pass its folder when you launch Mu.
-
-```sh
-./bin/mdnote -dir "$HOME/Documents/Notes"
-```
-
-To use the same editor in a regular browser, start the companion and open the private URL printed by the command. The URL belongs to that running workspace. Markdown, attachments and cloud credentials stay under the companion's existing local storage rules. The page and fonts are bundled with Mu and work without an Internet connection.
-
-```sh
 ./bin/mdnote -web -dir "$HOME/Documents/Notes"
 ```
 
@@ -196,11 +197,17 @@ go test ./...
 go build -o bin/mdnote ./cmd/app
 ```
 
+On Linux with Xvfb and xdotool on the path, test real keyboard input, composition, save-on-close and relaunch using the packaged app:
+
+```sh
+npm --prefix desktop run test:smoke -- --packaged "$PWD/dist/electron/Mu-linux-x64/Mu"
+```
+
 The [client performance comparison](scripts/bench-web/README.md) includes the native baseline, browser measurements and commands to repeat them.
 
 ### Automatically update the development Mac
 
-From the Linux development checkout, run `scripts/mac-sync install` once. The installer adds local Git hooks and enables the `mu-mac-sync` systemd user timer. It uses the configured `origin` for pushes and the SSH host alias `mac` for the Apple silicon build. The Mac needs Git access to this repository, Go, Xcode command line tools, and write access to `/Applications`.
+From the Linux development checkout, run `scripts/mac-sync install` once. The installer adds local Git hooks and enables the `mu-mac-sync` systemd user timer. It uses the configured `origin` for pushes and the SSH host alias `mac` for the Apple silicon build. The Mac needs Git access to this repository, Node.js 22.12 or later, Go, Xcode command line tools, and write access to `/Applications`.
 
 Each task-branch commit queues a normal push to the same branch on `origin`. The latest queued revision is tested, built, signed and installed as `/Applications/Mu.app`. Open windows keep their session until the next launch. Offline updates retry every two minutes while the Linux user service is running. Uncommitted changes, detached HEAD, `main` and `master` are excluded.
 

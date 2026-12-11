@@ -1,0 +1,23 @@
+{
+  "name": "mu-electron",
+  "productName": "Mu",
+  "version": "0.12.1",
+  "private": true,
+  "description": "Mu Markdown notebook for desktop",
+  "main": "main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build:helper": "node build.mjs helper",
+    "prestart": "npm run build:helper",
+    "start": "electron .",
+    "package": "node build.mjs package",
+    "test:smoke": "node test/smoke.cjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.7.0",
+    "playwright-core": "1.65.0"
+  }
+}

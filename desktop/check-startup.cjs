@@ -101,7 +101,7 @@ async function checkEditing(contents) {
   await key(contents, 'ArrowLeft', 37, 8);
   await waitFor(contents, 'window.getSelection()?.toString() === "中文"');
   await send('insertText', { text: '已存。' });
-  const wrap = '在同一段写中英文 editor feedback。'.repeat(16);
+  const wrap = '在同一段写中英文 editor feedback。' + '快速唤醒，以及跨节点调度的复杂度。'.repeat(16);
   await send('insertText', { text: wrap });
   const caret = () => contents.executeJavaScript(`(() => {
     const line = document.querySelector('.cm-line:last-child');
@@ -126,6 +126,11 @@ async function checkEditing(contents) {
       !await contents.executeJavaScript('window.getSelection().isCollapsed')) {
     throw Error('Shift-Down did not return to the original position on the wrapped line.');
   }
+  await checkWrapBoundary(contents);
+  await contents.executeJavaScript('window.muAdjustZoom(2)');
+  await checkWrapBoundary(contents);
+  await contents.executeJavaScript('window.muAdjustZoom(0)');
+  await key(contents, 'ArrowDown', 40, 4);
   const start = await contents.executeJavaScript(`(() => {
     const text = document.createTreeWalker(document.querySelector('.cm-line:last-child'), NodeFilter.SHOW_TEXT).nextNode();
     const r = document.createRange();
@@ -141,6 +146,48 @@ async function checkEditing(contents) {
   await key(contents, 'Backspace', 8);
   const error = await contents.executeJavaScript('window.muFinishWindow()');
   if (error) throw Error(String(error));
+}
+
+async function checkWrapBoundary(contents) {
+  // A collapsed DOM Range can report either side of a soft wrap. Measure the
+  // glyphs on both sides, then compare the actual painted cursor with them.
+  const boundary = await contents.executeJavaScript(`(() => {
+    const line = document.querySelector('.cm-line:last-child');
+    const text = line.firstChild;
+    const range = document.createRange();
+    let previous;
+    for (let i = 0; i < text.length; i++) {
+      range.setStart(text, i);
+      range.setEnd(text, i + 1);
+      const rect = range.getBoundingClientRect();
+      if (previous && rect.top > previous.bottom && /[一-龥]{2}/.test(text.data.slice(i - 1, i + 1))) {
+        return { offset: i, raw: text.data,
+          before: { x: previous.left + previous.width / 4, y: (previous.top + previous.bottom) / 2 },
+          after: { x: rect.right - rect.width / 4, y: (rect.top + rect.bottom) / 2 },
+          left: rect.left, top: rect.top, bottom: rect.bottom };
+      }
+      previous = rect;
+    }
+    throw Error('Expected adjacent Chinese characters on separate visual lines.');
+  })()`);
+  for (const [from, arrow, keyCode] of [[boundary.before, 'ArrowRight', 39], [boundary.after, 'ArrowLeft', 37]]) {
+    await click(contents, from.x, from.y);
+    await key(contents, arrow, keyCode);
+    const caret = await contents.executeJavaScript(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const selection = window.getSelection();
+      const rect = document.querySelector('.cm-cursor-primary').getBoundingClientRect();
+      resolve({offset: selection.focusOffset, x: rect.left, top: rect.top, bottom: rect.bottom});
+    })))`);
+    if (caret.offset !== boundary.offset || Math.abs(caret.x - boundary.left) > 2 ||
+        caret.top >= boundary.bottom || caret.bottom <= boundary.top) {
+      throw Error(arrow + ' put the caret on the wrong side of a soft wrap: ' + JSON.stringify(caret));
+    }
+  }
+  await contents.debugger.sendCommand('Input.insertText', {text: '验'});
+  const expected = boundary.raw.slice(0, boundary.offset) + '验' + boundary.raw.slice(boundary.offset);
+  const actual = await contents.executeJavaScript("document.querySelector('.cm-line:last-child').textContent");
+  if (actual !== expected) throw Error('Input landed between the wrong characters at the soft wrap.');
+  await key(contents, 'Backspace', 8);
 }
 
 async function checkToolbar(win) {

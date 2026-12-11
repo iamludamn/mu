@@ -215,5 +215,12 @@ function failStartup(error) {
   else void finishApp();
 }
 
-try { start(); }
-catch (error) { failStartup(error); }
+if (mac && app.commandLine.hasSwitch('mu-check-startup')) {
+  require('./check-startup.cjs').checkStartup(configureSession).then(
+    () => app.exit(0),
+    error => { console.error('Mu startup check:', safeDiagnostic(error.message)); app.exit(1); },
+  );
+} else {
+  try { start(); }
+  catch (error) { failStartup(error); }
+}

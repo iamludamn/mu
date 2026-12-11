@@ -92,11 +92,20 @@ async function buildPackage() {
       description: pkg.description, main: pkg.main,
     }))
     const signing = platform === 'darwin' ? {
-      // Ad-hoc, local development build. osx-sign applies its Electron-specific
-      // entitlements to the app and nested Chromium processes (including JIT).
+      // Ad-hoc signatures have no Team ID. The hardened browser and helpers
+      // need to load the bundled Electron Framework even without a team match.
       osxSign: {
         identity: '-', identityValidation: false, preAutoEntitlements: false,
-        optionsForFile: () => ({ timestamp: 'none' }),
+        optionsForFile(file) {
+          // The plugin helper already has its own compatible entitlements.
+          if (file.endsWith('.app') && !file.endsWith(' (Plugin).app')) {
+            return {
+              timestamp: 'none',
+              entitlements: ['com.apple.security.cs.allow-jit', 'com.apple.security.cs.disable-library-validation'],
+            }
+          }
+          return { timestamp: 'none' }
+        },
       },
     } : {}
     const [directory] = await packager({
@@ -113,7 +122,9 @@ async function buildPackage() {
       ...signing,
     })
     if (platform === 'darwin') {
-      run('codesign', ['--verify', '--deep', '--strict', path.join(directory, 'Mu.app')])
+      const bundle = path.join(directory, 'Mu.app')
+      run('codesign', ['--verify', '--deep', '--strict', bundle])
+      run(python, [path.join(desktop, 'test', 'packaged-mac.py'), bundle])
     }
     console.log(directory)
     if (!values.unpacked) await archive(directory)

@@ -67,6 +67,9 @@ def install(sha):
                 # entitlements of the nested Chromium helpers intact.
                 run("codesign", "--force", "--sign", "-", "--preserve-metadata=entitlements,flags", staged)
                 run("codesign", "--verify", "--deep", "--strict", staged)
+                startup_check = desktop / "test/packaged-mac.py"
+                if startup_check.is_file():
+                    run(sys.executable, startup_check, staged)
                 if APP.exists():
                     # RENAME_SWAP keeps the live path valid throughout the replacement.
                     libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)

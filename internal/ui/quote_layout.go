@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -9,14 +10,24 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+type quoteLineLayout struct {
+	font  ui.Font
+	width float32
+	spans []ui.Span
+	rows  []ui.TextLine
+}
+
 // Inlays take part in the editor's own drawing, pointer hit testing, selection
 // and caret motion without adding padding characters to the Markdown buffer.
 func (t *typesetter) centerQuotes() {
 	in := t.page.inputMethod
 	in.quotePads = nil
 	if len(t.paint.quotes) == 0 {
+		t.page.quoteLayouts = nil
 		return
 	}
+	previous := t.page.quoteLayouts
+	layouts := make(map[int]quoteLineLayout, min(len(t.paint.quotes), 1024))
 	in.quotePads = make(map[int][]editor.Inlay)
 	styles, marks := in.state.LineStyles(), in.state.Replacements()
 	// Lists, tables and fenced code keep their own column alignment.
@@ -58,8 +69,16 @@ func (t *typesetter) centerQuotes() {
 			}
 			// Leave a space at either edge. The editor also measures the
 			// trailing spaces of a wrapped row when deciding what fits.
-			layout, offsets, _ := in.projectLine(line, styles, marks, nil, max(1, in.wrapWidth-2*space))
-			rows := layout.Lines()
+			font, spans, offsets, _ := in.lineSpans(line, styles, marks, nil)
+			width := max(1, in.wrapWidth-2*space)
+			cached := previous[line]
+			if cached.width != width || cached.font != font || !slices.Equal(cached.spans, spans) {
+				cached = quoteLineLayout{font, width, spans, ui.ShapeRichText(spans, font, width).Lines()}
+			}
+			if len(layouts) < 1024 && len(offsets) <= 4096 {
+				layouts[line] = cached
+			}
+			rows := cached.rows
 			trailing := ""
 			for i, row := range rows {
 				// Center each row within the shared block edges.
@@ -92,4 +111,5 @@ func (t *typesetter) centerQuotes() {
 			}
 		}
 	}
+	t.page.quoteLayouts = layouts
 }

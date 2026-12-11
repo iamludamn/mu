@@ -103,8 +103,53 @@ func buildSoundBank(name string) *keySoundBank {
 }
 
 type keySoundEngine struct {
-	lastAt time.Time
-	onPlay func(name string, kind keySoundKind)
+	lastAt     time.Time
+	generation atomic.Uint64
+	onPlay     func(name string, kind keySoundKind)
+}
+
+type keySoundRequest struct {
+	name       string
+	kind       keySoundKind
+	engine     *keySoundEngine
+	generation uint64
+	expires    time.Time
+}
+
+var (
+	keySoundQueue = make(chan keySoundRequest, 4)
+	startSound    sync.Once
+)
+
+func queueKeySound(request keySoundRequest) {
+	startSound.Do(func() {
+		go func() {
+			for request := range keySoundQueue {
+				if !request.current() {
+					continue
+				}
+				bank := loadSoundBank(request.name)
+				if request.engine != nil && bank != nil && request.current() {
+					bank.pick(request.kind).Play()
+				}
+			}
+		}()
+	})
+	// Typing feedback expires quickly. A busy mixer must never delay editing
+	// or accumulate a queue of clicks that arrive after the user stops.
+	select {
+	case keySoundQueue <- request:
+	default:
+	}
+}
+
+func (r keySoundRequest) current() bool {
+	return r.engine == nil || r.engine.generation.Load() == r.generation &&
+		(r.expires.IsZero() || time.Now().Before(r.expires))
+}
+
+func (e *keySoundEngine) enqueue(name string, kind keySoundKind, expires time.Time) {
+	queueKeySound(keySoundRequest{name: name, kind: kind, engine: e, generation: e.generation.Load(), expires: expires})
 }
 
 func (e *keySoundEngine) play(name string, kind keySoundKind) {
@@ -120,9 +165,7 @@ func (e *keySoundEngine) play(name string, kind keySoundKind) {
 		e.onPlay(name, kind)
 		return
 	}
-	if bank := loadSoundBank(name); bank != nil {
-		bank.pick(kind).Play()
-	}
+	e.enqueue(name, kind, now.Add(100*time.Millisecond))
 }
 
 func (e *keySoundEngine) preview(name string) {
@@ -133,13 +176,12 @@ func (e *keySoundEngine) preview(name string) {
 		e.onPlay(name, keyNormal)
 		return
 	}
-	if bank := loadSoundBank(name); bank != nil {
-		bank.pick(keyNormal).Play()
-	}
+	e.enqueue(name, keyNormal, time.Time{})
 }
 
 func (a *App) setKeySound(name string) {
 	a.keySound = keySoundNamed(name)
+	a.sound.generation.Add(1)
 	a.sound.preview(a.keySound)
 }
 

@@ -41,6 +41,9 @@ type page struct {
 	paintedBackground      documentBackgroundGeometry
 	currentBackgroundRects []paintedRange
 	quoteHighlights        []editor.TextBackground
+	quoteLayouts           map[int]quoteLineLayout
+	wrapFont               ui.Font
+	wrapWidth              float32
 	assets                 map[string]ui.ImageSource
 	imageFile              func(string) ([]byte, error)
 	onPicture              func(picturePreview)
@@ -203,7 +206,10 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 	}
 	ui.Column(c.Key(p)).FillWidth().Grow(1).MinHeight(0).AlignItems(ui.Center).Padding(top, gutter, bottom, gutter).Children(func() {
 		contentWidth := max(1, min(content.noteMeasure(), width-2*gutter))
-		st.WrapColumn, p.inputMethod.wrapWidth = editorWrapWidth(contentWidth, st.Font)
+		if p.wrapWidth != contentWidth || p.wrapFont != st.Font {
+			st.WrapColumn, p.inputMethod.wrapWidth = editorWrapWidth(contentWidth, st.Font)
+			p.wrapWidth, p.wrapFont = contentWidth, st.Font
+		}
 		p.inputMethod.layoutDocument = func() bool {
 			return p.layoutDocument(contentWidth, a.layout.target(20), a.layout.touch, scheme, a.follow)
 		}

@@ -11,6 +11,7 @@ Mu uses Go 1.27.3 and the MyGo revision pinned in `go.mod` for native GPU render
 ```sh
 git clone https://github.com/iamludamn/mu.git
 cd mu
+python3 scripts/patch-mygo.py
 go build -o bin/mdnote ./cmd/app
 ./bin/mdnote
 ```
@@ -176,7 +177,10 @@ Tap the page to bring up the system keyboard. Notes appear in **Files → On My 
 
 ## Development checks
 
+The MyGo patch script creates the local Go workspace used by the editor and release builds.
+
 ```sh
+python3 scripts/patch-mygo.py
 go mod tidy
 go vet ./...
 go test ./...

@@ -74,6 +74,9 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	if a.home {
 		a.focusEditor = false
 	}
+	if a.keySound != keySoundOff {
+		queueKeySound(keySoundRequest{name: a.keySound})
+	}
 	return a, nil
 }
 

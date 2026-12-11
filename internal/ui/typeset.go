@@ -41,10 +41,15 @@ type typesetter struct {
 	quoteStyles   []editor.LineStyle
 	listStyles    map[int]editor.LineStyle
 	spaceWidths   map[ui.Font]float32
+	caretFirst    int
+	caretLast     int
 }
 
 func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, ui.Services)) {
 	t := typesetter{page: p, doc: p.markdown, text: p.state.Buffer.Snapshot(), key: key, scheme: scheme, follow: follow, gutters: map[int]string{}}
+	if key.focused {
+		t.caretFirst, t.caretLast = t.text.LineOf(key.caret.Start()), t.text.LineOf(key.caret.End())
+	}
 	t.listLines = make(map[int]bool)
 	t.quotePrefixes = make(map[int]editor.Replacement)
 	t.spaceWidths = make(map[ui.Font]float32)
@@ -307,8 +312,7 @@ func closingFence(open, close string) bool {
 }
 
 func (t *typesetter) editingLine(line int) bool {
-	s := t.key.caret
-	return t.key.focused && t.text.LineOf(s.Start()) <= line && line <= t.text.LineOf(s.End())
+	return t.key.focused && t.caretFirst <= line && line <= t.caretLast
 }
 
 func (t *typesetter) hide(a, z int) {

@@ -102,3 +102,22 @@ func TestSettingsSubmenuAndKeySoundPlayback(t *testing.T) {
 		t.Fatalf("session keySound when Off = %q, want empty", got)
 	}
 }
+
+func TestKeySoundDoesNotWaitForSoundBank(t *testing.T) {
+	e := &keySoundEngine{}
+	soundBanksMu.Lock()
+	defer func() {
+		e.generation.Add(1)
+		soundBanksMu.Unlock()
+	}()
+	done := make(chan struct{})
+	go func() {
+		e.play(keySoundCreamy, keyNormal)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("typing waited for the sound bank")
+	}
+}

@@ -355,3 +355,32 @@ func TestScrolledCompositionKeepsDecorationsOnEveryFrame(t *testing.T) {
 		})
 	}
 }
+
+func TestCompositionForkKeepsUTF16AndSavedLineEndings(t *testing.T) {
+	const prefix = "开头\r\n"
+	const tail = "\r结尾\n"
+	app, tt := writingTest(t, prefix+"😀字"+tail)
+	in := app.page.inputMethod
+	start := ui.UTF16Len("开头\n")
+	// The first UTF-16 offset splits the emoji surrogate pair.
+	r := ui.TextInputRange{Start: start + 1, End: start + 2}
+	if text, actual := in.TextForRange(r); text != "😀" || actual.Start != start || actual.End != start+2 {
+		t.Fatalf("surrogate range %v returned %q at %v", r, text, actual)
+	}
+	in.SetTextSelection(ui.TextInputRange{Start: start, End: start + 2})
+	tt.Frame()
+	tt.Compose("ni", 2)
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := app.files.Read("A.md"); err != nil || got != prefix+"😀字"+tail {
+		t.Fatalf("preedit changed saved note to %q (%v)", got, err)
+	}
+	tt.Type("你")
+	if err := app.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := app.files.Read("A.md"); err != nil || got != prefix+"你字"+tail {
+		t.Fatalf("commit or line endings changed to %q (%v)", got, err)
+	}
+}

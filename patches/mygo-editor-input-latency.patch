@@ -1,0 +1,141 @@
+--- a/internal/rope/text.go
++++ b/internal/rope/text.go
+@@ -37,7 +37,7 @@
+ }
+ 
+ // LineOf returns the line holding byte off.
+-func (t Text) LineOf(off int) int { return Prefix(t.n, off).Lines }
++func (t Text) LineOf(off int) int { return LineOf(t.n, off) }
+ 
+ // Slice returns bytes a to b.
+ func (t Text) Slice(a, b int) string {
+--- a/internal/rope/rope.go
++++ b/internal/rope/rope.go
+@@ -24,7 +24,8 @@
+ // A nil node is the empty text.
+ type Node struct {
+ 	left, right *Node
+-	text        string // only leaves own bytes
++	text        string   // only leaves own bytes
++	lineStarts  []uint16 // byte offsets immediately after each newline
+ 	sum         Summary
+ 	height      int
+ }
+@@ -91,7 +92,20 @@
+ 	if s == "" {
+ 		return nil
+ 	}
+-	return &Node{text: strings.Clone(s), sum: Summarize(s), height: 1}
++	sum := Summarize(s)
++	var lineStarts []uint16
++	if sum.Lines > 0 {
++		lineStarts = make([]uint16, 0, sum.Lines)
++		for at := 0; at < len(s); {
++			next := strings.IndexByte(s[at:], '\n')
++			if next < 0 {
++				break
++			}
++			at += next + 1
++			lineStarts = append(lineStarts, uint16(at))
++		}
++	}
++	return &Node{text: strings.Clone(s), lineStarts: lineStarts, sum: sum, height: 1}
+ }
+ 
+ func branch(a, b *Node) *Node {
+@@ -336,6 +350,28 @@
+ 	return n.left.sum.add(Prefix(n.right, at-n.left.sum.Bytes))
+ }
+ 
++// LineOf counts only newlines before at. The last partial leaf can be
++// counted bytewise; line positions do not need rune or UTF-16 counts.
++func LineOf(n *Node, at int) int {
++	lines := 0
++	for n != nil && at > 0 {
++		if at >= n.sum.Bytes {
++			return lines + n.sum.Lines
++		}
++		if n.left == nil {
++			return lines + strings.Count(n.text[:at], "\n")
++		}
++		if at < n.left.sum.Bytes {
++			n = n.left
++		} else {
++			lines += n.left.sum.Lines
++			at -= n.left.sum.Bytes
++			n = n.right
++		}
++	}
++	return lines
++}
++
+ // LineStart returns the byte line starts at, the end of the text past
+ // the last line.
+ func LineStart(n *Node, line int) int {
+@@ -355,11 +391,7 @@
+ 			n = n.right
+ 		}
+ 	}
+-	from := 0
+-	for range line {
+-		from += strings.IndexByte(n.text[from:], '\n') + 1
+-	}
+-	return offset + from
++	return offset + int(n.lineStarts[line-1])
+ }
+ 
+ // Read writes the bytes start to end to out.
+--- a/ui/editor/buffer.go
++++ b/ui/editor/buffer.go
+@@ -145,6 +145,17 @@
+ 	return b
+ }
+ 
++// Fork starts an independent buffer with the same text and language. It
++// shares the immutable text and line endings but has its own undo history.
++func (b *Buffer) Fork() *Buffer {
++	b.mu.Lock()
++	defer b.mu.Unlock()
++	return &Buffer{
++		text: b.text, saved: b.text, ends: b.ends, savedEnds: b.ends,
++		language: b.language,
++	}
++}
++
+ // LineEnding returns the line ending most of the text's lines have, \r\n,
+ // \r or \n, the first line's on a tie, and \n for a text of one line.
+ // WriteTo writes each line with its own ending.
+@@ -1060,6 +1071,12 @@
+ func (s Snapshot) Pos(offset int) Pos { return posOf(s.t, offset) }
+ func (s Snapshot) Offset(p Pos) int   { return offsetOf(s.t, p) }
+ 
++// UTF16Offset returns the number of UTF-16 code units before offset.
++func (s Snapshot) UTF16Offset(offset int) int { return s.t.UTF16(offset) }
++
++// ByteOffset returns the byte at a UTF-16 offset, rounding down within a surrogate pair.
++func (s Snapshot) ByteOffset(units int) int { return s.t.FromUTF16(max(0, units)) }
++
+ // Slice returns bytes start to end.
+ func (s Snapshot) Slice(start, end int) string { return s.t.Slice(start, end) }
+ 
+--- a/ui/editor/state.go
++++ b/ui/editor/state.go
+@@ -396,6 +396,18 @@
+ 	return r, true
+ }
+ 
++// MeasureLines lays out unfolded lines from first through last.
++// A series of measurements updates the height index only when it is next read.
++func (st *State) MeasureLines(first, last int) {
++	st.ensure()
++	v := &st.ed.view
++	for line := max(0, first); line <= min(last, v.text.LineCount()-1); line++ {
++		if !v.heights.isHidden(line) {
++			v.line(line)
++		}
++	}
++}
++
+ // Find opens the find bar with query, and selects its first match after
+ // the caret.
+ func (st *State) Find(query string) {

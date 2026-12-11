@@ -77,9 +77,7 @@ func (in *textInput) restoreViewport() {
 	if text.LineCount() > 1024 || text.Len() > 256<<10 {
 		lo, hi = max(0, first-256), min(hi, v.last+256)
 	}
-	for line := lo; line <= hi; line++ {
-		st.Rect(text.LineStart(line))
-	}
+	st.MeasureLines(lo, hi)
 	st.SetScrollY(st.LineTop(first) + v.offset)
 }
 
@@ -93,14 +91,13 @@ func (in *textInput) text() string {
 }
 
 func (in *textInput) bytes(r ui.TextInputRange) (int, int) {
-	s := in.text()
-	return ui.UTF16ByteOffset(s, min(r.Start, r.End)), ui.UTF16ByteOffset(s, max(r.Start, r.End))
+	s := in.state.Buffer.Snapshot()
+	return s.ByteOffset(min(r.Start, r.End)), s.ByteOffset(max(r.Start, r.End))
 }
 
 func (in *textInput) units(a, z int) ui.TextInputRange {
-	s := in.text()
-	start := ui.UTF16Len(s[:a])
-	return ui.TextInputRange{Start: start, End: start + ui.UTF16Len(s[a:z])}
+	s := in.state.Buffer.Snapshot()
+	return ui.TextInputRange{Start: s.UTF16Offset(a), End: s.UTF16Offset(z)}
 }
 
 func (in *textInput) Selection() ui.TextInputSelection {
@@ -118,7 +115,7 @@ func (in *textInput) SetTextSelection(r ui.TextInputRange) {
 
 func (in *textInput) TextForRange(r ui.TextInputRange) (string, ui.TextInputRange) {
 	a, z := in.bytes(r)
-	return in.text()[a:z], in.units(a, z)
+	return in.state.Buffer.Snapshot().Slice(a, z), in.units(a, z)
 }
 
 func (in *textInput) MarkedRange() (ui.TextInputRange, bool) {
@@ -151,9 +148,7 @@ func (in *textInput) SetMarkedText(r *ui.TextInputRange, s string, selected ui.T
 	if in.marked == nil {
 		in.original = in.state.Selections()
 		in.primary = slices.Index(in.original, in.state.Selection())
-		buffer := editor.NewBuffer(in.text())
-		buffer.SetLanguage(in.stored.Language())
-		in.switchBuffer(buffer)
+		in.switchBuffer(in.stored.Fork())
 		in.savedViewport = in.viewport
 	}
 	in.state.Buffer.Edit(editor.Edit{Start: a, End: z, Text: s})
@@ -346,9 +341,15 @@ func (in *textInput) lineFont(line int, styles []editor.LineStyle) ui.Font {
 }
 
 func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacements []editor.Replacement, pads []editor.Inlay, wrapWidth float32) (*ui.TextLayout, []int, []ui.TextInputRange) {
+	font, spans, mapping, synthetic := in.lineSpans(line, styles, replacements, pads)
+	return ui.ShapeRichText(spans, font, wrapWidth), mapping, synthetic
+}
+
+func (in *textInput) lineSpans(line int, styles []editor.LineStyle, replacements []editor.Replacement, pads []editor.Inlay) (ui.Font, []ui.Span, []int, []ui.TextInputRange) {
 	b := in.state.Buffer
-	start := b.Offset(editor.Pos{Line: line})
-	raw := b.Line(line)
+	text := b.Snapshot()
+	start := text.LineStart(line)
+	raw := text.Line(line)
 	end := start + len(raw)
 	in.text()
 	if in.syntax == nil && b.Language() != nil && b.Language().Tokenizer != nil {
@@ -453,8 +454,7 @@ func (in *textInput) projectLine(line int, styles []editor.LineStyle, replacemen
 		pos = z
 	}
 	literal(pos, end)
-	// With scrollbars hidden, the editor wraps inside its 8-point left and 4-point right padding.
-	return ui.ShapeRichText(spans, font, wrapWidth), mapping, synthetic
+	return font, spans, mapping, synthetic
 }
 
 // The rich-text shaper and the editor wrap hanging indents and inserted
@@ -590,7 +590,7 @@ func (in *textInput) BoundsForRange(r ui.TextInputRange) (ui.Rect, ui.TextInputR
 		// it covers. At a soft wrap, the boundary caret is on the next row.
 		text := in.state.Buffer.Snapshot()
 		z = min(z, text.LineEnd(text.LineOf(a)))
-		line := in.text()[a:z]
+		line := text.Slice(a, z)
 		if end, ok := in.state.Rect(z); !ok || end.Y != cr.Y {
 			n := sort.Search(ui.UTF16Len(line)+1, func(i int) bool {
 				r, ok := in.state.Rect(a + ui.UTF16ByteOffset(line, i))

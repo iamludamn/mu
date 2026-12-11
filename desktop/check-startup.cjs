@@ -162,14 +162,14 @@ async function checkWrapBoundary(contents) {
       const rect = range.getBoundingClientRect();
       if (previous && rect.top > previous.bottom && /[一-龥]{2}/.test(text.data.slice(i - 1, i + 1))) {
         return { offset: i, raw: text.data,
-          before: { x: previous.left + previous.width / 4, y: (previous.top + previous.bottom) / 2 },
-          after: { x: rect.right - rect.width / 4, y: (rect.top + rect.bottom) / 2 },
-          left: rect.left, top: rect.top, bottom: rect.bottom };
+          before: { x: previous.left + previous.width / 4, y: (previous.top + previous.bottom) / 2, edge: previous.right },
+          after: { x: rect.right - rect.width / 4, y: (rect.top + rect.bottom) / 2, edge: rect.left } };
       }
       previous = rect;
     }
     throw Error('Expected adjacent Chinese characters on separate visual lines.');
   })()`);
+  const expected = boundary.raw.slice(0, boundary.offset) + '验' + boundary.raw.slice(boundary.offset);
   for (const [from, arrow, keyCode] of [[boundary.before, 'ArrowRight', 39], [boundary.after, 'ArrowLeft', 37]]) {
     await click(contents, from.x, from.y);
     await key(contents, arrow, keyCode);
@@ -178,16 +178,15 @@ async function checkWrapBoundary(contents) {
       const rect = document.querySelector('.cm-cursor-primary').getBoundingClientRect();
       resolve({offset: selection.focusOffset, x: rect.left, top: rect.top, bottom: rect.bottom});
     })))`);
-    if (caret.offset !== boundary.offset || Math.abs(caret.x - boundary.left) > 2 ||
-        caret.top >= boundary.bottom || caret.bottom <= boundary.top) {
+    if (caret.offset !== boundary.offset || Math.abs(caret.x - from.edge) > 2 ||
+        caret.top >= from.y || caret.bottom <= from.y) {
       throw Error(arrow + ' put the caret on the wrong side of a soft wrap: ' + JSON.stringify(caret));
     }
+    await contents.debugger.sendCommand('Input.insertText', {text: '验'});
+    const actual = await contents.executeJavaScript("document.querySelector('.cm-line:last-child').textContent");
+    if (actual !== expected) throw Error(arrow + ' followed by input edited the wrong position at a soft wrap.');
+    await key(contents, 'Backspace', 8);
   }
-  await contents.debugger.sendCommand('Input.insertText', {text: '验'});
-  const expected = boundary.raw.slice(0, boundary.offset) + '验' + boundary.raw.slice(boundary.offset);
-  const actual = await contents.executeJavaScript("document.querySelector('.cm-line:last-child').textContent");
-  if (actual !== expected) throw Error('Input landed between the wrong characters at the soft wrap.');
-  await key(contents, 'Backspace', 8);
 }
 
 async function checkToolbar(win) {

@@ -56,24 +56,6 @@ const windowCaret = ViewPlugin.fromClass(class {
   }
 });
 
-class NoteEditorView extends EditorView {
-  moveByChar(start, forward, by) {
-    const next = super.moveByChar(start, forward, by);
-    if (next.assoc >= 0 || next.head === start.head) return next;
-    const line = this.state.doc.lineAt(next.head);
-    if (next.head === line.from || next.head === line.to) return next;
-
-    // MyGo places the caret at the start of the following visual row when
-    // either arrow reaches a soft wrap. Keep CodeMirror's grapheme and bidi move.
-    const before = this.coordsAtPos(next.head, -1);
-    const after = this.coordsAtPos(next.head, 1);
-    if (before && after && before.bottom <= after.top) {
-      return EditorSelection.cursor(next.head, 1, next.bidiLevel, next.goalColumn);
-    }
-    return next;
-  }
-}
-
 export class NoteEditor {
   constructor(parent, path, raw, hooks, selection) {
     this.path = path;
@@ -82,7 +64,7 @@ export class NoteEditor {
     this.pastes = new Set();
     this.hooks = hooks;
     const caret = selection ?? (/^#\s/.test(raw) ? 2 : 0);
-    this.view = new NoteEditorView({parent, state: EditorState.create({
+    this.view = new EditorView({parent, state: EditorState.create({
       doc: raw, selection: {anchor: caret},
       extensions: [
         EditorView.contentAttributes.of({'aria-label': 'Note body', spellcheck: 'false'}),

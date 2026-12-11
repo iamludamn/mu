@@ -17,7 +17,8 @@ async function start() {
   const session = {...boot.Session};
   const catalog = new Catalog();
   await catalog.refresh();
-  const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, headings: []};
+  const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, reviewing: false,
+    unreadAgent: false, rootName: boot.Directory.split('/').filter(Boolean).at(-1) || '/', headings: []};
   let note, collab, timer, frozen = '', lastContext = '', seq = 0;
   let fileRevision = boot.State.Files, navigation = Promise.resolve(), busy = false;
   let settingsWrite = Promise.resolve(), lastSettings = JSON.stringify(session);
@@ -37,6 +38,7 @@ async function start() {
     }),
     search(query, folder) { Object.assign(model, {query, folder}); render(); },
     async setSession(patch) {
+      if (patch.sidebarOpen && model.collabOpen) collab.toggle(false);
       Object.assign(session, patch);
       if (patch.keySound) { prepareSound(patch.keySound); playSound(patch.keySound); }
       render();
@@ -69,9 +71,14 @@ async function start() {
     jump(line) {
       if (!note || line < 1 || line > note.view.state.doc.lines) return;
       note.view.dispatch({effects:EditorView.scrollIntoView(note.view.state.doc.line(line).from, {y:'start'})});
-      if (matchMedia('(max-width:760px), (pointer:coarse)').matches) {
+      if (shell.slideOver()) {
         void actions.setSession({sidebarOpen:false}).catch(report);
       }
+    },
+    firstVisibleLine() {
+      if (!note) return 1;
+      const view = note.view;
+      return view.state.doc.lineAt(view.lineBlockAtHeight(Math.max(0, view.scrollDOM.scrollTop - view.documentPadding.top)).from).number;
     },
     cloud: () => collab.openCloud(), toggleCollab: () => collab.toggle(),
     palette: () => shell.openPalette(), insertTable: () => note && insertTable(note.view),
@@ -260,9 +267,16 @@ async function start() {
     }
   }
   collab = createCollaboration({rpc, path:() => !model.home && note ? note.path : '',
-    editor:() => model.home ? null : note?.view, flush:save, report,
+    editor:() => model.home ? null : note?.view, editorParent:shell.editorParent, flush:save, report,
     restoreSnapshot:raw => note.restoreSnapshot(raw),
-    freeze:id => { frozen = id; editContext(); }, onToggle:open => { model.collabOpen = open; render(); }});
+    freeze:id => { frozen = id; model.reviewing = !!id; editContext(); render(); },
+    onUnread:unread => { if (unread !== model.unreadAgent) { model.unreadAgent = unread; render(); } },
+    onToggle:open => {
+      model.collabOpen = open;
+      if (open && session.sidebarOpen) { session.sidebarOpen = false; void attempt(updateSession); }
+      if (open) shell.closePopup();
+      render();
+    }});
   shell.timelineParent.append(collab.panel);
   collab.update(boot.State);
   if (session.current && catalog.entries.has(session.current) && !session.home) {

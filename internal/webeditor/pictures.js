@@ -68,10 +68,16 @@ export function previewImage(src, location, view) {
   const dialog = document.createElement('dialog');
   dialog.className = 'mu-picture'; dialog.setAttribute('aria-label', 'Image preview');
   const image = document.createElement('img');
-  image.alt = location?.alt || 'Image preview'; image.src = src;
+  image.alt = location?.alt || 'Image preview';
+  image.onload = () => {
+    // The native preview enlarges small images up to double their intrinsic size.
+    image.style.width = image.naturalWidth * 2 + 'px';
+    image.style.setProperty('--mu-image-ratio', image.naturalWidth / image.naturalHeight);
+  };
+  image.src = src;
   const close = document.createElement('button');
   close.className = 'mu-picture-close'; close.setAttribute('aria-label', 'Close image preview');
-  close.textContent = '×';
+  close.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   const original = view?.state.doc;
   const edit = document.createElement('button');
   edit.textContent = 'Edit Markdown'; edit.className = 'mu-picture-edit';
@@ -83,7 +89,12 @@ export function previewImage(src, location, view) {
     }
   };
   close.onclick = () => dialog.close();
-  dialog.append(image, close, edit); document.body.append(dialog); dialog.showModal();
+  const bar = document.createElement('div');
+  bar.className = 'mu-picture-caption';
+  const caption = document.createElement('span');
+  caption.textContent = image.alt;
+  bar.append(caption, edit);
+  dialog.append(image, close, bar); document.body.append(dialog); dialog.showModal();
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
   dialog.addEventListener('keydown', e => { if (e.key === ' ') e.preventDefault(); });
   dialog.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); dialog.close(); } });

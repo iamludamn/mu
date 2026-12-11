@@ -57,3 +57,18 @@ func TestRemoteImageDeliveredAsInertBytes(t *testing.T) {
 		t.Errorf("image response %d %v %q", w.Code, w.Header(), w.Body.String())
 	}
 }
+
+func TestSVGIsDeliveredAsAnImageOnlyToImageElements(t *testing.T) {
+	for _, tc := range []struct{ destination, want string }{
+		{"image", "image/svg+xml"}, {"document", "application/octet-stream"}, {"", "application/octet-stream"},
+	} {
+		r := httptest.NewRequest("GET", "http://localhost/attachment", nil)
+		r.Header.Set("Sec-Fetch-Dest", tc.destination)
+		w := httptest.NewRecorder()
+		imageHeaders(w, r, true)
+		if h := w.Header(); h.Get("Content-Type") != tc.want || h.Get("Content-Disposition") != "attachment" ||
+			h.Get("Content-Security-Policy") != "sandbox; default-src 'none'" {
+			t.Errorf("unexpected response for %q: %v", tc.destination, h)
+		}
+	}
+}

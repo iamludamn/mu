@@ -120,23 +120,82 @@ function tableKey(view, key) {
   return true
 }
 
+// Reuse the Markdown tree for presentation in cells. Only text and known inline
+// elements are emitted; notes can never insert HTML into the application.
+function richCell(state, node) {
+  if (!node) return []
+  const runs = []
+  function visit(n, classes = '') {
+    const raw = state.sliceDoc(n.from, n.to)
+    if (/^(?:EmphasisMark|StrikethroughMark|CodeMark|LinkMark|URL|LinkTitle)$/.test(n.name)) return
+    if (n.name === 'HTMLTag') {
+      if (/^<br\s*\/?\s*>$/i.test(raw)) runs.push({text:'\n', classes})
+      return
+    }
+    if (n.name === 'Escape') { runs.push({text:raw.slice(1), classes}); return }
+    const add = {StrongEmphasis:'mu-md-strong', Emphasis:'mu-md-em', Strikethrough:'mu-md-strike',
+      InlineCode:'mu-md-inline-code', Link:'mu-md-under'}[n.name]
+    if (add) classes = (classes + ' ' + add).trim()
+    let at = n.from
+    for (let child = n.firstChild; child; child = child.nextSibling) {
+      if (child.from > at) runs.push({text:state.sliceDoc(at, child.from), classes})
+      visit(child, classes)
+      at = child.to
+    }
+    if (at < n.to) runs.push({text:state.sliceDoc(at, n.to), classes})
+  }
+  visit(node)
+  return runs
+}
+
+// Short columns retain their natural widths when long ones must wrap.
+function fitColumns(widths, room, padding) {
+  const equal = room / widths.length, minimum = Math.min(equal, padding + 28)
+  const natural = widths.map(w => Math.max(minimum, Math.min(w + padding, room)))
+  const total = natural.reduce((a,b) => a+b, 0)
+  let sizes
+  if (total <= room) sizes = natural.map(w => w * room / total)
+  else {
+    const reserved = natural.reduce((a,w) => a + Math.min(w, equal), 0)
+    const scale = total > reserved ? (room - reserved) / (total - reserved) : 0
+    sizes = natural.map(w => Math.min(w, equal) + Math.max(0, w-equal) * scale)
+  }
+  let edge = 0, rounded = 0
+  return sizes.map((w, i) => {
+    edge += w
+    const next = i === sizes.length - 1 ? room : Math.round(edge)
+    const percent = 100 * (next - rounded) / room
+    rounded = next
+    return percent
+  })
+}
+
 class Cell extends WidgetType {
   ignoreEvent(event) {
     return event.type !== 'contextmenu'
   }
-  constructor(value, width, header) {
+  constructor(runs, style, header) {
     super()
-    Object.assign(this, { value, width, header })
+    Object.assign(this, { runs, style, header })
   }
   eq(other) {
-    return this.value === other.value && this.width === other.width && this.header === other.header
+    return this.style === other.style && this.header === other.header && this.runs.length === other.runs.length &&
+      this.runs.every((run, i) => run.text === other.runs[i].text && run.classes === other.runs[i].classes)
   }
   toDOM(view) {
     const span = document.createElement('span')
     span.className = 'mu-table-cell'
-    span.style.setProperty('--mu-cell', this.width + 'ch')
+    span.style.cssText = this.style
     span.setAttribute('role', this.header ? 'columnheader' : 'cell')
-    span.textContent = this.value.replace(/\\\|/g, '|') || '\u00a0'
+    for (const run of this.runs) {
+      const text = document.createTextNode(run.text)
+      if (run.classes) {
+        const mark = span.appendChild(document.createElement('span'))
+        mark.className = run.classes
+        mark.append(text)
+      } else span.append(text)
+    }
+    if (!span.firstChild) span.textContent = '\u00a0'
     span.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return
       e.preventDefault()
@@ -154,9 +213,46 @@ class Cell extends WidgetType {
   }
 }
 
-export function decorateTable(view, node, add, visibleFrom, visibleTo) {
-  const { rows, widths } = grid(view.state, node),
-    selection = view.state.selection.main
+function measureTable(state, node, ctx) {
+  const {rows, widths} = grid(state, node)
+  const align = rows[1].cells.map(c => /^:.*:$/.test(c.value) ? 'center' : /:$/.test(c.value) ? 'end' : 'start')
+  const measured = Array(widths.length).fill(0)
+  const runs = new Map()
+  const docRows = [node.getChild('TableHeader'), ...node.getChildren('TableRow')]
+  for (let i = 0; i < docRows.length; i++) {
+    const row = rows[i === 0 ? 0 : i + 1]
+    if (!row || !docRows[i]) continue
+    for (const cellNode of docRows[i].getChildren('TableCell')) {
+      const j = row.cells.findIndex(c => c.from <= cellNode.from && c.to >= cellNode.to)
+      if (j < 0) continue
+      const content = richCell(state, cellNode)
+      runs.set(row.cells[j].from, content)
+      let lineWidth = 0
+      for (const {text, classes} of content) {
+        const mono = classes.includes('mu-md-inline-code')
+        ctx.font = (classes.includes('mu-md-em') ? 'italic ' : '') + (i === 0 || classes.includes('strong') ? '700 ' : '400 ') +
+          (mono ? '12.25px Menlo, monospace' : '14px "Mu Sans", "Mu Han", sans-serif')
+        for (const [k, line] of text.split('\n').entries()) {
+          if (k) { measured[j] = Math.max(measured[j], lineWidth); lineWidth = 0 }
+          lineWidth += ctx.measureText(line).width
+        }
+      }
+      measured[j] = Math.max(measured[j], Math.ceil(lineWidth))
+    }
+  }
+  return {rows, align, measured, runs}
+}
+
+export function decorateTable(view, node, add, visibleFrom, visibleTo, cache) {
+  if (cache.doc !== view.state.doc) { cache.doc = view.state.doc; cache.tables = new Map() }
+  cache.context ??= view.dom.ownerDocument.createElement('canvas').getContext('2d')
+  if (!cache.tables.has(node.from)) cache.tables.set(node.from, measureTable(view.state, node, cache.context))
+  const {rows, align, measured, runs} = cache.tables.get(node.from)
+  if (!measured.length) return
+  const selection = view.state.selection.main
+  const room = Math.max(1, view.contentDOM.clientWidth - 25)
+  const pad = Math.min(12, room / measured.length / 6)
+  const fractions = fitColumns(measured, room, 2 * pad + 1)
   for (let i = 0; i < rows.length; i++) {
     const { line, start, cells } = rows[i]
     if (line.to < visibleFrom || line.from > visibleTo) continue
@@ -171,16 +267,16 @@ export function decorateTable(view, node, add, visibleFrom, visibleTo) {
     let end = start
     for (let j = 0; j < cells.length; j++) {
       const cell = cells[j],
-        width = widths[j] ?? 6
+        style = '--mu-cell:' + fractions[j] + '%;--mu-table-pad:' + pad + 'px;--mu-align:' + (align[j] || 'start')
       if (cell.from > end) add(Decoration.mark({ class: 'mu-table-pipe' }), end, cell.from)
       const editing = active && selection.head >= cell.from && selection.head <= cell.to
       if (cell.to > cell.from) {
         const d = editing
           ? Decoration.mark({
               class: 'mu-table-cell mu-cell-editing',
-              attributes: { style: '--mu-cell:' + width + 'ch' },
+              attributes: {style},
             })
-          : Decoration.replace({ widget: new Cell(cell.value, width, i === 0) })
+          : Decoration.replace({ widget: new Cell(runs.get(cell.from) || [], style, i === 0) })
         add(d, cell.from, cell.to)
       }
       end = cell.to
@@ -232,14 +328,16 @@ const slashMenu = StateField.define({
         ? null
         : {
             pos: menu.from,
-            above: false,
+            above: false, offset: {x:0,y:6},
             create(view) {
               const dom = document.createElement('div')
               dom.className = 'mu-table-menu'
               dom.setAttribute('role', 'group')
               dom.setAttribute('aria-label', 'Insert table')
-              const label = dom.appendChild(document.createElement('div'))
-              label.textContent = 'Insert table · ' + menu.rows + ' × ' + menu.cols
+              const label = dom.appendChild(document.createElement('header'))
+              label.append('Insert table')
+              const size = label.appendChild(document.createElement('strong'))
+              size.textContent = menu.rows + ' × ' + menu.cols
               const buttons = dom.appendChild(document.createElement('div'))
               buttons.className = 'mu-table-sizes'
               for (let r = 1; r <= 5; r++)
@@ -248,6 +346,10 @@ const slashMenu = StateField.define({
                   button.type = 'button'
                   button.setAttribute('aria-label', r + ' rows, ' + c + ' columns')
                   button.classList.toggle('selected', r <= menu.rows && c <= menu.cols)
+                  button.onmouseenter = () => {
+                    if (menu.rows === r && menu.cols === c) return
+                    view.dispatch({effects: chooseSize.of({...menu, rows:r, cols:c})})
+                  }
                   button.onmousedown = (e) => e.preventDefault()
                   button.onclick = () => insertTable(view, r, c, menu)
                 }

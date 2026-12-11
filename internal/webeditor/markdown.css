@@ -1,5 +1,14 @@
+/* Match the native writing viewport: paper margins stay put while the document scrolls. */
+.mu-editor-parent { container: mu-writing / inline-size }
+.mu-editor-parent .cm-scroller { margin-block: 36px 20px }
+.mu-editor-parent .cm-scroller .cm-content { padding: 0 16px 0 8px }
+.mu-editor-parent .cm-content > .cm-line { padding-inline: 0 }
+.mu-editor-parent .cm-content:not(:has(> .cm-line:only-child > br:only-child)) { padding-bottom: 96px }
+@container mu-writing (width < 600px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
+@media (height < 540px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
+
 .cm-editor .cm-content {
-  color: #37373e;
+  color: #39393e;
   font-family:
     'Mu Sans',
     'Mu Han',
@@ -13,8 +22,15 @@
   tab-size: 4;
 }
 .cm-editor .cm-cursor {
-  border-left-color: #1d4ed8;
+  border-left: 2px solid #1d4ed8;
+  margin-left: -1px;
 }
+.mu-editor-parent .cm-selectionBackground { visibility: hidden }
+.mu-selected-text { background: rgb(29 78 216 / 11%) }
+.cm-focused .mu-selected-text { background: rgb(29 78 216 / 20%) }
+.mu-editor-parent .cm-editor.mu-inactive-caret .cm-cursorLayer { animation: none !important; opacity: .65 }
+.mu-editor-parent .cm-editor.mu-inactive-caret .cm-cursor-primary { display: block }
+
 .cm-editor .cm-line.mu-md-h1,
 .cm-editor .cm-line.mu-md-h2,
 .cm-editor .cm-line.mu-md-h3,
@@ -25,19 +41,19 @@
   font-weight: 700;
 }
 .mu-md-h1 {
-  font-size: 1.806em;
+  font-size: 28px;
   line-height: 1.286;
 }
 .mu-md-h2 {
-  font-size: 1.42em;
+  font-size: 22px;
   line-height: 1.455;
 }
 .mu-md-h3 {
-  font-size: 1.194em;
+  font-size: 18.5px;
   line-height: 1.514;
 }
 .mu-md-h4 {
-  font-size: 1.065em;
+  font-size: 16.5px;
   line-height: 1.455;
 }
 .mu-md-h5 {
@@ -45,17 +61,19 @@
   line-height: 1.548;
 }
 .mu-md-h6 {
-  font-size: 0.935em;
+  font-size: 14.5px;
   line-height: 1.379;
 }
 .mu-md-marker,
 .mu-md-url {
-  color: #777b84;
+  color: #555960;
 }
 .mu-md-strong {
-  font-weight: 650;
+  color: #1e1e24;
+  font-weight: 700;
 }
 .mu-md-em {
+  color: #1e1e24;
   font-style: italic;
 }
 .mu-md-strike {
@@ -63,136 +81,102 @@
 }
 .mu-md-link,
 .mu-link-target {
-  color: #2457a2;
+  color: #1d4ed8;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .cm-line.mu-md-quote {
-  background: #f4f5f6;
+  background: rgb(30 30 36 / 5%);
+  font: 13.5px/20px ui-monospace, Menlo, monospace;
   text-align: center;
-  border-left: 2px solid #d8dadf;
 }
-.cm-line.mu-md-list {
-  text-indent: -1.05em;
-  padding-inline-start: calc(4px + 1.05em);
+.cm-line.mu-quote-first { padding-top: 12px; background-clip: padding-box }
+.cm-line.mu-quote-last { padding-bottom: 12px }
+.cm-line.mu-md-quote:is(.mu-md-list, .mu-list-cont, .mu-md-code, .mu-md-fence) { text-align: start }
+.mu-editor-parent .cm-content > .mu-md-list, .mu-editor-parent .cm-content > .mu-list-cont {
+  padding-inline-start: min(50%, var(--mu-gutter));
 }
-.cm-line.mu-md-quote.mu-md-list,
-.cm-line.mu-md-quote.mu-md-code {
-  text-align: start;
+.mu-editor-parent .cm-content > .mu-md-list { text-indent: calc(0px - min(50%, var(--mu-gutter))) }
+.mu-list-label, .mu-list-source {
+  display: inline-block;
+  width: min(100%, var(--mu-gutter));
+  padding-inline-start: var(--mu-indent);
+  text-indent: 0;
+  color: #555960;
 }
-.mu-md-inline-code,
-.cm-line.mu-md-code,
-.cm-line.mu-md-fence {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+.mu-list-source { color: #1e1e24 }
+.mu-md-inline-code, .cm-line.mu-md-code, .cm-line.mu-md-fence {
+  font-family: ui-monospace, Menlo, monospace;
 }
-.mu-md-inline-code {
-  background: #f0f1f2;
-  border-radius: 3px;
-}
-.cm-line.mu-md-code,
-.cm-line.mu-md-fence {
-  background: #f6f7f8;
-  font-size: 0.871em;
-  line-height: 1.49;
+.mu-md-inline-code { font-size: .871em; background: #f2f3f5; border-radius: 3px }
+.mu-md-code-pill { padding-inline: 4px; box-decoration-break: clone }
+.cm-line.mu-md-code, .cm-line.mu-md-fence {
+  font-size: 13.5px;
+  line-height: 20px;
+  border-inline: 1px solid #d8dadf;
   position: relative;
 }
-.cm-line.mu-md-code {
-  padding-inline-start: 3.4em;
-}
+.cm-line.mu-code-first { border-top: 1px solid #d8dadf; border-start-start-radius: 6px; border-start-end-radius: 6px }
+.cm-line.mu-code-last { border-bottom: 1px solid #d8dadf; border-end-start-radius: 6px; border-end-end-radius: 6px }
+.cm-line.mu-indent-first { padding-top: 12px }
+.cm-line.mu-indent-last { padding-bottom: 12px }
+.mu-editor-parent .cm-content > .mu-md-code { padding-inline: var(--mu-code-gutter) 12px }
 .cm-line.mu-md-code::before {
   content: attr(data-code-line);
   position: absolute;
-  inset-inline-start: 0.3em;
-  width: 2em;
+  inset-inline-start: 0;
+  width: var(--mu-code-gutter);
+  padding-inline-end: 3ch;
   text-align: end;
-  color: #858a93;
+  color: #555960;
   user-select: none;
 }
-.cm-line.mu-md-fence {
-  color: #858a93;
-}
+.cm-line.mu-md-fence { color: #555960 }
+.cm-line.mu-bordered-first { margin-top: 8px }
+.cm-line.mu-bordered-last { margin-bottom: 8px }
+.cm-line.mu-heading-fold { line-height: 0; font-size: 0; height: 0; overflow: hidden }
+.mu-footnote { font: 11px ui-monospace, Menlo, monospace; color: #1d4ed8; padding-inline-end: 5px; vertical-align: super }
 .cm-line.mu-md-rule {
   color: transparent;
   background: linear-gradient(#d8dadf, #d8dadf) center / 100% 1px no-repeat;
 }
 .mu-md-task {
-  vertical-align: middle;
-  width: 14px;
-  height: 14px;
-  margin: 0 2px 2px 0;
-  accent-color: #40434a;
-  cursor: pointer;
-}
-.cm-line.mu-image-row {
-  text-align: center;
-}
-.mu-md-image {
-  max-width: 100%;
-  max-height: min(28rem, 50vh);
-  height: auto;
-  vertical-align: middle;
-  cursor: zoom-in;
-}
-.cm-line.mu-table-row {
-  line-height: 1.5;
-  font-size: 0.84em;
-  text-align: start;
-}
-.mu-table-cell {
-  display: inline-block;
-  box-sizing: border-box;
-  width: var(--mu-cell);
-  max-width: 38ch;
-  padding: 2px 5px;
-  min-height: 1.65em;
-  border: 1px solid #d8dadf;
-  margin-inline-end: -1px;
-  vertical-align: top;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.mu-table-head .mu-table-cell {
-  background: #f4f5f6;
-  font-weight: 600;
-}
-.mu-table-pipe {
-  font-size: 0;
-}
-.mu-cell-editing {
-  outline: 1px solid #8497b3;
-  outline-offset: -1px;
-}
-.cm-line.mu-table-separator {
-  font-size: 1px;
-  line-height: 1px;
-  color: transparent;
-}
-.mu-table-menu {
-  padding: 8px;
-  background: white;
-  color: #30333a;
-  font: 13px system-ui;
-}
-.mu-table-sizes {
-  display: grid;
-  grid-template-columns: repeat(5, 17px);
-  gap: 3px;
-  margin-top: 6px;
-}
-.mu-table-sizes button {
   appearance: none;
-  width: 17px;
-  height: 17px;
-  background: white;
-  border: 1px solid #ccc;
-  border-radius: 2px;
-  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 15px; height: 15px;
+  border: 1px solid #555960; border-radius: 3px;
+  margin: 0; vertical-align: middle;
+  background: white; cursor: pointer;
 }
-.mu-table-sizes button.selected,
-.mu-table-sizes button:hover {
-  background: #dbe7f6;
-  border-color: #7294b6;
+.mu-md-task:checked { background: #18181b; border-color: #18181b }
+.mu-md-task:checked::before { content: ''; width: 8px; height: 4px; border: solid white; border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg) }
+.cm-line.mu-image-row { text-align: center; padding-block: 8px; line-height: 0 }
+.mu-md-image { max-width: min(100%, 700px); max-height: 320px; height: auto; vertical-align: middle; cursor: zoom-in }
+.cm-line.mu-table-row { font-size: 14px; line-height: 22px; text-align: start; color: #1e1e24; }
+.cm-line.mu-table-row:not(.mu-table-separator) {
+  display: flex; align-items: stretch;
+  border: solid #d8dadf; border-width: 0 0 1px 1px;
 }
+.cm-line.mu-table-head { border-top-width: 1px !important; font-weight: 700 }
+.mu-table-cell {
+  display: inline-block; flex: none; min-width: 0;
+  box-sizing: border-box; width: var(--mu-cell);
+  padding: 8px var(--mu-table-pad);
+  border-inline-end: 1px solid #d8dadf;
+  text-align: var(--mu-align);
+  overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.mu-table-pipe { font-size: 0; width: 0 }
+.mu-cell-editing { outline: 1px solid #1d4ed8; outline-offset: -1px }
+.cm-line.mu-table-separator { font-size: 0; line-height: 0; height: 0; overflow: hidden }
+.cm-editor .cm-tooltip:has(> .mu-table-menu) { background: #f2f3f5; border: 1px solid #d8dadf; border-radius: 6px }
+.mu-table-menu { padding: 10px; color: #1e1e24; font: 12px system-ui }
+.mu-table-menu header { display: flex; align-items: center; justify-content: space-between; color: #555960 }
+.mu-table-menu strong { color: #1e1e24; font-weight: 600 }
+.mu-table-sizes { display: grid; grid-template-columns: repeat(5, 24px); gap: 4px; margin-top: 8px }
+.mu-table-sizes button { width: 24px; height: 24px; background: white; border: 1px solid #d8dadf; border-radius: 3px; padding: 0; cursor: pointer }
+.mu-table-sizes button.selected { background: rgb(24 24 27 / 24%); border-color: #18181b }
 .mu-table-context {
   position: fixed;
   inset: auto;
@@ -223,11 +207,11 @@
 .cm-line.mu-title-placeholder::after {
   content: 'Title';
   position: absolute;
-  inset-inline-start: 6px;
+  inset-inline-start: 2px;
   top: 0;
   font: inherit;
   font-weight: 700;
-  color: #97979b;
+  color: rgb(30 30 36 / 32%);
   pointer-events: none;
 }
 .cm-line.mu-md-h1 {
@@ -240,10 +224,10 @@
 .cm-line.mu-md-h4 {
   padding-block: 4px;
 }
-.cm-content > .cm-line:first-child {
+.cm-content > :is(.mu-md-h1,.mu-md-h2,.mu-md-h3,.mu-md-h4):first-child {
   padding-top: 0;
 }
-.cm-content > .cm-line:last-child {
+.cm-content > :is(.mu-md-h1,.mu-md-h2,.mu-md-h3,.mu-md-h4):is(:last-child,:has(+ :is(.mu-md-h1,.mu-md-h2,.mu-md-h3,.mu-md-h4,.mu-md-h5,.mu-md-h6))) {
   padding-bottom: 0;
 }
 .cm-line.mu-md-list:not(:first-child) {
@@ -253,7 +237,15 @@
 .cm-line.mu-title-placeholder {
   position: relative;
 }
-.mu-editor-parent .cm-content {
-  box-sizing: border-box;
-  padding-inline: 4px 12px;
+.mu-editor-parent .cm-content { box-sizing: border-box }
+.mu-md-under { text-decoration: underline; text-underline-offset: 2px }
+.cm-content > .mu-bordered-first:first-child,
+.cm-content > :is(.mu-md-h1,.mu-md-h2,.mu-md-h3,.mu-md-h4,.mu-md-h5,.mu-md-h6) + .mu-bordered-first { margin-top: 0 }
+.cm-content > .mu-bordered-last:is(:last-child,:has(+ :is(.mu-md-h1,.mu-md-h2,.mu-md-h3,.mu-md-h4,.mu-md-h5,.mu-md-h6,.mu-bordered-first))) { margin-bottom: 0 }
+
+/* MyGo leaves a 12px text inset at the right and wraps at a whole body-digit advance. */
+.mu-editor-parent .cm-content > .cm-line:not(.mu-md-quote,.mu-md-code,.mu-md-fence,.mu-table-row,.mu-md-rule,.mu-image-row) {
+  max-width: round(down, calc(100% - 12px), var(--mu-prose-digit));
 }
+@property --mu-prose-digit { syntax: '<length>'; inherits: true; initial-value: 10px }
+.cm-content { --mu-prose-digit: 1ch }

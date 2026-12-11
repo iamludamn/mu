@@ -1,3 +1,4 @@
+import { StateEffect } from '@codemirror/state'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { javascriptLanguage, typescriptLanguage, jsxLanguage, tsxLanguage } from '@codemirror/lang-javascript'
@@ -46,40 +47,53 @@ const highlighting = HighlightStyle.define([
   { tag: tags.strong, class: 'mu-md-strong' },
   { tag: tags.emphasis, class: 'mu-md-em' },
   { tag: tags.strikethrough, class: 'mu-md-strike' },
-  { tag: tags.monospace, class: 'mu-md-inline-code' },
   { tag: [tags.processingInstruction, tags.contentSeparator], class: 'mu-md-marker' },
   { tag: tags.link, class: 'mu-md-link' },
   { tag: tags.url, class: 'mu-md-url' },
   { tag: tags.keyword, color: '#6d28d9' },
-  { tag: tags.typeName, color: '#0369a1' },
+  { tag: [tags.typeName, tags.constant(tags.variableName), tags.bool, tags.null], color: '#0369a1' },
+  { tag: tags.function(tags.variableName), color: '#0f766e' },
+  { tag: tags.variableName, color: '#9a3412' },
   { tag: [tags.number, tags.string], color: '#0f766e' },
-  { tag: tags.comment, color: '#686b73' },
+  { tag: tags.comment, color: '#555960', fontStyle: 'italic' },
 ])
 
+class TextWidget extends WidgetType {
+  constructor(text, className = '') { super(); this.text = text; this.className = className }
+  eq(other) { return this.text === other.text && this.className === other.className }
+  toDOM() {
+    const span = document.createElement('span')
+    span.className = this.className
+    span.textContent = this.text
+    return span
+  }
+}
+
 class TaskBox extends WidgetType {
-  constructor(done) {
+  constructor(done, offset) {
     super()
     this.done = done
+    this.offset = offset
   }
-  eq(other) {
-    return this.done === other.done
-  }
+  eq(other) { return this.done === other.done && this.offset === other.offset }
   toDOM(view) {
-    const input = document.createElement('input')
+    const label = document.createElement('span')
+    label.className = 'mu-list-label'
+    const input = label.appendChild(document.createElement('input'))
     input.type = 'checkbox'
     input.checked = this.done
     input.className = 'mu-md-task'
     input.setAttribute('aria-label', this.done ? 'Mark task incomplete' : 'Mark task complete')
     input.onmousedown = (event) => event.preventDefault()
     input.onchange = () => {
-      const pos = view.posAtDOM(input)
+      const pos = view.posAtDOM(label) + this.offset
       view.dispatch({
         changes: { from: pos, to: pos + 3, insert: this.done ? '[ ]' : '[x]' },
         userEvent: 'input',
       })
       view.focus()
     }
-    return input
+    return label
   }
 }
 
@@ -105,6 +119,25 @@ class NoteLink extends WidgetType {
   }
 }
 
+class Footnote extends TextWidget {
+  constructor(text, target) { super(text, 'mu-footnote'); this.target = target }
+  eq(other) { return super.eq(other) && this.target === other.target }
+  toDOM(view) {
+    const link = document.createElement('a')
+    link.href = '#'
+    link.className = this.className
+    link.textContent = this.text
+    link.setAttribute('aria-label', 'Footnote ' + this.text)
+    link.onmousedown = event => event.preventDefault()
+    link.onclick = event => {
+      event.preventDefault()
+      view.dispatch({selection:{anchor:this.target}, effects:EditorView.scrollIntoView(this.target, {y:'start'})})
+      view.focus()
+    }
+    return link
+  }
+}
+
 class NoteImage extends WidgetType {
   constructor(src, alt, sourceLength, options) {
     super()
@@ -122,24 +155,63 @@ class NoteImage extends WidgetType {
     const image = document.createElement('img')
     image.alt = this.alt
     image.className = 'mu-md-image'
+    image.setAttribute('role', 'button')
+    image.tabIndex = 0
     image.onload = () => view.requestMeasure()
+    image.onerror = () => {
+      if (image.isConnected && this.src.startsWith('attachment?'))
+        view.dispatch({effects: imageFailed.of(this.src)})
+    }
     image.src = this.src
-    if (this.options.openImage)
-      image.onclick = () => {
+    if (this.options.openImage) {
+      const open = () => {
         const from = view.posAtDOM(image),
           to = Math.min(view.state.doc.length, from + this.sourceLength)
         this.options.openImage(this.src, { from, to, alt: this.alt })
       }
+      image.onmousedown = event => event.preventDefault()
+      image.onclick = open
+      image.onkeydown = event => {
+        if (event.key === 'Enter') { event.preventDefault(); open() }
+      }
+    }
     return image
   }
 }
 
+// One rail per nesting level. All siblings share a gutter, including wrapped rows.
+function listGeometry(state, list) {
+  let depth = 0
+  for (let parent = list.parent; parent; parent = parent.parent) if (parent.name === 'ListItem') depth++
+  let gutter = 22
+  let ordinal = 1
+  const items = list.getChildren('ListItem')
+  const first = items[0]?.getChild('ListMark')
+  const ordered = list.name === 'OrderedList'
+  if (ordered && first) ordinal = parseInt(state.sliceDoc(first.from, first.to), 10)
+  const labels = new Map()
+  for (const item of items) {
+    const marker = item.getChild('ListMark')
+    if (!marker) continue
+    const raw = state.sliceDoc(marker.from, marker.to)
+    const text = ordered ? ordinal++ + raw.slice(-1) : depth % 2 ? '◦' : '•'
+    labels.set(item.from, text)
+    if (ordered) gutter = Math.max(gutter, Math.max(raw.length, text.length) * 9 + 7)
+    if (item.getChild('Task')) gutter = Math.max(gutter, 24)
+  }
+  return { indent: depth * 22, gutter: depth * 22 + gutter, labels }
+}
+
+const fontsChanged = StateEffect.define()
+const imageFailed = StateEffect.define()
+
 function presentation(options) {
+  const tableCache = {}, missingImages = new Set()
   function render(view) {
     const { state } = view,
       tree = syntaxTree(state),
       ranges = [],
-      lines = new Set()
+      lines = new Set(), lists = new Map()
     const add = (d, from, to = from) => ranges.push(d.range(from, to))
     const mark = (cls, from, to) => {
       if (from < to) add(Decoration.mark({ class: cls }), from, to)
@@ -152,8 +224,17 @@ function presentation(options) {
         add(Decoration.line({ class: cls, attributes }), at)
       }
     }
+    const editing = view.hasFocus || view.dom.ownerDocument.activeElement === view.contentDOM
+    const touches = (from, to) => editing && state.selection.ranges.some(r => r.to >= from && r.from <= to)
+    const inside = (from, to) => editing && state.selection.ranges.some(r => r.to > from && r.from < to)
+    const hide = (from, to) => { if (from < to) add(Decoration.replace({}), from, to) }
+    function blockEdges(start, end, type) {
+      lineStyle(start.number, 'mu-' + type + '-first')
+      lineStyle(end.number, 'mu-' + type + '-last')
+    }
     if (state.doc.lines === 1 && state.doc.length === 2 && state.sliceDoc() === '# ')
       lineStyle(1, 'mu-title-placeholder')
+    let footnotes
     for (const { from, to } of view.visibleRanges) {
       const first = state.doc.lineAt(from).number,
         last = state.doc.lineAt(to).number
@@ -165,57 +246,112 @@ function presentation(options) {
             node = ref.node
           const start = state.doc.lineAt(node.from),
             end = state.doc.lineAt(node.to)
-          const selected = state.selection.ranges.some((r) => r.from <= end.to && r.to >= start.from)
+          const selected = touches(start.from, end.to)
           const heading = /^(?:ATX|Setext)Heading([1-6])$/.exec(name)
-          if (heading && (name.startsWith('Setext') || /^\s*#{1,6}[ \t]/.test(start.text)))
-            lineStyle(start.number, 'mu-md-h' + heading[1])
-          if (name === 'Blockquote' || name === 'FencedCode' || name === 'CodeBlock') {
+          if (heading && (name.startsWith('Setext') || /#{1,6}[ \t]/.test(start.text))) {
+            const setext = name.startsWith('Setext')
+            for (let n = Math.max(start.number, first); n <= Math.min(end.number - Number(setext), last); n++)
+              lineStyle(n, 'mu-md-h' + heading[1])
+            if (setext && !touches(end.from, end.to)) lineStyle(end.number, 'mu-heading-fold')
+          }
+          if (name === 'Blockquote') {
+            for (let n = Math.max(start.number, first); n <= Math.min(end.number, last); n++)
+              lineStyle(n, 'mu-md-quote')
+            if (node.parent?.name !== 'Blockquote') blockEdges(start, end, 'quote')
+          } else if (name === 'FencedCode' || name === 'CodeBlock') {
+            const fenced = name === 'FencedCode'
+            const closed = fenced && node.lastChild?.name === 'CodeMark' && end.number > start.number
+            const count = end.number - start.number + 1 - Number(fenced) - Number(closed)
+            blockEdges(start, end, 'code')
+            if (!fenced) blockEdges(start, end, 'indent')
+            if (node.parent?.name === 'Document') blockEdges(start, end, 'bordered')
             for (let n = Math.max(start.number, first); n <= Math.min(end.number, last); n++) {
-              if (name === 'Blockquote') lineStyle(n, 'mu-md-quote')
-              else if (
-                name === 'FencedCode' &&
-                (n === start.number || (n === end.number && node.lastChild?.name === 'CodeMark'))
-              )
+              if (fenced && (n === start.number || (n === end.number && closed))) {
                 lineStyle(n, 'mu-md-fence')
-              else
+                const line = state.doc.line(n)
+                // Preserve the fence's 20px row and reveal its full source on entry.
+                if (!touches(line.from, line.to))
+                  hide(n === start.number ? node.from : node.lastChild.from, line.to)
+              } else
                 lineStyle(n, 'mu-md-code', {
-                  'data-code-line': String(n - start.number + (name === 'CodeBlock' ? 1 : 0)),
+                  'data-code-line': String(n - start.number + Number(!fenced)),
+                  style: '--mu-code-gutter:' + (String(count).length + 5) + 'ch',
                 })
             }
           } else if (name === 'ListItem') {
-            lineStyle(start.number, 'mu-md-list')
+            const list = node.parent, key = list.from + '/' + list.name
+            if (!lists.has(key)) lists.set(key, listGeometry(state, list))
+            const {indent, gutter, labels} = lists.get(key)
+            const attrs = {style: '--mu-indent:' + indent + 'px;--mu-gutter:' + gutter + 'px'}
+            lineStyle(start.number, 'mu-md-list', attrs)
+            const marker = node.getChild('ListMark')
+            if (marker) {
+              const task = node.getChild('Task')?.getChild('TaskMarker')
+              const prefix = /^\s*$/.test(state.sliceDoc(start.from, marker.from)) ? start.from : marker.from
+              let stop = task?.to ?? marker.to
+              if (/[ \t]/.test(state.sliceDoc(stop, stop + 1))) stop++
+              if (task) {
+                const done = /x/i.test(state.sliceDoc(task.from, task.to))
+                add(Decoration.replace({widget:new TaskBox(done, task.from - prefix)}), prefix, stop)
+              } else if (editing && state.selection.ranges.some(r => r.to >= prefix && r.from < stop)) {
+                mark('mu-list-source', prefix, stop)
+              } else {
+                add(Decoration.replace({widget:new TextWidget(labels.get(node.from), 'mu-list-label')}), prefix, stop)
+              }
+              for (const child of node.getChildren('Paragraph')) {
+                const firstLine = state.doc.lineAt(child.from).number
+                const lastLine = state.doc.lineAt(child.to).number
+                for (let n = Math.max(firstLine, first, start.number + 1); n <= Math.min(lastLine, last); n++) {
+                  const line = state.doc.line(n)
+                  lineStyle(n, 'mu-list-cont', attrs)
+                  const lead = line.text.match(/^[ \t]+/)?.[0]
+                  if (lead && !inside(line.from, line.from + lead.length)) hide(line.from, line.from + lead.length)
+                }
+              }
+            }
           } else if (name === 'Table') {
-            decorateTable(view, node, add, from, to)
+            if (node.parent?.name === 'Document') blockEdges(start, end, 'bordered')
+            decorateTable(view, node, add, from, to, tableCache)
             return false
-          } else if (name === 'TaskMarker') {
-            add(
-              Decoration.replace({ widget: new TaskBox(/x/i.test(state.sliceDoc(node.from, node.to))) }),
-              node.from,
-              node.to,
-            )
-          } else if (
-            name === 'HeaderMark' ||
-            name === 'QuoteMark' ||
-            name === 'EmphasisMark' ||
-            name === 'StrikethroughMark' ||
-            name === 'CodeMark'
-          ) {
-            // Conceal the heading prefix once the caret passes the separating space.
-            // Moving the caret back into it reveals the source for editing.
-            const headingPrefix =
-              name === 'HeaderMark' &&
-              node.from === start.from &&
-              /[ \t]/.test(state.sliceDoc(node.to, node.to + 1))
-            const inPrefix = state.selection.ranges.some((r) => r.from < node.to + 1 && r.to >= node.from)
-            if (headingPrefix ? !inPrefix || state.doc.length === 2 : !selected && name !== 'CodeMark') {
-              let hideTo = node.to
-              if (
-                (name === 'HeaderMark' || name === 'QuoteMark') &&
-                state.sliceDoc(hideTo, hideTo + 1) === ' '
-              )
-                hideTo++
-              add(Decoration.replace({}), node.from, hideTo)
-            } else mark('mu-md-marker', node.from, node.to)
+          } else if (name === 'InlineCode') {
+            const firstMark = node.firstChild, lastMark = node.lastChild
+            if (firstMark && lastMark && firstMark !== lastMark) {
+              const face = touches(node.from, node.to) ? 'mu-md-inline-code' : 'mu-md-inline-code mu-md-code-pill'
+              mark(face, firstMark.to, lastMark.from)
+            }
+          } else if (name === 'HeaderMark' || name === 'QuoteMark') {
+            if (node.parent?.name.startsWith('Setext')) return
+            const stop = node.to + Number(/[ \t]/.test(state.sliceDoc(node.to, node.to + 1)))
+            const headingPrefix = name === 'HeaderMark' && node.parent?.from === node.from
+            if (headingPrefix && stop === node.to) return
+            const show = headingPrefix
+              ? state.selection.ranges.some(r => r.empty && r.head === node.from)
+              : state.selection.ranges.some(r => r.to >= node.from && r.from < stop)
+            if (editing && show && state.doc.length !== 2) mark('mu-md-marker', node.from, node.to)
+            else hide(node.from, stop)
+          } else if (name === 'EmphasisMark' || name === 'StrikethroughMark' ||
+                     (name === 'CodeMark' && node.parent?.name === 'InlineCode')) {
+            if (!inside(node.from, node.to)) hide(node.from, node.to)
+          } else if (name === 'Entity' && !touches(node.from, node.to)) {
+            const decoder = document.createElement('textarea')
+            // Lezer's Entity covers a single HTML character reference.
+            decoder.innerHTML = state.sliceDoc(node.from, node.to)
+            add(Decoration.replace({widget:new TextWidget(decoder.value)}), node.from, node.to)
+          } else if (name === 'Escape' && !inside(node.from, node.from + 1)) {
+            hide(node.from, node.from + 1)
+          } else if (name === 'HTMLTag' && /^<u>$/i.test(state.sliceDoc(node.from, node.to))) {
+            let depth = 1
+            for (let sib = node.nextSibling; sib; sib = sib.nextSibling) {
+              if (sib.name !== 'HTMLTag') continue
+              const tag = state.sliceDoc(sib.from, sib.to).toLowerCase()
+              if (tag === '<u>') depth++
+              if (tag === '</u>' && --depth === 0) {
+                if (!inside(node.from, node.to)) hide(node.from, node.to)
+                if (!inside(sib.from, sib.to)) hide(sib.from, sib.to)
+                mark('mu-md-under', node.to, sib.from)
+                break
+              }
+            }
           } else if (name === 'HorizontalRule') {
             lineStyle(start.number, selected ? 'mu-md-marker' : 'mu-md-rule')
           } else if (
@@ -226,8 +362,8 @@ function presentation(options) {
             const dest = node.getChild('URL')
             const raw = dest && state.sliceDoc(dest.from, dest.to).replace(/^<|>$/g, '')
             const src = raw && options.resolveImage?.(raw)
-            if (src) {
-              const alt = state.sliceDoc(node.from, node.to).match(/^!\[([^\]]*)\]/)?.[1] || ''
+            if (src && !missingImages.has(src)) {
+              const alt = state.sliceDoc(node.from, node.to).match(/^!\[([^\]]*)\]/)?.[1] || raw.split('/').at(-1) || 'Image'
               add(
                 Decoration.replace({ widget: new NoteImage(src, alt, node.to - node.from, options) }),
                 node.from,
@@ -237,11 +373,29 @@ function presentation(options) {
               return false
             }
           } else if (name === 'Link' || name === 'Autolink') {
+            const footnote = /^\[\^([^\]]+)\]$/.exec(state.sliceDoc(node.from, node.to))
+            if (footnote && !start.text.match(/^ {0,3}\[\^[^\]]+\]:/) && !touches(node.from, node.to)) {
+              // Resolve only after encountering a reference, outside of fenced code.
+              if (!footnotes) {
+                footnotes = new Map()
+                tree.iterate({enter(ref) {
+                  if (ref.name === 'FencedCode' || ref.name === 'CodeBlock') return false
+                  if (ref.name === 'LinkReference' || ref.name === 'Paragraph') {
+                    const line = state.doc.lineAt(ref.from)
+                    const label = /^ {0,3}\[\^([^\]]+)\]:/.exec(line.text)
+                    if (label && !footnotes.has(label[1])) footnotes.set(label[1], line.from)
+                  }
+                }})
+              }
+              if (footnotes.has(footnote[1])) {
+                add(Decoration.replace({widget:new Footnote(footnote[1], footnotes.get(footnote[1]))}), node.from, node.to)
+                return false
+              }
+            }
             const url = node.getChild('URL')
             if (url && options.openLink) {
               const href = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '')
-              const editing = state.selection.ranges.some((r) => r.from <= node.to && r.to >= node.from)
-              if (!editing && start.number === end.number) {
+              if (!touches(node.from, node.to) && start.number === end.number) {
                 const brackets = node.getChildren('LinkMark')
                 const label =
                   name === 'Autolink'
@@ -273,17 +427,28 @@ function presentation(options) {
   return ViewPlugin.fromClass(
     class {
       constructor(view) {
+        this.fonts = view.dom.ownerDocument.fonts
+        this.fontsLoaded = () => {
+          tableCache.doc = null
+          view.dispatch({effects: fontsChanged.of(null)})
+        }
+        this.fonts.addEventListener('loadingdone', this.fontsLoaded)
         this.decorations = render(view)
       }
       update(update) {
+        for (const tr of update.transactions) for (const effect of tr.effects) {
+          if (effect.is(imageFailed)) missingImages.add(effect.value)
+        }
         if (
           update.docChanged ||
-          update.selectionSet ||
-          update.viewportChanged ||
+          update.focusChanged || update.selectionSet ||
+          update.geometryChanged || update.viewportChanged ||
+          update.transactions.some(tr => tr.effects.some(effect => effect.is(fontsChanged) || effect.is(imageFailed))) ||
           syntaxTree(update.startState) !== syntaxTree(update.state)
         )
           this.decorations = render(update.view)
       }
+      destroy() { this.fonts.removeEventListener('loadingdone', this.fontsLoaded) }
     },
     {
       decorations: (value) => value.decorations,

@@ -1,6 +1,26 @@
-.mu-picture { margin:auto; padding:0; border:0; background:transparent; color:white; overflow:visible }
-.mu-picture::backdrop { background:rgb(18 18 22 / 76%) }
-.mu-picture img { display:block; max-width:min(90vw,calc(100vw - 64px)); max-height:min(84vh,calc(100vh - 112px)); border-radius:8px; background:white; box-shadow:0 12px 36px #0005 }
-.mu-picture button { position:fixed; border:none; color:white; background:#ffffff29; padding:6px 12px; border-radius:20px; cursor:pointer }
-.mu-picture .mu-picture-close { top:12px; right:12px; width:32px; height:32px; font-size:18px; padding:0 }
-.mu-picture .mu-picture-edit { bottom:16px; left:50%; transform:translateX(-50%) }
+.mu-picture {
+  --mu-preview-width: max(1px, min(90vw, calc(100vw - 64px)));
+  --mu-preview-height: max(1px, min(84vh, calc(100vh - 112px)));
+  margin: auto; padding: 0; border: 0; background: transparent; color: white; overflow: visible;
+  font: 13px system-ui, sans-serif;
+}
+.mu-picture::backdrop { background: rgb(18 18 22 / 76%) }
+.mu-picture img {
+  display: block;
+  max-width: min(var(--mu-preview-width), calc(var(--mu-preview-height) * var(--mu-image-ratio, 1)));
+  height: auto; border-radius: 8px; background: white; box-shadow: 0 12px 36px rgb(0 0 0 / 32%);
+}
+.mu-picture button { border: none; color: white; background: rgb(255 255 255 / 12%); cursor: pointer }
+.mu-picture-close {
+  display: grid; place-items: center; position: fixed; top: 12px; right: 12px;
+  width: 32px; height: 32px; padding: 0; border-radius: 50%;
+}
+.mu-picture-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round }
+.mu-picture-caption {
+  display: flex; align-items: center; gap: 8px; position: absolute;
+  width: min(var(--mu-preview-width), max(100%, 260px)); box-sizing: border-box;
+  top: min(calc(100% + 10px), calc(50% + 50vh - 44px)); left: 50%; transform: translateX(-50%);
+  padding: 4px 4px 4px 10px; border-radius: 10px; background: rgb(255 255 255 / 12%);
+}
+.mu-picture-caption span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: rgb(255 255 255 / 86%) }
+.mu-picture-edit { flex: none; height: 32px; padding: 0 10px; border-radius: 7px; font-size: 12px }

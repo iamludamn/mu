@@ -1,11 +1,60 @@
-import {EditorState} from '@codemirror/state';
-import {EditorView, keymap} from '@codemirror/view';
+import {EditorSelection, EditorState} from '@codemirror/state';
+import {drawSelection, EditorView, keymap, layer, placeholder, RectangleMarker, ViewPlugin} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {ensureSyntaxTree} from '@codemirror/language';
 import {markdownExtensions} from './markdown.js';
 import {LineEndings, imageURL, rpc} from './workspace.js';
 import {playSound} from './sound.js';
 import {pastedParts, savePastedImages} from './pictures.js';
+
+// MyGo paints the selected text on each line, including a small mark for an
+// empty line. Use CodeMirror's bidi/viewport geometry so the same selection
+// also stays visible while the comment field owns keyboard focus.
+const textSelection = layer({
+  above: false,
+  class: 'mu-text-selection',
+  markers(view) {
+    const markers = [];
+    const {doc} = view.state;
+    for (const range of view.state.selection.ranges) {
+      if (range.empty) continue;
+      for (const visible of view.visibleRanges) {
+        const start = Math.max(range.from, visible.from), end = Math.min(range.to, visible.to);
+        if (start > end) continue;
+        const last = doc.lineAt(end).number;
+        for (let n = doc.lineAt(start).number; n <= last; n++) {
+          const line = doc.line(n), from = Math.max(start, line.from), to = Math.min(end, line.to);
+          if (from === to && to === range.to) continue;
+          const pieces = RectangleMarker.forRange(view, 'mu-selected-text', EditorSelection.range(from, to));
+          for (const piece of pieces) {
+            markers.push(piece.width == null ? new RectangleMarker(piece.className, piece.left, piece.top, 3, piece.height) : piece);
+          }
+        }
+      }
+    }
+    return markers;
+  },
+  update: update => update.selectionSet || update.geometryChanged || update.viewportChanged || update.docChanged,
+});
+
+// AppKit keeps a steady insertion point when the writing window loses activation.
+const windowCaret = ViewPlugin.fromClass(class {
+  constructor(view) {
+    this.win = view.dom.ownerDocument.defaultView;
+    this.activationChanged = () => {
+      const doc = view.dom.ownerDocument;
+      view.dom.classList.toggle('mu-inactive-caret', !doc.hasFocus() && doc.activeElement === view.contentDOM);
+    };
+    this.win.addEventListener('blur', this.activationChanged);
+    this.win.addEventListener('focus', this.activationChanged);
+    this.activationChanged();
+  }
+  update(update) { if (update.focusChanged) this.activationChanged(); }
+  destroy() {
+    this.win.removeEventListener('blur', this.activationChanged);
+    this.win.removeEventListener('focus', this.activationChanged);
+  }
+});
 
 export class NoteEditor {
   constructor(parent, path, raw, hooks, selection) {
@@ -19,7 +68,12 @@ export class NoteEditor {
       doc: raw, selection: {anchor: caret},
       extensions: [
         EditorView.contentAttributes.of({'aria-label': 'Note body', spellcheck: 'false'}),
-        EditorView.lineWrapping, history(),
+        EditorView.lineWrapping, history(), drawSelection({cursorBlinkRate: 1000, drawRangeCursor: true}),
+        windowCaret, textSelection, placeholder('Write your first line…'),
+        EditorView.scrollMargins.of(view => {
+          const margin = Math.max(0, Math.min(84, (view.scrollDOM.clientHeight - 28) / 2));
+          return {top: margin, bottom: margin};
+        }),
         markdownExtensions({
           openLink: hooks.openLink, resolveImage: ref => imageURL(this.path, ref),
           openImage: hooks.openImage,

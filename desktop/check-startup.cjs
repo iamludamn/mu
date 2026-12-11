@@ -153,14 +153,33 @@ async function checkToolbar(win) {
   await waitFor(contents, '!!document.querySelector(\'[aria-label="Back to library"]\')');
   const back = await contents.executeJavaScript(`(() => {
     const rect = document.querySelector('[aria-label="Back to library"]').getBoundingClientRect();
+    const paper = document.querySelector('.mu-sheet');
+    const bounds = paper.getBoundingClientRect();
     const css = getComputedStyle(document.documentElement);
     return { left: rect.left, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+      paperX: bounds.x, paperY: bounds.y, radius: parseFloat(getComputedStyle(paper).borderTopLeftRadius),
+      scrollbar: getComputedStyle(document.querySelector('.cm-scroller')).scrollbarWidth,
       inset: parseFloat(css.getPropertyValue('--mygo-titlebar-inset-left')),
       height: parseFloat(css.getPropertyValue('--mygo-titlebar-height')) };
   })()`);
-  if (!(back.inset >= 60 && back.left >= back.inset && back.height > 0 && Math.abs(back.y - back.height / 2) <= 1)) {
+  // Chromium reserves another 16pt after the green button. MyGo starts Back
+  // 7pt after that button and centers it vertically on the traffic lights.
+  if (!(back.inset >= 60 && Math.abs(back.left - (back.inset - 16 + 7)) <= 1 &&
+        back.height > 0 && Math.abs(back.y - back.height / 2) <= 1)) {
     throw Error('The editor toolbar does not align with the window buttons: ' + JSON.stringify(back));
   }
+  const expectedRadius = Number.parseInt(process.getSystemVersion(), 10) >= 26 ? 12 : 8;
+  if (back.paperX !== 4 || back.paperY !== 4 || back.radius !== expectedRadius || back.scrollbar !== 'none') {
+    throw Error('Unexpected note sheet bezel or scrollbar: ' + JSON.stringify(back));
+  }
+  // The native notebook places the sheet at 232pt for the outline, or leaves
+  // 256pt on its right for history. Switching panels closes the other one.
+  await key(contents, 'o', 79, 12);
+  await waitFor(contents, "document.querySelector('.mu-sheet').getBoundingClientRect().left === 232");
+  await key(contents, '\\', 220, 4);
+  await waitFor(contents, "document.querySelector('.mu-sheet').getBoundingClientRect().width === 636");
+  await key(contents, 'Escape', 27);
+  await waitFor(contents, "document.querySelector('.mu-sheet').getBoundingClientRect().width === 892");
   await click(contents, back.x, back.y);
   await waitFor(contents, 'document.querySelector(\'input[type="search"]\')?.checkVisibility()');
 }

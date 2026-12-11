@@ -6,10 +6,13 @@ const marks = {
   plus: "M12 4v16M4 12h16", back: "m15 5-7 7 7 7",
   copy: "M10 13a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7M14 11a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7",
   down: "m6 10 6 6 6-6", close: "m6 6 12 12M6 18 18 6", check: "m4 12 5 5L20 6",
-  timeline: "M4 5h16v14H4zM14 5v14", search: "M15 15l5 5M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0",
+  timeline: "M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM14 5v14", search: "M15 15l5 5M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0",
   cloud: "M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 0 0 1 18 18Z",
   sort: "M4 6h11M4 11h8M4 16h5m9-9v13m-3-3 3 3 3-3",
-  filter: "M3 4.5h18L14 13v6l-4 2v-8z", file: "M5 3h9l6 6v11H4V4zM14 3v6h6",
+  filter: "M3 4.5h18L14 13v6l-4 2v-8z", file: "M5 3h9l6 6v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v6h6",
+  document: "M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h5",
+  compose: "M12 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 15l1-4 7.6-7.6a1.4 1.4 0 0 1 2 2L13 12.9z",
+  home: "m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9", outline: "M4.5 5.5v13M9 6.5h11M12 12h6.5M9 17.5h8.5",
   grid: "M3.5 3.5H10V10H3.5zM14 3.5h6.5V10H14zM3.5 14H10v6.5H3.5zM14 14h6.5v6.5H14z",
   list: "M8.5 6h12m-12 6h12m-12 6h12M3.5 6h.5m-.5 6h.5m-.5 6h.5",
   more: "M5 11a1 1 0 1 0 .01 0M12 11a1 1 0 1 0 .01 0M19 11a1 1 0 1 0 .01 0",
@@ -62,6 +65,7 @@ function dateInfo(raw) {
     group: days < 0 ? "Future dates" : days === 0 ? "Today" : days === 1 ? "Yesterday" :
       days <= 7 ? "Previous 7 days" : days <= 30 ? "Previous 30 days" :
       sameYear ? date.toLocaleString("en", { month: "long" }) : String(date.getFullYear()),
+    menuStamp: days === 0 ? time : sameYear ? monthDay : date.getFullYear() + "-" + monthDay,
     stamp: days === 0 ? time : days === 1 ? "Yesterday " + time : sameYear ? monthDay : date.getFullYear() + "-" + monthDay,
   };
 }
@@ -93,7 +97,13 @@ function renderPreview(parent, entry, imageURL) {
       container.append(node("pre", "", code ? source.slice(code.from, code.to) : text.replace(/^```[^\n]*|\n?```$/g, "")));
       return;
     }
-    if (part.name === "TaskMarker") { container.append(text.toLowerCase() === "[x]" ? "☑ " : "☐ "); return; }
+    if (part.name === "TaskMarker") {
+      const marker = node("span", "mu-preview-check");
+      container.classList.add("mu-preview-task");
+      if (text.toLowerCase() === "[x]") marker.append(icon("check"));
+      container.append(marker);
+      return;
+    }
     if (/Mark$|^URL$|^LinkTitle$|^TableDelimiter$|^HTML/.test(part.name)) return;
     const tag = /^ATXHeading|^SetextHeading/.test(part.name) ? "h4" : previewTags[part.name];
     const element = tag ? node(tag) : container;
@@ -117,7 +127,7 @@ export function createShell(root, actions) {
   let modal = null;
   let previousLibrary = null;
   let previousHeadings = "";
-  let copyTimer = 0;
+  let copyTimer = 0, zoom = 1;
   let paletteUpdate;
   const banner = node("div", "mu-notice");
   banner.hidden = true;
@@ -148,6 +158,7 @@ export function createShell(root, actions) {
   const switcher = node("div", "mu-layout-switch");
   const list = actionButton("List", "list", () => run("setSession", { list: true }));
   const cards = actionButton("Cards", "grid", () => run("setSession", { list: false }));
+  list.append("List"); cards.append("Cards");
   switcher.append(list, cards);
   const searchLabel = node("label", "mu-search");
   const search = node("input");
@@ -182,7 +193,7 @@ export function createShell(root, actions) {
       await actions.copyPath();
       copy.replaceChildren(icon("check"));
       clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => copy.replaceChildren(icon("copy")), 1400);
+      copyTimer = setTimeout(() => copy.replaceChildren(icon("copy")), 1500);
     } catch (error) { showError(error); }
   });
   const title = actionButton("Switch notes", null, e => picker(e.currentTarget));
@@ -213,11 +224,35 @@ export function createShell(root, actions) {
   const closeTimeline = actionButton("关闭事件流", null, () => run("toggleCollab"));
   closeTimeline.className = "mu-timeline-scrim"; closeTimeline.replaceChildren();
   const timelineEdge = node("div", "mu-timeline-edge");
-  swipe(timelineEdge, 42, delta => {
-    if ((delta < 0) !== !!model.collabOpen) run("toggleCollab");
+  let edgeDrag;
+  timelineEdge.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    const progress = Number(getComputedStyle(workspace).getPropertyValue("--mu-stream-progress"));
+    edgeDrag = {id:event.pointerId, start:event.clientX, progress};
+    timelineEdge.setPointerCapture(event.pointerId);
+    workspace.classList.add("mu-edge-dragging");
+    workspace.style.setProperty("--mu-stream-progress", progress);
   });
+  timelineEdge.addEventListener("pointermove", event => {
+    if (event.pointerId !== edgeDrag?.id) return;
+    const delta = (edgeDrag.start - event.clientX) / timelineParent.offsetWidth;
+    const progress = Math.max(0, Math.min(1, edgeDrag.progress + delta));
+    workspace.style.setProperty("--mu-stream-progress", progress);
+    if (progress > 0 && model.session.sidebarOpen) run("setSession", {sidebarOpen:false});
+  });
+  function releaseEdge(event) {
+    if (event.pointerId !== edgeDrag?.id) return;
+    const delta = edgeDrag.start - event.clientX;
+    edgeDrag = null;
+    workspace.classList.remove("mu-edge-dragging");
+    if (event.type === "pointerup" && Math.abs(delta) > 42 && (delta > 0) !== !!model.collabOpen) run("toggleCollab");
+    workspace.style.removeProperty("--mu-stream-progress");
+  }
+  timelineEdge.addEventListener("pointerup", releaseEdge);
+  timelineEdge.addEventListener("lostpointercapture", releaseEdge);
   workspace.append(outline, sheet, closeTimeline, timelineParent, timelineEdge);
-  root.replaceChildren(library, workspace, banner);
+  library.prepend(banner);
+  root.replaceChildren(library, workspace);
   function swipe(element, minimum, finish) {
     let start = null;
     element.addEventListener("pointerdown", event => {
@@ -234,13 +269,16 @@ export function createShell(root, actions) {
     element.addEventListener("lostpointercapture", () => { start = null; });
   }
   function toggleOutline() { run("setSession", { sidebarOpen: !model.session.sidebarOpen }); }
-  function closePopup(restore = false) {
+  function closePopup(restore = false, onlyLast = false) {
     if (!popup) return;
-    const previous = popup;
-    popup = null;
-    previous.element.remove();
-    previous.anchor?.setAttribute("aria-expanded", "false");
-    if (restore) previous.anchor?.focus({ preventScroll: true });
+    let anchor;
+    do {
+      anchor = popup.anchor;
+      popup.element.remove();
+      anchor?.setAttribute("aria-expanded", "false");
+      popup = popup.parent;
+    } while (!onlyLast && popup);
+    if (restore) anchor?.focus({preventScroll:true});
   }
   function closeModal() {
     if (!modal) return;
@@ -249,60 +287,98 @@ export function createShell(root, actions) {
     modal = null;
     paletteUpdate = null;
   }
-  function menu(anchor, rows, position) {
-    if (popup?.anchor === anchor && !position) { closePopup(true); return; }
-    closePopup();
-    const element = node("div", "mu-menu");
+  function menu(anchor, rows, position, recent = false, parent = null) {
+    if (popup?.anchor === anchor && !position) { if (!parent) closePopup(true); return; }
+    if (parent) {
+      if (popup !== parent) closePopup(false, true);
+    } else closePopup();
+    const element = node("div", recent ? "mu-menu mu-menu-recent" : "mu-menu");
+    element.tabIndex = -1;
     element.setAttribute("role", "menu");
+    const level = {anchor,element,parent};
+    const marks = recent || rows.some(row => row && typeof row[2] === "boolean");
     for (const row of rows) {
       if (!row) { element.append(node("hr")); continue; }
       const [label, action, selected, detail] = row;
-      const button = actionButton(label, null, () => {
+      const button = actionButton(label, null);
+      const submenu = Array.isArray(action);
+      const openSubmenu = () => menu(button, action, null, false, level);
+      button.setAttribute("role", selected === undefined ? "menuitem" : "menuitemradio");
+      if (selected !== undefined) button.setAttribute("aria-checked", String(selected));
+      button.replaceChildren();
+      if (marks) {
+        const mark = node("span","mu-menu-check");
+        if (selected || recent && label === "New note") mark.append(icon(selected ? "check" : "plus"));
+        button.append(mark);
+      }
+      button.append(node("span", "mu-menu-label", label));
+      if (detail) button.append(node("small", "", detail));
+      if (submenu) {
+        const arrow = icon("down"); arrow.classList.add("mu-menu-chevron");
+        button.append(arrow); button.setAttribute("aria-haspopup","menu");
+        button.addEventListener("pointerenter", openSubmenu);
+      }
+      button.addEventListener("click", () => {
+        if (submenu) return openSubmenu();
         closePopup(true);
         try { Promise.resolve(action()).catch(showError); } catch (e) { showError(e); }
       });
-      button.setAttribute("role", selected === undefined ? "menuitem" : "menuitemradio");
-      if (selected !== undefined) button.setAttribute("aria-checked", String(selected));
-      button.replaceChildren(node("span", "mu-menu-check", selected ? "✓" : ""), node("span", "mu-menu-label", label));
-      if (detail) button.append(node("small", "", detail));
       element.append(button);
     }
     root.append(element);
-    const bounds = anchor.getBoundingClientRect();
-    const size = element.getBoundingClientRect();
-    const left = position?.x ?? bounds.right - size.width;
-    const below = position?.y ?? bounds.bottom + 4;
-    const top = below + size.height > innerHeight - 5 && !position ? bounds.top - size.height - 4 : below;
-    element.style.left = Math.max(5, Math.min(innerWidth - size.width - 5, left)) + "px";
-    element.style.top = Math.max(5, Math.min(innerHeight - size.height - 5, top)) + "px";
+    const bounds = anchor.getBoundingClientRect(), size = element.getBoundingClientRect();
+    let left = position?.x ?? bounds.right - size.width;
+    let top = position?.y ?? bounds.bottom + (recent ? 0 : 4);
+    if (parent) {
+      left = bounds.right + size.width + 4 <= innerWidth ? bounds.right + 4 : bounds.left - size.width - 4;
+      top = bounds.top - 4;
+    } else if (!position && top + size.height > innerHeight - 5) top = bounds.top - size.height - 4;
+    element.style.left = Math.max(5, Math.min(innerWidth - size.width - 5, left)) / zoom + "px";
+    element.style.top = Math.max(5, Math.min(innerHeight - size.height - 5, top)) / zoom + "px";
     anchor.setAttribute("aria-expanded", "true");
-    popup = { anchor, element };
-    element.querySelector("button")?.focus({ preventScroll: true });
+    popup = level;
+    element.focus({preventScroll:true});
     element.addEventListener("keydown", e => {
-      if (e.key === "Escape") { e.preventDefault(); closePopup(true); return; }
+      if (e.key === "Escape" || (e.key === "ArrowLeft" && parent)) {
+        e.preventDefault(); closePopup(true,true); return;
+      }
+      const target = document.activeElement;
+      if (e.key === "ArrowRight" && target?.hasAttribute("aria-haspopup")) {
+        e.preventDefault(); target.click(); popup?.element.querySelector("button")?.focus(); return;
+      }
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       const items = [...element.querySelectorAll("button")];
-      const from = items.indexOf(document.activeElement);
-      const at = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (from + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      const from = items.indexOf(target);
+      const at = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 :
+        e.key === "ArrowDown" ? (from + 1) % items.length : (from <= 0 ? items.length - 1 : from - 1);
       items[at]?.focus(); e.preventDefault();
     });
   }
   const outsideMenu = e => {
-    if (popup && !popup.element.contains(e.target) && !popup.anchor.contains(e.target)) closePopup();
+    for (let level = popup; level; level = level.parent) {
+      if (level.element.contains(e.target) || level.anchor.contains(e.target)) return;
+    }
+    closePopup();
   };
   document.addEventListener("pointerdown", outsideMenu, true);
   document.addEventListener("focusin", outsideMenu);
-  const onResize = () => closePopup();
+  function layoutWidths() {
+    const width = root.clientWidth / zoom;
+    root.classList.toggle("mu-slide-over", width < 760 || matchMedia("(pointer:coarse)").matches);
+    root.classList.toggle("mu-library-narrow", width < 620);
+    root.classList.toggle("mu-search-stacked", width - (width < 620 ? 32 : 64) < 465);
+  }
+  const onResize = () => { layoutWidths(); closePopup(); };
   window.addEventListener("resize", onResize);
   function allNotes() { return (model.allEntries || model.entries || []).filter(e => !e.Dir); }
   function picker(anchor) {
     const recent = allNotes().slice().sort((a,b) => new Date(b.Modified) - new Date(a.Modified));
     menu(anchor, [["New note", () => run("newNote", model.folder || "")], null,
-      ...recent.map(entry => [noteTitle(entry), () => run("open", entry.Path), entry.Path === model.current, dateInfo(entry.Modified).stamp])]);
+      ...recent.map(entry => [noteTitle(entry), () => run("open", entry.Path), entry.Path === model.current, dateInfo(entry.Modified).menuStamp])], null, true);
   }
   function settingsMenu(anchor) {
-    menu(anchor, [["Keyboard sound", () => menu(anchor, sounds.map(name =>
-      [name, () => run("setSession", {keySound: name}), name === model.session.keySound]))]]);
+    menu(anchor, [["Keyboard sound", sounds.map(name =>
+      [name, () => run("setSession", {keySound: name}), name === model.session.keySound])]]);
   }
   function folderMenu(anchor) {
     const folders = model.folders || (model.allEntries || model.entries || []).filter(e => e.Dir).map(e => e.Path);
@@ -331,7 +407,7 @@ export function createShell(root, actions) {
     const dialog = makeModal("Discard your changes?");
     const form = node("form");
     form.append(node("h2", "", "Discard your changes?"),
-      node("p", "", "Reload the version on disk? If the file was removed, this note will close."));
+      node("p", "", "Reload the version on disk? If the file was removed, this note will close."), node("code", "", model.current));
     const buttons = node("footer");
     const cancel = actionButton("Cancel", null, closeModal);
     buttons.append(cancel, actionButton("Discard changes", null, async () => {
@@ -342,7 +418,7 @@ export function createShell(root, actions) {
   }
   function pathForm(kind, target = "", isFolder = false) {
     const removing = kind === "remove";
-    const labels = { remove: ["Confirm deletion", "Delete"], newFolder: ["New folder", "Create"], rename: ["Rename or move", "Save"], saveCopy: ["Save a copy", "Save as"] };
+    const labels = { remove: ["Confirm deletion", "Delete"], newFolder: ["New folder", "Create"], rename: ["Rename", "Save"], saveCopy: ["Save a copy", "Save as"] };
     const [heading, submitLabel] = labels[kind];
     const dialog = makeModal(heading);
     const form = node("form");
@@ -360,7 +436,9 @@ export function createShell(root, actions) {
       input.placeholder = kind === "newFolder" ? "Folder name" : "Note name.md";
       input.autocomplete = "off"; input.required = true;
       input.value = kind === "newFolder" ? (target ? target + "/" : "") : kind === "saveCopy" ? target.replace(/\.md$/i, "") + " (copy).md" : target;
-      form.append(input);
+      const label = node("label", "mu-path-label");
+      label.append(node("small", "", (model.rootName || "") + " /"), input);
+      form.append(label);
     }
     form.append(error, footer); dialog.append(form); dialog.showModal();
     if (removing) cancel.focus();
@@ -388,12 +466,24 @@ export function createShell(root, actions) {
     dialog.classList.add("mu-palette");
     const input = node("input");
     input.setAttribute("aria-label", "Search commands and notes");
-    input.placeholder = "Search commands and notes";
+    input.placeholder = "Find a command or note…";
     const results = node("div", "mu-palette-results");
-    const searchRow = node("label", "mu-palette-search"); searchRow.append(icon("search"), input);
-    dialog.append(searchRow, results); dialog.showModal(); input.focus();
+    const searchRow = node("div", "mu-palette-search");
+    const searchIcon = icon("search");
+    const back = actionButton("Back to commands", "back", () => setPage(false));
+    const footer = node("footer", "mu-palette-footer");
+    const touch = matchMedia("(pointer:coarse)").matches;
+    const dismiss = touch ? actionButton("Close command palette", "close", closeModal) : node("kbd", "", "Esc");
+    searchRow.append(searchIcon, back, input, dismiss);
+    dialog.append(searchRow, results, footer); dialog.showModal(); input.focus();
     let soundPage = false, selected = 0, choices = [];
-    const openSounds = () => { soundPage = true; input.value = ""; input.placeholder = "Keyboard sound"; rebuild(); input.focus(); };
+    function setPage(sounds) {
+      soundPage = sounds;
+      input.value = "";
+      input.placeholder = sounds ? "Choose keyboard sound…" : "Find a command or note…";
+      rebuild(); input.focus();
+    }
+    const openSounds = () => setPage(true);
     function choose(index) {
       const choice = choices[index];
       if (!choice) return;
@@ -405,9 +495,14 @@ export function createShell(root, actions) {
       results.children[selected]?.scrollIntoView({block: "nearest"});
     }
     function rebuild() {
+      back.hidden = !soundPage;
+      searchIcon.style.display = soundPage ? "none" : "";
+      footer.hidden = touch;
+      footer.replaceChildren(node("span", "", "↑ ↓  Select"), node("span", "", soundPage ? "↵  Apply" : "↵  Open"));
+      if (soundPage) footer.append(node("span", "", "⌫  Back"));
       const query = input.value.trim().toLowerCase();
       choices = [];
-      const add = (title, hint, action, terms = "") => {
+      const add = (title, hint, action, image, terms = "") => {
         const text = (title + " " + terms).toLowerCase();
         let score = query ? text.indexOf(query) : 0;
         if (score < 0) {
@@ -419,41 +514,46 @@ export function createShell(root, actions) {
           }
           score = text.length + cursor;
         }
-        choices.push({title, hint, action, score});
+        choices.push({title, hint, action, score, image});
       };
       if (!soundPage) {
         const recent = allNotes().slice().sort((a,b) => new Date(b.Modified) - new Date(a.Modified));
         const choices = query ? recent : recent.filter(e => model.home || e.Path !== model.current).slice(0,3);
-        for (const e of choices) add(noteTitle(e), e.Path, () => run("open", e.Path), e.Path);
-        add("New note", shortcut("N"), () => run("newNote", model.folder || ""));
+        for (const e of choices) add(noteTitle(e), e.Path.split("/").slice(0,-1).join("/"), () => run("open", e.Path), "document", e.Path);
+        add("New note", shortcut("N"), () => run("newNote", model.folder || ""), "compose");
         if (!model.home) {
-          add("Insert table", "", () => run("insertTable"), "表格 插入表格");
-          add("Back to library", shortcut("["), () => run("home"));
-          add("Toggle outline sidebar", shortcut("⇧O"), toggleOutline);
-          add("Toggle timeline", "", () => run("toggleCollab"), "事件流");
-          add("Format CJK spacing", "", () => run("formatCJK"), "中英文空格 排版 格式化");
+          add("Insert table", "", () => run("insertTable"), "compose", "表格 插入表格");
+          add("Back to library", shortcut("["), () => run("home"), "home");
+          add("Toggle outline sidebar", shortcut("⇧O"), toggleOutline, "outline");
+          add("Toggle timeline", "", () => run("toggleCollab"), "timeline", "事件流");
+          add("Format CJK spacing", "", () => run("formatCJK"), "compose", "中英文空格 排版 格式化");
         }
-        add("Keyboard sound", model.session.keySound || "", openSounds, "键盘声 音效");
-        add("Cloud sync", "", () => run("cloud"), "settings");
+        add("Keyboard sound", (model.session.keySound || "Off") + " ›", openSounds, "settings", "键盘声 音效");
+        add("Cloud sync", "", () => run("cloud"), "cloud", "settings");
       }
       if (soundPage || query) for (const name of sounds) {
+        if (!soundPage && name === model.session.keySound) continue;
         add(soundPage ? name : "Keyboard sound: " + name, model.session.keySound === name ? "Current" : "",
-          () => run("setSession", {keySound: name}), "keyboard sound 键盘声 音效");
+          () => run("setSession", {keySound: name}), model.session.keySound === name ? "check" : "settings", "keyboard sound 键盘声 音效");
       }
       choices.sort((a, b) => a.score - b.score);
       selected = soundPage && !query ? Math.max(0, choices.findIndex(c => c.title === model.session.keySound)) : 0;
-      results.replaceChildren(...choices.map(({title, hint}, index) => {
+      results.replaceChildren(...choices.map(({title, hint, image}, index) => {
         const button = actionButton(title, null, () => choose(index));
-        button.replaceChildren(node("span", "", title), node("small", "", hint));
+        button.replaceChildren(icon(image), node("span", "", title), node("small", "", hint));
         return button;
       }));
-      if (!choices.length) results.append(node("p", "mu-empty", "No matching commands"));
+      if (!choices.length) results.append(node("p", "mu-empty", "No matching commands or notes"));
       highlight();
     }
     paletteUpdate = rebuild;
     input.addEventListener("input", rebuild);
     input.addEventListener("keydown", e => {
-      if (e.isComposing || !choices.length) return;
+      if (e.isComposing) return;
+      if (soundPage && (e.key === "Escape" || (e.key === "Backspace" && !input.value))) {
+        e.preventDefault(); setPage(false); return;
+      }
+      if (!choices.length) return;
       if (e.key === "Enter") { e.preventDefault(); choose(selected); }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -547,41 +647,82 @@ export function createShell(root, actions) {
     const fingerprint = headings.map(h => [h.level, h.line, h.title].join("\n")).join("\t");
     if (previousHeadings === fingerprint && rail.childNodes.length) return;
     previousHeadings = fingerprint;
-    outlineList.replaceChildren(...headings.map(h => {
+    const hasTitle = headings[0]?.level === 1;
+    const body = hasTitle ? headings.slice(1) : headings;
+    const base = body.reduce((min, h) => Math.min(min, h.level), 6);
+    outlineRows = []; activeHeading = -1;
+    outlineList.replaceChildren();
+    for (const [index, h] of headings.entries()) {
       const button = actionButton(h.title, null, () => run("jump", h.line));
-      button.style.paddingInlineStart = (10 + Math.max(0, h.level - 1) * 9) + "px";
-      return button;
-    }));
+      outlineRows.push({line:h.line,button});
+      if (hasTitle && index === 0) {
+        button.classList.add("mu-outline-title");
+        outlineList.append(button, node("hr"));
+      } else {
+        button.dataset.depth = String(Math.min(3, Math.max(0, h.level - Math.max(2, base))));
+        outlineList.append(button);
+      }
+    }
     if (!headings.length) outlineList.append(node("p", "", "No headings"));
     const ticks = Math.min(8, Math.max(1, headings.length));
     rail.replaceChildren(...Array.from({length: ticks}, () => node("i")));
   }
+  let outlineRows = [], activeHeading = -1;
+  function updateActiveHeading() {
+    if (!outlineRows.length) return;
+    const line = actions.firstVisibleLine?.() ?? 1;
+    let low = 0, high = outlineRows.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (outlineRows[mid].line <= line) low = mid + 1;
+      else high = mid;
+    }
+    const active = low - 1;
+    if (active === activeHeading) return;
+    outlineRows[activeHeading]?.button.removeAttribute("aria-current");
+    outlineRows[active]?.button.setAttribute("aria-current", "location");
+    activeHeading = active;
+    const tick = Math.floor(active * rail.children.length / outlineRows.length);
+    for (const [index, marker] of [...rail.children].entries()) marker.classList.toggle("active", index === tick);
+  }
+  editorParent.addEventListener("scroll", updateActiveHeading, true);
   function render(next) {
     const old = model;
     model = next;
     const home = !!model.home;
     if (old.home !== model.home || old.current !== model.current) closePopup();
     library.hidden = !home; workspace.hidden = home;
+    if (home && banner.parentElement !== library) library.prepend(banner);
+    if (!home && banner.parentElement !== sheet) nav.after(banner);
     conflict.hidden = !model.conflict;
     if (old.conflict && !model.conflict) clearError();
-    const zoom = zoomFactors[Math.max(0, Math.min(8, (model.session.zoomStep || 0) + 3))];
-    root.style.setProperty("--mu-zoom", String(zoom));
+    const nextZoom = zoomFactors[Math.max(0, Math.min(8, (model.session.zoomStep || 0) + 3))];
+    if (!root.style.getPropertyValue("--mu-zoom") || nextZoom !== zoom) {
+      zoom = nextZoom;
+      root.style.setProperty("--mu-zoom", String(zoom));
+      layoutWidths();
+    }
     if (home) renderLibrary();
     else {
       if (old.home) previousLibrary = null;
       const entry = (model.allEntries || model.entries || []).find(e => e.Path === model.current);
       titleText.textContent = model.title || (entry ? noteTitle(entry) : noteTitle({Path: model.current || ""}));
       const open = !!model.session.sidebarOpen;
+      const revealOutline = open && !workspace.classList.contains("mu-outline-open");
       workspace.classList.toggle("mu-outline-open", open);
+      workspace.classList.toggle("mu-reviewing", !!model.reviewing);
+      events.classList.toggle("mu-unread", !model.collabOpen && !!model.unreadAgent);
       workspace.classList.toggle("mu-timeline-open", !!model.collabOpen);
-      outline.hidden = !open; timelineParent.hidden = !model.collabOpen;
+      outline.inert = !open; timelineParent.inert = !model.collabOpen;
       rail.setAttribute("aria-expanded", String(open));
       events.setAttribute("aria-expanded", String(!!model.collabOpen));
       renderOutline(model.headings || []);
+      updateActiveHeading();
+      if (revealOutline) outlineRows[activeHeading]?.button.scrollIntoView({block:"nearest",container:"nearest"});
     }
     if (paletteUpdate && old.allEntries !== next.allEntries) paletteUpdate();
   }
-  return { editorParent, timelineParent, render, showError, clearError, closePopup,
+  return { editorParent, timelineParent, slideOver: () => root.classList.contains("mu-slide-over"), render, showError, clearError, closePopup,
     openCloud: () => run("cloud"), openPalette,
     saveCopy: () => pathForm("saveCopy", model.current || ""),
     destroy() {
@@ -589,6 +730,7 @@ export function createShell(root, actions) {
       document.removeEventListener("pointerdown", outsideMenu, true);
       document.removeEventListener("focusin", outsideMenu);
       window.removeEventListener("resize", onResize);
+      editorParent.removeEventListener("scroll", updateActiveHeading, true);
     },
   };
 }

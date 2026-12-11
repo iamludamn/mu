@@ -26,6 +26,11 @@ function windowBounds(area) {
 }
 
 function configureSession(contents, url) {
+  // Tahoe rounds standard AppKit windows to 16pt. Let the inset paper share
+  // that center; full-screen and browser layouts use the notebook radius.
+  if (mac && Number.parseInt(process.getSystemVersion(), 10) >= 26) {
+    contents.on('dom-ready', () => contents.insertCSS(':root { --mu-window-radius: 16px }').catch(() => {}));
+  }
   const origin = new URL(url).origin;
   const isPage = raw => typeof raw === 'string' && raw.split('#', 1)[0] === url;
   const clipboard = (sender, permission) => sender === contents && isPage(sender.getURL()) &&

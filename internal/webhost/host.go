@@ -112,14 +112,13 @@ func routes(ws *webworkspace.Workspace, host, prefix string, files fs.FS) http.H
 				w.WriteHeader(http.StatusMethodNotAllowed)
 				return
 			}
-			data, err := ws.Files.ReadImage(r.URL.Query().Get("path"))
+			name := r.URL.Query().Get("path")
+			data, err := ws.Files.ReadImage(name)
 			if err != nil {
 				http.NotFound(w, r)
 				return
 			}
-			w.Header().Set("Content-Type", "application/octet-stream")
-			w.Header().Set("Content-Disposition", "attachment")
-			w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+			imageHeaders(w, r, strings.HasSuffix(strings.ToLower(name), ".svg"))
 			_, _ = w.Write(data)
 		default:
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -235,9 +234,19 @@ func imageResponse(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "image is too large", 413)
 		return
 	}
-	// The editor decodes these bytes as images. A navigation must never execute them.
-	w.Header().Set("Content-Type", "application/octet-stream")
+	contentType, _, _ := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	imageHeaders(w, r, contentType == "image/svg+xml")
+	_, _ = io.Copy(w, io.LimitReader(res.Body, limit+1))
+}
+
+// SVG decoders need an explicit image MIME. Only set it for an image subrequest;
+// navigations and downloads continue to receive inert bytes.
+func imageHeaders(w http.ResponseWriter, r *http.Request, svg bool) {
+	contentType := "application/octet-stream"
+	if svg && r.Header.Get("Sec-Fetch-Dest") == "image" {
+		contentType = "image/svg+xml"
+	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", "attachment")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	_, _ = io.Copy(w, io.LimitReader(res.Body, limit+1))
 }

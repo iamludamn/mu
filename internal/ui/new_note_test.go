@@ -84,3 +84,21 @@ func TestNewNoteTitleOnLeavingAndBackspace(t *testing.T) {
 		t.Fatalf("renamed an already-named note: path=%q, err=%v", a.current, err)
 	}
 }
+
+func TestTapRestoredBlankTitle(t *testing.T) {
+	a, tt := writingTest(t, store.NewNoteBody)
+	a.layout.touch = true
+	tt.SetSize(744, 1133)
+	body, ok := tt.Find("Note body")
+	if !ok {
+		t.Fatal("missing note editor")
+	}
+	caret := caretRect(t, &a.page.state, len(store.NewNoteBody))
+	x, y := body.X+caret.X+36, body.Y+caret.Y+caret.H/2
+	tt.FingerDown(x, y)
+	tt.FingerUp(x, y)
+	tt.Type("Paper")
+	if a.text != "# Paper" {
+		t.Fatalf("typing in the title placeholder produced %q", a.text)
+	}
+}

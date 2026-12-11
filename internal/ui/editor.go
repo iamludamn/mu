@@ -143,6 +143,13 @@ func (a *App) workspace(c *ui.Context, scheme theme.Scheme, content viewport) {
 				p.cell = nil
 				p.ready = false
 			}
+			// The blank H1 displays a placeholder instead of its Markdown
+			// prefix. Its only visible insertion point follows that prefix.
+			if ev.Button == 0 && ev.Mods == 0 && ev.Clicks <= 1 && p.showsTitlePlaceholder() {
+				start := len(store.NewNoteBody)
+				st.Select(start, start)
+				return true
+			}
 		}
 		if p.inputMethod.marked != nil && cancelsMarkedText(ev) {
 			p.inputMethod.cancel()

@@ -14,7 +14,7 @@
   flex: none; display: grid; align-items: center; grid-template-columns: 1fr min(34%, 336px) 1fr;
   column-gap: 16px; min-height: 44px; margin-bottom: 22px;
 }
-.mu-wordmark { display: block; width: 78px; height: auto; pointer-events: none }
+.mu-wordmark { display: block; width: 40px; height: auto; pointer-events: none }
 .mu-library-tools, .mu-filters, .mu-library-utilities {
   display: flex; align-items: center; justify-self: end; gap: 4px;
 }
@@ -215,7 +215,7 @@
   .mu-library-header {
     grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-bottom: 14px;
   }
-  .mu-wordmark { width: 68px }
+  .mu-wordmark { width: 36px }
   .mu-library-tools { display: contents }
   .mu-library-utilities { grid-area: 1 / 2 }
   .mu-search { grid-area: 2 / 1 }
@@ -223,7 +223,7 @@
 @container library (width < 260px) {
   .mu-library-body > * { --gutter: 9px }
   .mu-library-header { gap: 6px }
-  .mu-wordmark { width: min(60px, 100%) }
+  .mu-wordmark { width: min(32px, 100%) }
   .mu-search { grid-column: 1 / -1 }
   .mu-filters { grid-column: 1 / -1 }
 }

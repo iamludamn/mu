@@ -211,7 +211,7 @@ func (w *Workspace) Save(session store.Session) error {
 }
 
 func (w *Workspace) saveLocked(session store.Session) error {
-	if session == w.session {
+	if session.Equal(w.session) {
 		return nil
 	}
 	if err := w.settings.Save(session); err != nil {

@@ -1,7 +1,7 @@
 import {GFM, parser} from "@lezer/markdown";
 import wordmark from "../../assets/wordmark.svg";
 import {actionButton, icon, node, noteTitle, shortcut} from "./controls.js";
-import {noteGroups, visibleNotes} from "./library-model.js";
+import {childFolders, noteGroups, parentFolder, visibleNotes} from "./library-model.js";
 import "./library.css";
 
 const markdown = parser.configure(GFM);
@@ -21,6 +21,7 @@ function renderPreview(parent, entry, imageURL) {
       if (imageURL && dest && !/^(?:[a-z]+:|\/|\\)/i.test(dest)) {
         const picture = node("img");
         picture.alt = label;
+        picture.draggable = false;
         container.append(picture);
         Promise.resolve().then(() => imageURL(entry.Path, dest)).then(src => {
           if (src && picture.isConnected) picture.src = src;
@@ -82,11 +83,12 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   const filterBy = path => run("search", search.value, path);
   search.addEventListener("input", () => filterBy(model.folder));
   searchLabel.append(icon("search"), search);
+  const newFolderRow = ["New folder", () => pathForm("newFolder", model.folder), undefined, shortcut("⇧N"), "plus"];
   const folder = actionButton("Filter by folder", "folder", () => {
     const current = model.folder;
     const rows = ["", ...model.folders].map(path => [path || "All folders", () => filterBy(path), path === current]);
-    rows.push(null, ["New folder", () => pathForm("newFolder", current)]);
-    if (current) rows.push(["Rename folder", () => pathForm("rename", current, true)],
+    rows.unshift(newFolderRow, null);
+    if (current) rows.push(null, pinAction(current), ["Rename folder", () => pathForm("rename", current, true)],
       ["Delete folder…", () => pathForm("remove", current, true)]);
     menu(folder, rows);
   });
@@ -94,21 +96,132 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     ["Last modified", () => run("setSession", {order:1}), model.session.order === 1],
     ["File name", () => run("setSession", {order:0}), !model.session.order],
   ]));
+  folder.title = "Folders · " + newFolderRow[3] + " to create";
   folder.setAttribute("aria-haspopup", "menu");
   sort.setAttribute("aria-haspopup", "menu");
   filters.append(folder, sort);
   const tools = node("div", "mu-library-tools");
   tools.append(filters, utilities);
   header.append(logo, searchLabel, tools);
-  const folderChip = actionButton("Clear folder filter", null, () => filterBy(""));
-  folderChip.className = "mu-folder-chip";
+  const crumbs = node("nav", "mu-crumbs");
+  crumbs.setAttribute("aria-label", "Folder path");
   const notes = node("div", "mu-notes");
   notes.setAttribute("aria-label", "Notes");
   const newNote = actionButton("New note", "plus", () => run("newNote"));
   newNote.className = "mu-new-note";
   newNote.title += " (" + shortcut("N") + ")";
-  body.append(header, folderChip, notes);
+  notes.addEventListener("contextmenu", e => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    menu(newNote, [
+      ["New note", () => run("newNote"), undefined, shortcut("N"), "compose"],
+      newFolderRow,
+    ], {x:e.clientX, y:e.clientY});
+  });
+  body.append(header, crumbs, notes);
   element.append(node("div", "mu-library-top mu-drag"), body);
+
+  let pinned, dragged;
+  const enter = path => run("search", "", path);
+  const canMove = (path, dest) => dest !== parentFolder(path) && dest !== path && !dest.startsWith(path + "/");
+  const move = (path, dest) => run("move", path, (dest ? dest + "/" : "") + path.split("/").at(-1));
+
+  function dropTarget(target, dest) {
+    target.addEventListener("dragover", e => {
+      if (!dragged || !canMove(dragged, dest)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      target.classList.add("mu-drop");
+    });
+    target.addEventListener("dragleave", e => {
+      if (!target.contains(e.relatedTarget)) target.classList.remove("mu-drop");
+    });
+    target.addEventListener("drop", e => {
+      target.classList.remove("mu-drop");
+      if (!dragged || !canMove(dragged, dest)) return;
+      e.preventDefault();
+      move(dragged, dest);
+      dragged = null;
+    });
+  }
+
+  function renderPath() {
+    crumbs.hidden = !model.folder;
+    crumbs.replaceChildren();
+    if (!model.folder) return;
+    const root = actionButton("All notes", null, () => enter(""));
+    dropTarget(root, "");
+    crumbs.append(root);
+    const parts = model.folder.split("/");
+    parts.forEach((name, i) => {
+      const path = parts.slice(0, i + 1).join("/");
+      const crumb = actionButton(name, null, () => enter(path));
+      if (path === model.folder) crumb.setAttribute("aria-current", "page");
+      crumb.title = path;
+      dropTarget(crumb, path);
+      crumbs.append(node("span", "", "/"), crumb);
+    });
+    crumbs.scrollLeft = crumbs.scrollWidth;
+  }
+
+  function pinAction(path) {
+    const active = pinned.has(path);
+    return [active ? "Unpin" : "Pin", () => {
+      const keyboard = document.activeElement.matches(":focus-visible");
+      const next = new Set(pinned);
+      if (active) next.delete(path); else next.add(path);
+      run("setSession", {pinned:[...next]});
+      const item = notes.querySelector('[aria-label="' + CSS.escape(path) + '"]');
+      if (keyboard) item?.focus({preventScroll:true});
+      item?.scrollIntoView({block:"nearest"});
+    }, undefined, "", "pin"];
+  }
+
+  function attachActions(card, button, path, isFolder) {
+    function showActions(position) {
+      const targets = ["", ...model.folders].filter(dest => canMove(path, dest))
+        .map(dest => [dest || "Library root", () => move(path, dest)]);
+      const rows = [pinAction(path)];
+      if (targets.length) rows.push(["Move to", targets, undefined, "", "folder"]);
+      rows.push(["Rename", () => pathForm("rename", path, isFolder), undefined, "", "compose"]);
+      if (!isFolder && actions.exportMarkdown) rows.push(["Export Markdown", () => run("exportMarkdown", path), undefined, "", "export"]);
+      rows.push(null, ["Delete…", () => pathForm("remove", path, isFolder), undefined, "", "trash"]);
+      menu(extra, rows, position);
+    }
+    const extra = actionButton(path + " actions", "more", () => showActions());
+    extra.setAttribute("aria-haspopup", "menu");
+    extra.classList.add("mu-card-more");
+    card.addEventListener("contextmenu", e => { e.preventDefault(); showActions({x:e.clientX, y:e.clientY}); });
+    button.draggable = true;
+    button.addEventListener("dragstart", e => {
+      dragged = path;
+      e.dataTransfer.setData("application/x-mu-item", path);
+      e.dataTransfer.effectAllowed = "move";
+    });
+    button.addEventListener("dragend", () => {
+      dragged = null;
+      element.querySelectorAll(".mu-drop").forEach(el => el.classList.remove("mu-drop"));
+    });
+    if (pinned.has(path)) {
+      button.setAttribute("aria-description", "Pinned");
+      const pin = icon("pin");
+      pin.classList.add("mu-pin");
+      button.querySelector(isFolder ? ".mu-folder-name" : ".mu-card-stamp").prepend(pin);
+    }
+    card.append(button, extra);
+  }
+
+  function folderCard({path, name, count}) {
+    const card = node("article", "mu-folder");
+    const button = actionButton(path, null, () => enter(path));
+    button.className = "mu-folder-open";
+    const info = node("span", "mu-folder-info");
+    info.append(node("strong", "mu-folder-name", name), node("small", "", count === 1 ? "1 note" : count + " notes"));
+    button.replaceChildren(node("span", "mu-folder-paper"), info);
+    attachActions(card, button, path, true);
+    dropTarget(card, path);
+    return card;
+  }
 
   function updateCloud(state = {}) {
     cloud.title = state.Status || (state.Connected ? "Cloud sync connected" : "Cloud sync");
@@ -142,17 +255,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     } else preview.textContent = entry.Excerpt || "";
     button.replaceChildren(title, preview, time);
 
-    function showActions(position) {
-      const rows = [["Rename", () => pathForm("rename", entry.Path), undefined, "", "compose"]];
-      if (actions.exportMarkdown) rows.push(["Export Markdown", () => run("exportMarkdown", entry.Path), undefined, "", "export"]);
-      rows.push(["Delete…", () => pathForm("remove", entry.Path), undefined, "", "trash"]);
-      menu(extra, rows, position);
-    }
-    const extra = actionButton(entry.Path + " actions", "more", () => showActions());
-    extra.setAttribute("aria-haspopup", "menu");
-    extra.classList.add("mu-card-more");
-    card.addEventListener("contextmenu", e => { e.preventDefault(); showActions({x:e.clientX, y:e.clientY}); });
-    card.append(button, extra);
+    attachActions(card, button, entry.Path, false);
     return card;
   }
 
@@ -162,18 +265,26 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     const byDate = model.session.order === 1;
     const changedView = !previous || previous.folder !== model.folder || previous.byDate !== byDate;
     const animateChange = previous && changedView;
-    if (!changedView && previous.allEntries === model.allEntries && previous.query === model.query) return;
+    const pinsChanged = previous?.pins !== model.session.pinned;
+    if (!changedView && !pinsChanged && previous.allEntries === model.allEntries &&
+        previous.folders === model.folders && previous.query === model.query) return;
     if (changedView || previous.query !== model.query) { notes.scrollTop = 0; body.scrollTop = 0; }
     if (search.value !== model.query) search.value = model.query;
     const entries = visibleNotes(model);
-    const sameResults = !changedView && entries.length > 0 && entries.length === previous.entries.length &&
-      entries.every((entry, i) => entry === previous.entries[i]);
-    previous = {allEntries:model.allEntries, folder:model.folder, byDate, query:model.query, entries};
-    if (sameResults) return;
-    folderChip.hidden = !model.folder;
-    folderChip.textContent = model.folder ? model.folder + " ×" : "";
+    previous = {allEntries:model.allEntries, folders:model.folders, folder:model.folder, byDate, query:model.query, pins:model.session.pinned};
+    pinned = new Set(model.session.pinned);
+    renderPath();
     observer.disconnect();
+    dragged = null;
     const content = document.createDocumentFragment();
+    if (!model.query.trim()) {
+      const folders = childFolders(model, pinned);
+      if (folders.length) {
+        const grid = node("div", "mu-folder-grid");
+        for (const child of folders) grid.append(folderCard(child));
+        content.append(grid);
+      }
+    }
     if (!entries.length && model.query.trim()) content.append(node("p", "mu-empty", "No matching notes"));
     const names = new Set(), duplicates = new Set();
     for (const entry of entries) {
@@ -182,12 +293,13 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       names.add(title);
     }
     let first = true;
-    for (const [heading, members] of noteGroups(entries, byDate)) {
-      if (heading) content.append(node("h2", "mu-date-heading", heading));
+    for (const [heading, members] of noteGroups(entries, byDate, new Date(), pinned)) {
+      if (heading || !first) content.append(node("h2", "mu-date-heading", heading || "Notes"));
       const grid = node("div", "mu-card-grid");
       if (first) { grid.append(newNote); first = false; }
       for (const {entry, stamp} of members) {
-        let detail = "";
+        const parent = parentFolder(entry.Path);
+        let detail = parent === model.folder ? "" : parent;
         if (duplicates.has(noteTitle(entry))) {
           const path = entry.Path.split("/");
           const base = path.pop().replace(/\.md$/i, "");

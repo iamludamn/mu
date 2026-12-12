@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dateInfo, noteGroups, visibleNotes} from './library-model.js';
+import {childFolders, dateInfo, hasRelativeLinks, noteGroups, remapPins, visibleNotes} from './library-model.js';
 
 function entry(Path, text) {
   return {Path, SearchText:text.toLowerCase(), Preview:text.slice(0, 2048)};
@@ -50,4 +50,43 @@ test('search composes with folders and sort without reordering the source catalo
   assert.deepEqual(results({query:'同步'}), [allEntries[0]]);
   assert.deepEqual(results({query:'work/', session:{order:0}}), [allEntries[0], allEntries[1]]);
   assert.equal(allEntries[0].Path, 'Work/A.md');
+});
+
+test('pinning only groups visible notes once and preserves the chosen sort', () => {
+  const now = new Date(2026, 0, 5, 8, 0);
+  const entries = ['A.md','B.md','C.md'].map(Path => ({Path, Modified:now}));
+  const pins = new Set(['C.md','Hidden.md','A.md','Work']);
+  for (const byDate of [true, false]) {
+    const groups = noteGroups(entries, byDate, now, pins);
+    assert.deepEqual([...groups.keys()], ['Pinned', byDate ? 'Today' : '']);
+    assert.deepEqual(groups.get('Pinned').map(row => row.entry.Path), ['A.md', 'C.md']);
+    assert.equal([...groups.values()].flat().length, 3);
+    assert.ok(!noteGroups([entries[1]], byDate, now, pins).has('Pinned'));
+  }
+});
+
+test('folder counts include descendants and only immediate folders are shown', () => {
+  const folders = ['Work', 'Work/Code', 'Work/Code/API', 'Work/Docs', 'Workshop'];
+  const allEntries = ['Work/Code/API/Client.md', 'Work/Code/Plan.md', 'Workshop/Test.md', 'Work/Note.md'].map(Path => ({Path}));
+  const children = folder => childFolders({folders, allEntries, folder}, new Set(['Work/Docs']));
+  assert.deepEqual(children('').map(f => [f.name, f.count]), [['Work', 3], ['Workshop', 1]]);
+  assert.deepEqual(children('Work'), [
+    {path:'Work/Docs', name:'Docs', count:0}, {path:'Work/Code', name:'Code', count:2},
+  ]);
+});
+
+test('moving or removing a folder also updates descendant pins, leaving similar names alone', () => {
+  const pins = ['Work', 'Work/Notes/A.md', 'Workshop/B.md'];
+  const moved = remapPins(pins, 'Work', 'Archive/Work');
+  assert.deepEqual(moved, ['Archive/Work', 'Archive/Work/Notes/A.md', 'Workshop/B.md']);
+  assert.deepEqual(remapPins(moved, 'Archive/Work'), ['Workshop/B.md']);
+  assert.deepEqual(remapPins(pins, 'Work/Notes/A.md', 'B.md'), ['Work', 'B.md', 'Workshop/B.md']);
+  assert.equal(remapPins(pins, 'Other'), pins);
+});
+
+test('moves warn for local Markdown destinations, including image references', () => {
+  assert.ok(hasRelativeLinks('![preview](assets/diagram.png)'));
+  assert.ok(hasRelativeLinks('[doc](<../Design notes.md>)'));
+  assert.ok(hasRelativeLinks('![img][1]\n\n[1]: assets/file.png'));
+  assert.ok(!hasRelativeLinks('[doc](https://example.org) [jump](#section) ![](data:image/png;base64,xyz)'));
 });

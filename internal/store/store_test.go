@@ -360,32 +360,32 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	must(t, err)
 	b, err := workspace(t).Prepare(config, true)
 	must(t, err)
-	settings := Session{Current: "Journal.md", SidebarOpen: true, Order: ByModified}
+	settings := Session{Pinned: []string{"Work", "Work/Plan.md"}, Current: "Journal.md", SidebarOpen: true, Order: ByModified}
 	must(t, a.Save(settings))
 	got, err := a.Load()
 	must(t, err)
-	if got != settings {
+	if !got.Equal(settings) {
 		t.Fatal(got)
 	}
 	got, err = b.Load()
 	must(t, err)
-	if got != (Session{}) {
+	if !got.Equal(Session{}) {
 		t.Fatal("preferences leaked to another workspace", got)
 	}
 	must(t, os.WriteFile(a.path, []byte(`{"current":"Journal.md","mode":"split","dark":true,"appearance":"dark","list":true,"palette":"Slate","classic":true}`), 0o600))
 	legacy, err := a.Load()
 	must(t, err)
-	if legacy != (Session{Current: "Journal.md"}) {
+	if !legacy.Equal(Session{Current: "Journal.md"}) {
 		t.Fatal("old workspace session lost", legacy)
 	}
 	must(t, os.WriteFile(a.path, []byte("{broken"), 0o600))
-	if got, err := a.Load(); err == nil || got != (Session{}) {
+	if got, err := a.Load(); err == nil || !got.Equal(Session{}) {
 		t.Fatal(got, err)
 	}
 	must(t, a.Save(settings))
 	got, err = a.Load()
 	must(t, err)
-	if got != settings {
+	if !got.Equal(settings) {
 		t.Fatal(got)
 	}
 }

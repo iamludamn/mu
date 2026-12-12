@@ -27,6 +27,7 @@ type App struct {
 	library           []store.Entry
 	grid              libraryGrid
 	folders           []string
+	pinned            []string
 	titleCounts       map[string]int
 	cardsScroll       ui.ListState
 	current, text     string
@@ -53,8 +54,9 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 		return nil, err
 	}
 	a := &App{
-		cloud: initialCloud(saved),
-		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
+		pinned: saved.Pinned,
+		cloud:  initialCloud(saved),
+		files:  files, rootName: filepath.Base(files.Dir()), wake: wake,
 		keySound: keySoundNamed(saved.KeySound), zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: touchFirst()},
 	}
@@ -80,7 +82,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 }
 
 func (a *App) Session() store.Session {
-	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, Home: a.home, ZoomStep: a.zoomStep}
+	s := store.Session{Pinned: a.pinned, CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, Home: a.home, ZoomStep: a.zoomStep}
 	if a.keySound != keySoundOff {
 		s.KeySound = a.keySound
 	}

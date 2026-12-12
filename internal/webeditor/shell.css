@@ -192,7 +192,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 :is(.mu-dialog,.mu-collab-dialog) form p { margin:0; color:var(--mu-secondary); line-height:1.55 }
 .mu-path-label, .mu-collab-dialog label { display:grid; gap:6px; font-size:12px; font-weight:550 }
 .mu-path-label input,.mu-path-label small,.mu-dialog code { font-family:ui-monospace,Menlo,monospace }
-.mu-path-label small,.mu-dialog code { font-size:12px; font-weight:400; color:var(--mu-muted) }
+.mu-path-label small,.mu-dialog code { overflow-wrap:anywhere; font-size:12px; font-weight:400; color:var(--mu-muted) }
 :is(.mu-dialog,.mu-collab-dialog) form footer { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; justify-content:flex-end }
 :is(.mu-dialog,.mu-collab-dialog) form input {
   background:var(--mu-surface); width:100%; min-width:0; height:38px; border:1px solid var(--mu-border-strong);

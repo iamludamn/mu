@@ -29,14 +29,50 @@ export function visibleNotes({allEntries, folder, query, session}) {
 }
 
 // Keep the new-note tile in the first visible grid without reserving an empty day.
-export function noteGroups(entries, byDate, now = new Date()) {
+export function noteGroups(entries, byDate, now = new Date(), pinned = new Set()) {
   const groups = new Map();
+  if (entries.some(e => pinned.has(e.Path))) groups.set("Pinned", []);
   if (!entries.length) groups.set(byDate ? "Today" : "", []);
   for (const entry of entries) {
     const date = dateInfo(entry.Modified, now);
-    const group = byDate ? date.group : "";
+    const group = pinned.has(entry.Path) ? "Pinned" : byDate ? date.group : "";
     if (!groups.has(group)) groups.set(group, []);
-    groups.get(group).push({entry, stamp:byDate ? date.stamp : date.menuStamp});
+    groups.get(group).push({entry, stamp:byDate && group !== "Pinned" ? date.stamp : date.menuStamp});
   }
   return groups;
+}
+
+export const parentFolder = path => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
+export function remapPins(pins, from, to) {
+  const matches = path => path === from || path.startsWith(from + "/");
+  if (!pins?.some(matches)) return pins;
+  return pins.flatMap(path => {
+    if (!matches(path)) return [path];
+    return to ? [to + path.slice(from.length)] : [];
+  });
+}
+
+// A folder's count matches its recursive note view, including nested folders.
+export function childFolders({folders, folder, allEntries}, pinned) {
+  const prefix = folder ? folder + "/" : "";
+  const counts = new Map();
+  for (const {Path} of allEntries) {
+    if (!Path.startsWith(prefix)) continue;
+    const index = Path.indexOf("/", prefix.length);
+    if (index < 0) continue;
+    const path = Path.slice(0, index);
+    counts.set(path, (counts.get(path) || 0) + 1);
+  }
+  return folders.filter(path => parentFolder(path) === folder)
+    .map(path => ({path, name:path.slice(prefix.length), count:counts.get(path) || 0}))
+    .sort((a, b) => Number(pinned.has(b.path)) - Number(pinned.has(a.path)));
+}
+
+// Check both inline Markdown destinations and reference definitions.
+export function hasRelativeLinks(text) {
+  for (const match of text.matchAll(/(?:\]\(|^ {0,3}\[[^\]\n]+\]:)[ \t]*<?([^\s>)]+)/gm)) {
+    if (!/^(?:[a-z][\w+.-]*:|#|\/)/i.test(match[1])) return true;
+  }
+  return false;
 }

@@ -1,5 +1,6 @@
 import {EditorView} from '@codemirror/view';
 import {undo, redo, selectAll} from '@codemirror/commands';
+import {hasRelativeLinks, parentFolder, remapPins} from './library-model.js';
 import {createShell} from './shell.js';
 import {createCollaboration} from './collaboration.js';
 import {NoteEditor} from './editor.js';
@@ -36,6 +37,10 @@ async function start() {
     if (!session.home) session.current = path;
     else if (path) recovered.push('Note not found in this browser notebook: ' + path);
   }
+  function reconcileLibrary() {
+    if (session.pinned) session.pinned = session.pinned.filter(path => catalog.entries.has(path));
+    while (model.folder && !catalog.entries.get(model.folder)?.Dir) model.folder = parentFolder(model.folder);
+  }
   const initialText = !session.home && session.current && catalog.entries.has(session.current)
     ? await rpc('store.read', {path:session.current}) : undefined;
   const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, reviewing: false,
@@ -43,6 +48,7 @@ async function start() {
   let note, collab, timer, frozen = '', lastContext = '', seq = 0;
   let fileRevision = boot.State.Files, navigation = Promise.resolve(), busy = false;
   let settingsWrite = Promise.resolve(), lastSettings = JSON.stringify(session);
+  reconcileLibrary();
   const client = crypto.randomUUID();
   const root = document.getElementById('mu');
 
@@ -71,11 +77,20 @@ async function start() {
       model.folder = path; model.query = '';
       render();
     }),
+    async move(path, to) {
+      if (!catalog.entries.get(path)?.Dir) {
+        const text = await rpc('store.read', {path});
+        if (hasRelativeLinks(text)) return shell.confirmMove(path, to);
+      }
+      return actions.rename(path, to);
+    },
     rename: (path, to) => navigate(async () => {
       await save();
       await rpc('store.rename', {path,to});
       const under = file => file === path || file.startsWith(path + '/');
-      if (note && under(note.path)) { note.path = to + note.path.slice(path.length); model.current = note.path; }
+      if (note && under(note.path)) note.path = to + note.path.slice(path.length);
+      if (under(model.current)) model.current = to + model.current.slice(path.length);
+      session.pinned = remapPins(session.pinned, path, to);
       if (under(model.folder)) model.folder = to + model.folder.slice(path.length);
       await rpc('timeline.rename', {Path:path,To:to});
       await catalog.refresh(); collab.noteChanged(); render(); await updateSession();
@@ -84,7 +99,9 @@ async function start() {
       await save();
       await rpc('store.delete', {path});
       if (note && (note.path === path || note.path.startsWith(path + '/'))) unbind();
-      if (model.folder === path || model.folder.startsWith(path + '/')) model.folder = '';
+      if (model.folder === path || model.folder.startsWith(path + '/')) model.folder = parentFolder(path);
+      if (model.current === path || model.current.startsWith(path + '/')) model.current = '';
+      session.pinned = remapPins(session.pinned, path);
       await rpc('timeline.delete', {Path:path});
       await catalog.refresh(); render(); await updateSession();
     }),
@@ -269,6 +286,7 @@ async function start() {
       const old = draft.path;
       const path = await rpc('store.finishTitle', {path:old, text:draft.baseline});
       if (path === old) return;
+      session.pinned = remapPins(session.pinned, old, path);
       draft.path = path;
       if (note === draft) model.current = path;
       if (browserNotebook && location.hash === noteHash(old)) updateRoute('replaceState');
@@ -358,6 +376,10 @@ async function start() {
     if (state.Files === fileRevision) return;
     const delta = await catalog.refresh();
     if (busy) return;
+    if (delta.Removed?.length) {
+      reconcileLibrary();
+      await updateSession();
+    }
     const draft = note;
     if (draft && !model.home && !draft.dirty && !draft.naming) {
       if (delta.Removed?.includes(draft.path)) { unbind(); await updateSession(); }
@@ -413,8 +435,12 @@ async function start() {
     const key = event.key.toLowerCase();
     if (key === 'k' && !event.shiftKey) shell.openPalette();
     else if (key === 's' && !event.shiftKey) window.muMenuAction('save');
+    else if (key === 'n' && event.shiftKey && model.home && !document.querySelector('dialog[open]')) shell.newFolder();
     else if (key === 'n' && !event.shiftKey) window.muMenuAction('new');
-    else if (key === '[' && !event.shiftKey && !browserNotebook) void attempt(actions.home);
+    else if (key === '[' && !event.shiftKey && !browserNotebook) {
+      if (model.home) actions.search('', parentFolder(model.folder));
+      else void attempt(actions.home);
+    }
     else if (key === '\\' && !event.shiftKey && !model.home) actions.toggleCollab();
     else if (key === 'm' && event.shiftKey && !model.home) collab.comment();
     else if (key === 'o' && event.shiftKey) void attempt(() => actions.setSession({sidebarOpen:!session.sidebarOpen}));
@@ -424,6 +450,7 @@ async function start() {
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (model.collabOpen) collab.toggle(false);
+    else if (model.home && model.folder && !model.query && !event.target.matches('input')) actions.search('', parentFolder(model.folder));
     else if (!model.home && session.sidebarOpen) void attempt(() => actions.setSession({sidebarOpen:false}));
   });
 }

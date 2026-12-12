@@ -275,6 +275,22 @@ export function createShell(root, actions) {
     const r = element.getBoundingClientRect();
     return event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
   }
+  function confirmMove(path, to) {
+    const dialog = makeModal("Move note?");
+    const form = node("form");
+    form.append(node("h2", "", "Move note?"),
+      node("p", "", "This note contains relative links. Images or links may stop working because moving a note keeps its Markdown unchanged."),
+      node("code", "", to));
+    const buttons = node("footer");
+    const cancel = actionButton("Cancel", null, closeModal);
+    const move = actionButton("Move", null, () => { closeModal(); run("rename", path, to); });
+    move.className = "mu-primary";
+    buttons.append(cancel, move);
+    form.append(buttons);
+    dialog.append(form);
+    dialog.showModal();
+    cancel.focus();
+  }
   function confirmDiscard() {
     const dialog = makeModal("Discard your changes?");
     const form = node("form");
@@ -307,9 +323,10 @@ export function createShell(root, actions) {
       input.setAttribute("aria-label", "Relative path");
       input.placeholder = kind === "newFolder" ? "Folder name" : "Note name.md";
       input.autocomplete = "off"; input.required = true;
-      input.value = kind === "newFolder" ? (target ? target + "/" : "") : kind === "saveCopy" ? target.replace(/\.md$/i, "") + " (copy).md" : target;
+      input.value = kind === "newFolder" ? "" : kind === "saveCopy" ? target.replace(/\.md$/i, "") + " (copy).md" : target;
       const label = node("label", "mu-path-label");
-      label.append(node("small", "", (model.rootName || "") + " /"), input);
+      const prefix = kind === "newFolder" && target ? " / " + target : "";
+      label.append(node("small", "", (model.rootName || "") + prefix + " /"), input);
       form.append(label);
     }
     form.append(error, footer); dialog.append(form); dialog.showModal();
@@ -327,7 +344,7 @@ export function createShell(root, actions) {
         if (kind !== "newFolder" && !isFolder && name && !/\.md$/i.test(name)) name += ".md";
         if (removing) await actions.remove(target);
         else if (kind === "rename") await actions.rename(target, name);
-        else await actions[kind](name);
+        else await actions[kind](kind === "newFolder" && target ? target + "/" + name : name);
         if (modal === dialog) closeModal();
       } catch (e) { error.textContent = e.message || String(e); }
       finally { submit.disabled = false; }
@@ -393,6 +410,7 @@ export function createShell(root, actions) {
         const choices = query ? recent : recent.filter(e => model.home || e.Path !== model.current).slice(0,3);
         for (const e of choices) add(noteTitle(e), e.Path.split("/").slice(0,-1).join("/"), () => run("open", e.Path), "document", e.Path);
         add("New note", shortcut("N"), () => run("newNote"), "compose");
+        if (model.home) add("New folder", shortcut("⇧N"), () => pathForm("newFolder", model.folder), "folder", "新建文件夹");
         if (actions.importMarkdown) add("Import Markdown…", "", () => importPicker.click(), "document", "导入");
         if (!model.home) {
           if (actions.exportMarkdown) add("Export Markdown", "", () => run("exportMarkdown", model.current), "document", "下载 导出");
@@ -519,6 +537,7 @@ export function createShell(root, actions) {
   }
   return { editorParent, timelineParent, updateCloud:libraryView.updateCloud, slideOver: () => root.classList.contains("mu-slide-over"), render, showError, clearError, closePopup,
     openCloud: () => run("cloud"), openPalette,
+    confirmMove, newFolder: () => pathForm("newFolder", model.folder),
     saveCopy: () => pathForm("saveCopy", model.current || ""),
     destroy() {
       closePopup(); closeModal(); libraryView.destroy(); clearTimeout(copyTimer);

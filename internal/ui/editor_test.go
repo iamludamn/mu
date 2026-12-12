@@ -95,7 +95,7 @@ func TestRestoreSessionAndKeepLibraryFilter(t *testing.T) {
 	s := store.Session{Current: nested, SidebarOpen: true, Order: store.ByModified}
 	app, err := New(files, nil, s)
 	s.SidebarOpen = false
-	if err != nil || app.Session() != s {
+	if err != nil || !app.Session().Equal(s) {
 		t.Fatal(app, err)
 	}
 	app.showHome()

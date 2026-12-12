@@ -52,7 +52,7 @@ func run() error {
 	last := boot.Session
 	persist := func() error {
 		session := app.Session()
-		if session == last {
+		if session.Equal(last) {
 			return nil
 		}
 		if err := webrpc.Call("workspace.saveSession", session, nil); err != nil {

@@ -48,6 +48,51 @@ function staticFiles() {
   });
 }
 
+async function checkKeyboardSound(browser, origin) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      // Count live playback only. Each sound is synthesized offline first.
+      const start = AudioBufferSourceNode.prototype.start;
+      window.keySounds = 0;
+      AudioBufferSourceNode.prototype.start = function(...args) {
+        if (this.context instanceof AudioContext) window.keySounds++;
+        return start.apply(this, args);
+      };
+    });
+    await page.goto(origin);
+    const button = name => page.getByRole('button', {name, exact:true});
+    await button('Settings').click();
+    await page.getByRole('menuitem', {name:'Keyboard sound', exact:true}).click();
+    await page.getByRole('menuitemradio', {name:'Thocky', exact:true}).click();
+    await button('New note').click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    const cdp = await context.newCDPSession(page);
+    for (const mode of ['key', 'Process', 'composition only']) {
+      await page.evaluate(() => window.keySounds = 0);
+      let text = '';
+      for (const key of 'zhong') {
+        await sleep(35); // Space key presses beyond the audio debounce interval.
+        const code = key.toUpperCase(), ime = mode === 'Process' && text.length > 0;
+        const event = {key:ime ? 'Process' : key, code:'Key' + code, windowsVirtualKeyCode:ime ? 229 : code.charCodeAt(0)};
+        if (mode !== 'composition only') await cdp.send('Input.dispatchKeyEvent', {...event, type:'rawKeyDown'});
+        text += key;
+        await cdp.send('Input.imeSetComposition', {text, selectionStart:text.length, selectionEnd:text.length});
+        if (mode !== 'composition only') await cdp.send('Input.dispatchKeyEvent', {...event, type:'keyUp'});
+      }
+      assert.equal(await page.evaluate(() => window.keySounds), 5, mode);
+      await sleep(35);
+      await cdp.send('Input.insertText', {text:'中'});
+      assert.equal(await page.evaluate(() => window.keySounds), 5, mode);
+    }
+    assert.equal((await page.locator('.cm-content').innerText()).trim(), '中中中');
+    console.log('PASS keyboard sounds for pinyin, Process keys and preedit-only input without duplicate commit sounds');
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkLibrary(browser, origin) {
   const context = await browser.newContext({viewport:{width:390, height:844}, hasTouch:true, reducedMotion:'reduce', colorScheme:'dark'});
   const page = await context.newPage();
@@ -402,6 +447,7 @@ async function runTest() {
     const webOrigin = 'http://127.0.0.1:' + await bind(web);
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
     await checkLibrary(browser, webOrigin);
+    await checkKeyboardSound(browser, webOrigin);
     const context = await browser.newContext();
     page = await context.newPage();
     const buttons = name => page.getByRole('button', {name, exact:true});

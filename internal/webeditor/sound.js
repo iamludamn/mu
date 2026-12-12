@@ -60,3 +60,44 @@ export function playSound(name, kind = 'normal') {
   source.playbackRate.value = .96 + Math.random() * .09;
   source.connect(context.destination); source.start();
 }
+
+const printableCode = /^(Key[A-Z]|Digit\d|Numpad\d|Comma|Period|Slash|Semicolon|Quote|BracketLeft|BracketRight|Backslash|Minus|Equal|Backquote)$/;
+
+function keySound({key, code, keyCode}) {
+  const ime = key === 'Process' || key === 'Unidentified' || keyCode === 229;
+  switch (ime && code ? code : key) {
+    case 'Enter': case 'NumpadEnter': return 'enter';
+    case ' ': case 'Space': case 'Tab': return 'space';
+    case 'Backspace': case 'Delete': return 'backspace';
+  }
+  if (key.length === 1 || (ime && printableCode.test(code))) return 'normal';
+}
+
+// CodeMirror filters keydown during composition. Observe the editable element
+// directly without taking over any of the IME's input or candidate handling.
+export function listenForKeySounds(target, play) {
+  const controller = new AbortController();
+  const options = {capture:true, signal:controller.signal};
+  let pending = false, previous = '';
+  target.addEventListener('keydown', event => {
+    if (event.synthetic) return;
+    const shortcut = event.metaKey || event.ctrlKey || event.altKey;
+    const kind = keySound(event);
+    pending = shortcut || !!kind;
+    if (kind && !shortcut) play(kind);
+  }, options);
+  target.addEventListener('keyup', () => { pending = false; }, options);
+  target.addEventListener('compositionupdate', ({data}) => {
+    // Some IMEs expose only the preedit string. Count changes to the pinyin
+    // once, skipping the final replacement with the selected Chinese text.
+    if (!pending && data !== previous && /[a-zü]$/i.test(data)) {
+      play(data.length < previous.length ? 'backspace' : 'normal');
+    }
+    pending = false;
+    previous = data;
+  }, options);
+  const reset = () => { pending = false; previous = ''; };
+  target.addEventListener('compositionend', reset, options);
+  target.addEventListener('blur', reset, options);
+  return {destroy: () => controller.abort()};
+}

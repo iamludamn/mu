@@ -4,7 +4,7 @@ import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {ensureSyntaxTree} from '@codemirror/language';
 import {markdownExtensions} from './markdown.js';
 import {LineEndings, browserNotebook, imageURL, rpc} from './workspace.js';
-import {playSound} from './sound.js';
+import {listenForKeySounds, playSound} from './sound.js';
 import {pastedParts, savePastedImages} from './pictures.js';
 
 // MyGo paints the selected text on each line, including a small mark for an
@@ -79,16 +79,8 @@ export class NoteEditor {
           openImage: hooks.openImage,
         }),
         keymap.of([...historyKeymap, ...defaultKeymap]),
-        EditorView.domEventHandlers({
-          paste: event => this.paste(event),
-          keydown: event => {
-            if (!event.metaKey && !event.ctrlKey && !event.altKey) {
-              const kind = {Enter:'enter', ' ':'space', Tab:'space', Backspace:'backspace', Delete:'backspace'}[event.key];
-              if (kind || event.key.length === 1) playSound(hooks.sound(), kind || 'normal');
-            }
-            return false;
-          },
-        }),
+        EditorView.domEventHandlers({paste: event => this.paste(event)}),
+        ViewPlugin.define(view => listenForKeySounds(view.contentDOM, kind => playSound(hooks.sound(), kind))),
         EditorView.updateListener.of(update => {
           if (!update.docChanged) return;
           this.endings.apply(update);

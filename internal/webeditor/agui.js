@@ -2,7 +2,7 @@ import {syntaxTree} from '@codemirror/language'
 import {StateField} from '@codemirror/state'
 import {Decoration, EditorView, WidgetType, keymap} from '@codemirror/view'
 import {openUISource} from './agui-lang.js'
-import {renderOpenUI} from './agui-render.js'
+import {mountOpenUI} from './agui-view.jsx'
 import './agui.css'
 
 class OpenUIBlock extends WidgetType {
@@ -17,11 +17,14 @@ class OpenUIBlock extends WidgetType {
     const top = pos ? line.top : block.top
     return {left, right: left, top, bottom: top + line.height}
   }
+  destroy(dom) { dom.unmountOpenUI?.() }
   toDOM(view) {
     const doc = view.dom.ownerDocument, el = doc.createElement('div')
     el.className = 'mu-agui'
+    const content = doc.createElement('div')
+    el.append(content)
     try {
-      el.append(renderOpenUI(doc, this.source, () => view.requestMeasure()))
+      el.unmountOpenUI = mountOpenUI(content, this.source, () => view.requestMeasure())
     } catch (err) {
       const error = doc.createElement('p')
       error.className = 'mu-agui-error'

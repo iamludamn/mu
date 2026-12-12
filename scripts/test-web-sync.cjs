@@ -84,6 +84,9 @@ async function checkLibrary(browser, origin) {
     assert.equal(await diagram.locator('rect.mu-diagram-node').count(), 5);
     await page.locator('.mu-agui summary:visible').tap();
     await page.getByText(/Query the index directly/).waitFor();
+    await page.getByRole('tab', {name:'System map'}).tap();
+    await button('Search API').tap();
+    assert.equal(await page.locator('.mu-arch-wire[data-state=active]').count(), 4);
     await page.getByRole('tab', {name:'Index updates'}).tap();
     await page.getByRole('img', {name:'Index a commit'}).waitFor();
     await page.setViewportSize({width:320, height:568});
@@ -335,6 +338,7 @@ async function runTest() {
     await buttons(componentNote).click();
     const card = body.locator('.mu-agui-card');
     await card.getByRole('heading', {name:'Release checklist'}).waitFor();
+    assert.equal(await card.locator('table.openui-table').count(), 1);
     assert.equal(await card.getByRole('cell', {name:'Pending'}).count(), 1);
     await card.locator('summary').click();
     assert.ok(await card.getByText('Review the release notes.').isVisible());
@@ -425,12 +429,22 @@ async function runTest() {
     assert.equal(await progress.getAttribute('value'), '75');
     const activity = body.getByRole('tab', {name:'Activity'});
     const next = body.getByRole('tab', {name:'Next steps'});
+    assert.equal(await body.locator('.openui-card .openui-tag-success').count(), 1);
+    assert.equal(await body.locator('.openui-metric-indicator').count(), 3);
+    assert.equal(await activity.getAttribute('aria-controls'), await body.getByRole('tabpanel').getAttribute('id'));
+    assert.equal(await progress.getAttribute('max'), '100');
     await next.click();
     await body.getByText(/Review the final four changes/).waitFor();
+    assert.equal(await body.getByRole('tabpanel').getAttribute('aria-labelledby'), await next.getAttribute('id'));
     await next.press('ArrowLeft');
+    await body.getByRole('tab', {name:'Activity', selected:true}).waitFor();
     assert.equal(await activity.getAttribute('aria-selected'), 'true');
     await body.getByText('Tasks shipped this week', {exact:true}).waitFor();
-    assert.equal(await body.locator('.mu-agui-chart li').count(), 5);
+    await body.locator('.openui-horizontal-bar-chart-row').first().waitFor();
+    const bars = body.locator('.openui-horizontal-bar-chart-row');
+    assert.equal(await bars.count(), 5);
+    assert.ok(await body.locator('.openui-horizontal-bar-chart-main-container').evaluate(el =>
+      el.scrollHeight <= el.clientHeight + 1), 'All five bars should fit above the axis');
     await context.setOffline(true);
     assert.ok((await page.reload()).fromServiceWorker());
     await progress.waitFor();
@@ -470,6 +484,32 @@ async function runTest() {
     assert.match(await indexing.locator('desc').textContent(), /Job queue → commit SHA → Indexer/);
     assert.deepEqual(errors, []);
     console.log('PASS write_openui → synced architecture thumbnail → query and indexing diagrams');
+
+    await buttons('Back to library').click();
+    const topology = 'Systems/Delivery.md';
+    await tool('write_openui', {path:topology, title:'Delivery', source:spec.layeredExample.replace('result, history', 'result, history, latency') + '\n' + spec.chartExample.replace('root =', 'latency =')});
+    await pressSync();
+    await buttons(topology).click();
+    const map = body.locator('.mu-architecture');
+    await map.waitFor();
+    assert.equal(await body.locator('.openui-callout-success').count(), 1);
+    assert.equal(await body.locator('.openui-step-item').count(), 2);
+    await body.locator('.openui-line-chart-container svg').first().waitFor();
+    assert.ok(await body.getByText('Queue latency (ms)').isVisible());
+    assert.equal(await map.locator('.mu-arch-row').count(), 3);
+    assert.equal(await map.locator('.mu-arch-service').count(), 6);
+    const runner = map.getByRole('button', {name:'Runner', exact:true});
+    await runner.click();
+    assert.equal(await map.locator('.mu-arch-wire[data-state=active]').count(), 3);
+    assert.equal(await map.locator('.mu-arch-relations button').count(), 3);
+    await runner.press('Escape');
+    assert.equal(await map.locator('.mu-arch-wire[data-state=normal]').count(), 5);
+    await map.getByRole('button', {name:'Zoom in'}).click();
+    await map.getByRole('button', {name:'Fit diagram'}).click();
+    await page.setViewportSize({width:375, height:760});
+    assert.ok(await map.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.deepEqual(errors, []);
+    console.log('PASS MCP layered architecture → real OpenUI presets, focus, keyboard reset, zoom and narrow screen');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

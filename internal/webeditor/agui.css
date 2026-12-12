@@ -9,7 +9,7 @@
 .mu-agui p { white-space: pre-line }
 .mu-agui :is(button, summary) { cursor: pointer }
 .mu-agui :is(button, summary, [role=tabpanel]):focus-visible { outline: 2px solid var(--mu-focus); outline-offset: -2px }
-.mu-agui-card, .mu-agui-stack, .mu-agui-grid, .mu-agui-tabs {
+.mu-agui-card, .mu-agui-stack, .mu-agui-grid {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0;
 }
 .mu-agui-card {
@@ -23,22 +23,20 @@
   .mu-agui-card > h3:first-child + .mu-agui-badge { grid-column: 2 }
 }
 .mu-agui-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr)); gap: 10px }
-.mu-agui-metric {
-  display: grid; align-content: start; gap: 3px; min-width: 0; padding: 12px 14px;
-  border-radius: 11px; background: var(--mu-soft); color: var(--mu-muted); font-size: 12px; font-weight: 500;
+.mu-agui .mu-agui-metric {
+  min-width: 0; padding: 13px 16px; border: 1px solid var(--mu-line);
+  border-radius: 12px; background: var(--mu-surface); box-shadow: 0 2px 4px #19244104;
 }
-.mu-agui-metric strong { color: var(--mu-ink); font-size: 23px; font-weight: 600; line-height: 1.3; letter-spacing: -.03em }
-.mu-agui-badge {
-  --tone: var(--mu-muted);
-  display: inline-flex; justify-self: start; align-self: center; align-items: center; gap: 6px;
-  min-width: 0; padding: 3px 9px; font-size: 12px; font-weight: 550; border-radius: 12px;
-  color: color-mix(in srgb, var(--tone) 62%, var(--mu-ink)); background: color-mix(in srgb, var(--tone) 11%, var(--mu-surface));
-}
-.mu-agui-badge::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone) }
-.mu-agui-badge[data-tone=info] { --tone: var(--accent) }
-.mu-agui-badge[data-tone=success] { --tone: #13835c }
-.mu-agui-badge[data-tone=warning] { --tone: #b4740f }
-.mu-agui-badge[data-tone=danger] { --tone: #ce494c }
+.mu-agui-metric .openui-metric-indicator__main-value { font: 600 23px/1.3 system-ui; letter-spacing: -.03em }
+.mu-agui .mu-agui-badge { justify-self: start; align-self: center; max-width: 100% }
+.mu-agui :is(.openui-tabs, .openui-tabs-content, .openui-tabs-content-inner, .openui-steps-container, .openui-callout) { min-width: 0 }
+.mu-agui .openui-tabs-trigger { background: transparent }
+.mu-agui .openui-tabs-indicator { background: var(--accent) }
+.mu-agui .openui-tabs-content-inner > * { min-width: 0 }
+.mu-agui .openui-callout { border-radius: 0 10px 10px 0; padding-block: 9px; gap: 4px; background: var(--mu-soft) }
+.mu-agui .openui-callout-danger { background: #fff4f3 }
+.mu-agui .openui-callout-warning { background: #fff8ea }
+.mu-agui .openui-callout-success { background: #eef9f4 }
 .mu-agui-progress { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-weight: 500; font-size: 13px }
 .mu-agui-progress strong { font-weight: 600 }
 .mu-agui-progress progress {
@@ -48,33 +46,26 @@
 .mu-agui-progress progress::-webkit-progress-bar { background: var(--track) }
 .mu-agui-progress progress::-webkit-progress-value { background: var(--accent); border-radius: 20px }
 .mu-agui-progress progress::-moz-progress-bar { background: var(--accent); border-radius: 20px }
-.mu-agui-chart figcaption { font-size: 13px; font-weight: 600; margin-bottom: 10px }
-.mu-agui-chart ul {
-  list-style: none; padding: 0; display: grid; gap: 9px 12px;
-  grid-template-columns: fit-content(32%) minmax(0, 1fr) fit-content(25%); font-size: 12px;
+.mu-agui-chart figcaption { font-size: 14px; font-weight: 600; margin-bottom: 10px }
+/* OpenUI reserves exactly the axis SVG height. Baseline and padding would
+   otherwise steal space from the last bar and create a phantom scrollbar. */
+.mu-agui-chart .openui-horizontal-bar-chart-container-inner svg { display: block }
+.mu-agui-chart .openui-horizontal-bar-chart-x-axis-container {
+  border-top: 0; padding-top: 0; box-shadow: inset 0 1px var(--mu-line);
 }
-.mu-agui-chart li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; color: var(--mu-muted) }
-.mu-agui-chart li > :last-child { text-align: end; color: var(--mu-ink); font-weight: 550 }
+.mu-agui .openui-step-title { font-weight: 600; color: var(--mu-ink) }
+.mu-agui .openui-step-details { color: var(--mu-secondary); font: 14px/1.55 system-ui, sans-serif }
 .mu-agui-bar { height: 9px; background: var(--track, var(--mu-soft)); border-radius: 3px }
 .mu-agui-bar::before {
   content: ''; display: block; height: 100%; width: var(--bar-width); transform-origin: left;
   background: var(--accent); border-radius: inherit;
 }
-.mu-agui-tablist { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--mu-line) }
-.mu-agui-tablist button {
-  flex: none; max-width: 100%; background: none; border: none; border-bottom: 2px solid transparent;
-  padding: 8px 12px; font-size: 13px; font-weight: 550; color: var(--mu-muted);
-}
-.mu-agui-tablist button:hover { background: var(--mu-soft); border-radius: 8px 8px 0 0 }
-.mu-agui-tablist button[aria-selected=true] { color: var(--mu-ink); border-color: var(--accent) }
 .mu-agui-details summary { font-size: 13px; font-weight: 600; border-radius: 4px; padding: 3px 0 }
 .mu-agui-details summary::marker { color: var(--mu-muted) }
 .mu-agui-details > div { margin-top: 5px; padding-inline-start: 16px; color: var(--mu-muted) }
-.mu-agui-table { min-width: 0; overflow-x: auto; border: 1px solid var(--mu-line); border-radius: 10px }
-.mu-agui-table table { width: 100%; border-collapse: collapse; font-size: 13px }
-.mu-agui-table :is(th, td) { padding: 8px 12px; text-align: start; min-width: 6em }
-.mu-agui-table th { background: var(--mu-soft); font-weight: 600 }
-.mu-agui-table td { border-top: 1px solid var(--mu-line) }
+.mu-agui .mu-agui-table { min-width: 0; overflow-x: auto; border: 1px solid var(--mu-line); border-radius: 12px }
+.mu-agui-table .openui-table { width: 100% }
+.mu-agui-table :is(th, td) { min-width: 6em; white-space: normal }
 .mu-agui .mu-agui-source {
   display: block; margin: 4px 0 0 auto; padding: 4px 7px; border-radius: 6px;
   border: none; background: transparent; color: var(--mu-muted); font-size: 12px;
@@ -113,16 +104,11 @@
   .mu-agui-card { gap: 14px }
   .mu-agui-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 82px), 1fr)); gap: 6px }
   .mu-agui-metric { padding: 10px; font-size: 11px }
-  .mu-agui-metric strong { font-size: 19px }
+  .mu-agui-metric .openui-metric-indicator__main-value { font-size: 19px }
 }
 @container mu-agui (width < 220px) {
   .mu-agui-card { padding: 8px; gap: 10px }
   .mu-agui-progress { grid-template-columns: minmax(0, 1fr); gap: 4px }
-  .mu-agui-chart ul { grid-template-columns: minmax(0, 1fr) fit-content(40%); column-gap: 6px }
-  .mu-agui-chart li { row-gap: 4px }
-  .mu-agui-chart .mu-agui-bar { grid-column: 1 / -1; order: 1 }
-  .mu-agui-tablist { flex-wrap: wrap }
-  .mu-agui-tablist button { padding-inline: 6px }
 }
 @media (prefers-reduced-motion: no-preference) {
   .mu-agui-bar::before { animation: mu-agui-fill 320ms ease-out }
@@ -131,3 +117,57 @@
 }
 @keyframes mu-agui-fill { from { transform: scaleX(0) } }
 @keyframes mu-agui-in { from { opacity: 0; transform: translateY(2px) } }
+
+.mu-architecture {
+  border: 1px solid var(--mu-line); border-radius: 16px; background: var(--mu-surface);
+  padding: 0 10px 6px; min-width: 0; overflow: hidden;
+}
+.mu-arch-header, .mu-arch-header span, .mu-arch-header button { display: flex; align-items: center }
+.mu-arch-header { gap: 14px; padding: 12px 6px 4px; flex-wrap: wrap; font-size: 14px }
+.mu-arch-header strong { margin-right: auto; letter-spacing: -.01em; font-weight: 620 }
+.mu-arch-header span { gap: 5px; color: var(--mu-muted); font-size: 12px }
+.mu-arch-header button { padding: 5px; border: 0; border-radius: 7px; background: transparent; color: var(--mu-secondary) }
+.mu-arch-header button:hover, .mu-arch-relations button:hover { background: var(--mu-soft) }
+.mu-arch-scroll { overflow: auto; max-width: 100%; scrollbar-width: thin }
+.mu-arch-map { display: block; width: 100%; height: auto; font: 14px/1.3 system-ui, sans-serif }
+.mu-arch-map [data-layer="0"] { --layer: #2762ba }
+.mu-arch-map [data-layer="1"] { --layer: #6950bd }
+.mu-arch-map [data-layer="2"] { --layer: #087975 }
+.mu-arch-map [data-layer="3"] { --layer: #a05917 }
+.mu-arch-map [data-layer="4"] { --layer: #2763a1 }
+.mu-arch-map [data-layer="5"] { --layer: #ae4566 }
+.mu-arch-row rect { fill: color-mix(in srgb, var(--layer) 5%, white) }
+.mu-arch-layer { display: grid; align-content: center; gap: 5px; height: 100%; color: var(--layer) }
+.mu-arch-layer span { font: 600 12px/1.2 ui-monospace, monospace; letter-spacing: .07em }
+.mu-arch-layer b { font-size: 15px; font-weight: 620; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.mu-arch-wire { stroke: color-mix(in srgb, var(--layer) 48%, #abb5c8); fill: none; stroke-width: 1.5 }
+.mu-arch-wire[data-state=dim] { opacity: .09 }
+.mu-arch-wire[data-state=active] { stroke: var(--layer); stroke-width: 2.25 }
+.mu-arch-map .mu-arch-service {
+  display: flex; gap: 7px; align-items: center; justify-content: center; padding: 3px 6px;
+  font: 550 14.5px/1.25 system-ui, sans-serif; color: var(--mu-ink); text-align: start; white-space: normal; text-wrap: balance;
+  background: var(--mu-surface); border: 1.3px solid color-mix(in srgb, var(--layer) 32%, #eef1f5);
+  border-radius: 11px; width: 100%; height: 100%; box-sizing: border-box;
+}
+.mu-arch-service svg { width: 19px; height: 19px; stroke-width: 1.8; flex: none; color: var(--layer) }
+.mu-arch-service > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
+.mu-arch-service small { display: block; font-size: 11.5px; color: var(--layer); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.mu-arch-service[data-dim=true]:not(:hover, :focus-visible) { opacity: .32 }
+.mu-arch-map .mu-arch-service:is(:hover, [aria-pressed=true]) { border-color: var(--layer); box-shadow: inset 0 0 0 1px var(--layer) }
+.mu-arch-map .mu-arch-service[aria-pressed=true], .mu-arch-service[aria-pressed=true] svg { background: var(--layer); color: white }
+.mu-arch-relations { display: grid; gap: 2px; padding: 8px 6px; font-size: 13px }
+.mu-arch-relations strong { padding: 4px 7px }
+.mu-arch-relations button {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; background: transparent;
+  font: inherit; color: inherit; padding: 6px 8px; border: 0; border-radius: 7px; text-align: start;
+}
+.mu-arch-relations button span:last-child { color: var(--mu-muted) }
+@media (prefers-reduced-motion: no-preference) {
+  .mu-arch-wire, .mu-arch-service { transition: opacity 160ms ease }
+  .mu-arch-wire[data-state=active] { stroke-dasharray: 6 4; animation: mu-flow 1s linear infinite }
+}
+@keyframes mu-flow { to { stroke-dashoffset: -20 } }
+@media (prefers-reduced-motion: reduce) {
+  .mu-agui .openui-tabs-indicator { transition: none !important }
+  .mu-agui .openui-tabs-list { scroll-behavior: auto }
+}

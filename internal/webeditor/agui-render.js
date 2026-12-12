@@ -2,7 +2,6 @@ import {renderDiagram} from './agui-diagram.js'
 import {inspectOpenUI, parseOpenUI} from './agui-lang.js'
 
 const tones = ['neutral', 'info', 'success', 'warning', 'danger']
-let tabSequence = 0
 
 function element(doc, tag, name, text) {
   const el = doc.createElement(tag)
@@ -16,147 +15,94 @@ function check(node) {
     throw Error('Expected a complete static component.')
 }
 
-function progress(doc, {label, percent}) {
-  if (!label.trim() || !Number.isFinite(percent) || percent < 0 || percent > 100)
-    throw Error('Progress needs a label and a percentage from 0 to 100.')
-  const group = element(doc, 'div', 'progress')
-  const meter = doc.createElement('progress')
-  meter.max = 100
-  meter.value = percent
-  meter.setAttribute('aria-label', label)
-  group.append(element(doc, 'span', '', label), element(doc, 'strong', '', percent + '%'), meter)
-  return group
-}
-
-function chart(doc, {title, labels, values}) {
-  if (!title.trim() || !labels.length || labels.length > 32 || labels.length !== values.length ||
-      labels.some(label => !label.trim()) || values.some(value => !Number.isFinite(value) || value < 0))
-    throw Error('BarChart needs a title, 1–32 labels and equally many nonnegative numbers.')
-  const figure = element(doc, 'figure', 'chart')
-  const list = doc.createElement('ul')
-  const max = Math.max(...values) || 1
-  for (const [i, value] of values.entries()) {
-    const row = doc.createElement('li')
-    const bar = element(doc, 'span', 'bar')
-    bar.style.setProperty('--bar-width', value / max * 100 + '%')
-    bar.setAttribute('aria-hidden', 'true')
-    row.append(element(doc, 'span', '', labels[i]), bar, element(doc, 'span', '', String(value)))
-    list.append(row)
-  }
-  figure.append(element(doc, 'figcaption', '', title), list)
-  return figure
-}
-
-function tabs(doc, items, renderChildren, measure) {
-  if (!items.length || items.length > 8) throw Error('Tabs needs 1–8 Tab components.')
-  const group = element(doc, 'div', 'tabs')
-  const strip = element(doc, 'div', 'tablist')
-  strip.setAttribute('role', 'tablist')
-  strip.setAttribute('aria-label', 'Sections')
-  group.append(strip)
-  function select(index) {
-    for (const [i, {button, panel}] of pairs.entries()) {
-      button.setAttribute('aria-selected', String(i === index))
-      button.tabIndex = i === index ? 0 : -1
-      panel.hidden = i !== index
-    }
-  }
-  const pairs = items.map((item, i) => {
-    check(item)
-    if (item.typeName !== 'Tab' || !item.props.label.trim()) throw Error('Tabs expects Tab components with labels.')
-    const button = element(doc, 'button', '', item.props.label)
-    const panel = element(doc, 'div', 'stack')
-    button.id = 'mu-agui-tab-' + ++tabSequence
-    panel.id = button.id + '-panel'
-    button.type = 'button'
-    button.setAttribute('role', 'tab')
-    button.setAttribute('aria-controls', panel.id)
-    panel.setAttribute('role', 'tabpanel')
-    panel.setAttribute('aria-labelledby', button.id)
-    panel.tabIndex = 0
-    renderChildren(panel, item.props.children)
-    strip.append(button)
-    group.append(panel)
-    button.addEventListener('click', () => { select(i); measure() })
-    button.addEventListener('keydown', event => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return
-      const n = items.length
-      let next
-      if (event.key === 'ArrowRight') next = (i + 1) % n
-      else if (event.key === 'ArrowLeft') next = (i + n - 1) % n
-      else if (event.key === 'Home') next = 0
-      else if (event.key === 'End') next = n - 1
-      else return
-      event.preventDefault()
-      select(next)
-      pairs[next].button.focus()
-      measure()
-    })
-    return {button, panel}
-  })
-  select(0)
-  return group
-}
-
-export function renderOpenUI(doc, source, measure = () => {}) {
+// Validate every branch before mounting React, including inactive tabs.
+// Keep model data out of DOM attributes and component prop spreads.
+export function prepareOpenUI(doc, source) {
   let cells = 2048
-  function table(columns) {
-    if (!columns.length) throw Error('Table needs at least one column.')
-    const wrapper = element(doc, 'div', 'table')
-    const el = doc.createElement('table'), head = el.createTHead().insertRow()
-    const body = el.createTBody()
-    for (const [index, col] of columns.entries()) {
-      check(col)
-      if (col.typeName !== 'Col') throw Error('Table expects Col components.')
-      const {label, values} = col.props
-      cells -= values.length + 1
-      if (cells < 0) throw Error('This OpenUI block has too many table cells.')
-      if (index && body.rows.length !== values.length) throw Error('Table columns must have the same length.')
-      head.append(element(doc, 'th', '', label))
-      for (const [row, value] of values.entries())
-        (index ? body.rows[row] : body.insertRow()).append(element(doc, 'td', '', value))
-    }
-    wrapper.append(el)
-    return wrapper
-  }
-  function renderChildren(el, children) {
-    for (const child of children) el.append(render(child))
-  }
-  function render(node) {
+  function prepare(node) {
     check(node)
-    const {typeName, props} = node
-    if (typeName === 'Heading') return element(doc, 'h3', '', props.text)
-    if (typeName === 'TextContent') return element(doc, 'p', '', props.text)
-    if (typeName === 'Diagram') return renderDiagram(doc, props, check)
-    if (typeName === 'Table') return table(props.columns)
-    if (typeName === 'Progress') return progress(doc, props)
-    if (typeName === 'BarChart') return chart(doc, props)
-    if (typeName === 'Tabs') return tabs(doc, props.tabs, renderChildren, measure)
-    if (typeName === 'Metric') {
-      const metric = element(doc, 'div', 'metric')
-      metric.append(element(doc, 'span', '', props.label), element(doc, 'strong', '', props.value))
-      return metric
+    const {typeName: type, props: p} = node
+    switch (type) {
+      case 'Heading': case 'TextContent': case 'Metric': break
+      case 'Card': case 'Grid': case 'Stack': case 'Details':
+        return {type, label: p.label, children: p.children.map(prepare)}
+      case 'Diagram':
+        return {type, diagram: renderDiagram(doc, p, check)}
+      case 'Architecture':
+        return {type, ...architecture(p)}
+      case 'Badge': case 'Callout':
+        if (!tones.includes(p.tone)) throw Error(type + ' tone must be one of: ' + tones.join(', ') + '.')
+        break
+      case 'Progress':
+        if (!p.label.trim() || !Number.isFinite(p.percent) || p.percent < 0 || p.percent > 100)
+          throw Error('Progress needs a label and a percentage from 0 to 100.')
+        break
+      case 'LineChart': case 'BarChart': {
+        const {title, labels, values} = p
+        const bar = type === 'BarChart'
+        if (!title.trim() || labels.length < (bar ? 1 : 2) || labels.length > 32 || labels.length !== values.length ||
+            labels.some(label => !label.trim()) || values.some(value => !Number.isFinite(value) || (bar && value < 0)))
+          throw Error('Invalid ' + type + ' title, labels or values.')
+        return {type, title, data: labels.map((label, i) => ({label, value: values[i]}))}
+      }
+      case 'Table': {
+        if (!p.columns.length) throw Error('Table needs at least one column.')
+        const columns = p.columns.map(col => {
+          const {label, values} = child(col, 'Col')
+          cells -= values.length + 1
+          if (cells < 0) throw Error('This OpenUI block has too many table cells.')
+          if (values.length !== p.columns[0].props.values.length) throw Error('Table columns must have the same length.')
+          return {label, values}
+        })
+        return {type, columns}
+      }
+      case 'Tabs':
+        if (!p.tabs.length || p.tabs.length > 8) throw Error('Tabs needs 1–8 Tab components.')
+        return {type, tabs: p.tabs.map(tab => {
+          const {label, children} = child(tab, 'Tab')
+          if (!label.trim()) throw Error('Tabs expects tabs with labels.')
+          return {label, children: children.map(prepare)}
+        })}
+      case 'Steps':
+        if (!p.items.length || p.items.length > 16) throw Error('Steps needs 1–16 Step components.')
+        return {type, items: p.items.map(item => child(item, 'Step'))}
+      default: throw Error(type + ' cannot be used here.')
     }
-    if (typeName === 'Badge') {
-      if (!tones.includes(props.tone)) throw Error('Badge tone must be one of: ' + tones.join(', ') + '.')
-      const badge = element(doc, 'span', 'badge', props.text)
-      badge.dataset.tone = props.tone
-      return badge
-    }
-    if (typeName === 'Details') {
-      const details = element(doc, 'details', 'details')
-      const body = element(doc, 'div', 'stack')
-      renderChildren(body, props.children)
-      details.append(element(doc, 'summary', '', props.label), body)
-      details.addEventListener('toggle', measure)
-      return details
-    }
-    if (!['Stack', 'Grid', 'Card'].includes(typeName)) throw Error(typeName + ' cannot be used here.')
-    const el = element(doc, 'div', typeName.toLowerCase())
-    renderChildren(el, props.children)
-    return el
+    return {type, ...p}
   }
-  return render(parseOpenUI(source))
+  return prepare(parseOpenUI(source))
+}
+
+function child(node, name) {
+  check(node)
+  if (node.typeName !== name) throw Error('Expected a ' + name + ' component.')
+  return node.props
+}
+
+const kinds = ['client', 'api', 'service', 'queue', 'database', 'cache', 'storage', 'worker', 'event', 'monitor', 'security', 'deploy']
+
+function architecture({title, layers, edges}) {
+  if (!title.trim() || !layers.length || layers.length > 10 || edges.length > 64)
+    throw Error('Architecture needs a title, 1–10 layers and at most 64 edges.')
+  const ids = new Set()
+  const rows = layers.map(layer => {
+    const {label, services} = child(layer, 'Layer')
+    if (!label.trim() || label.length > 32 || !services.length || services.length > 5)
+      throw Error('Each Layer needs a short label and 1–5 services.')
+    return {label, services: services.map(service => {
+      const {id, text, kind} = child(service, 'Service')
+      if (!id.trim() || ids.has(id) || ids.size >= 32) throw Error('Use up to 32 unique service IDs.')
+      if (!text.trim() || text.length > 48 || !kinds.includes(kind)) throw Error('Invalid service name or kind.')
+      ids.add(id)
+      return {id, text, kind}
+    })}
+  })
+  const links = edges.map(edge => {
+    const {from, to, text} = child(edge, 'DiagramEdge')
+    if (!ids.has(from) || !ids.has(to) || text.length > 160) throw Error('Invalid architecture connection.')
+    return {from, to, text}
+  })
+  return {title, rows, links}
 }
 
 // Library entries can end mid-block. Recover literal labels and values even
@@ -168,16 +114,16 @@ function previewData(source) {
     inspectOpenUI(source.slice(0, 2048), ({name, args}) => {
       const label = args[0]?.v, value = args[1]?.v
       if (name === 'Diagram' && !metrics.length && !sample.length) diagram = true
-      if (name === 'DiagramNode' && typeof value === 'string') labels.push(value)
+      if ((name === 'DiagramNode' || name === 'Service') && typeof value === 'string') labels.push(value)
       if (typeof label !== 'string') return
-      if (['Heading', 'Diagram', 'BarChart'].includes(name)) heading ||= label
+      if (['Heading', 'Diagram', 'Architecture', 'Callout', 'Step', 'BarChart', 'LineChart'].includes(name)) heading ||= label
       if (['TextContent', 'Details', 'Badge'].includes(name)) detail ||= label
       if (name === 'Col') {
         labels.push(label)
         const first = args[1]?.els?.[0]?.v
         if (typeof first === 'string' && sample.length < 3) sample.push([label, first])
       }
-      if (name === 'BarChart' && !sample.length) {
+      if ((name === 'BarChart' || name === 'LineChart') && !sample.length) {
         for (const [i, category] of (args[1]?.els || []).slice(0, 3).entries()) {
           const amount = args[2]?.els?.[i]?.v
           if (typeof category.v === 'string' && Number.isFinite(amount)) sample.push([category.v, String(amount)])

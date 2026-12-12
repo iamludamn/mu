@@ -163,9 +163,9 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 
 ### Agent-generated UI in notes
 
-To open a code search architecture example locally, open the command palette with **⌘K** or **Ctrl+K** and choose **New OpenUI example**. Switch between **Query path** and **Index updates** with the mouse or the left and right arrow keys. Expand the notes under each diagram to read the design tradeoffs. Choose **View source** to edit a block, then press **Escape** to preview it.
+To open a code search architecture example locally, open the command palette with **⌘K** or **Ctrl+K** and choose **New OpenUI example**. Switch between **Query path**, **System map**, and **Index updates** with the mouse or the left and right arrow keys. In **System map**, select a service to trace its incoming and outgoing connections. Select it again or press **Escape** to clear the focus. Use the zoom control to inspect a crowded layer. Choose **View source** to edit a block, then press **Escape** to preview it.
 
-Connect an MCP client to the same notebook as Mu. Ask the agent to call `get_agui_spec` for the supported components. Its `architectureExample` contains the code search diagrams and `sourceExample` contains a release dashboard. Then call `write_openui` with raw OpenUI Lang. For example, these arguments create a new note.
+Connect an MCP client to the same notebook as Mu. Ask the agent to call `get_agui_spec` for the supported components. Use `architectureExample` for code search, `layeredExample` for a delivery pipeline, `sourceExample` for a release dashboard, or `chartExample` for a time series. Then call `write_openui` with raw OpenUI Lang. For example, these arguments create a new note.
 
 ```json
 {
@@ -186,7 +186,19 @@ details = Details("Next step", [TextContent("Review the release notes.")])
 ```
 ````
 
-The web and Electron editors use the OpenUI Lang parser to render static text, layouts, metrics, badges, progress bars, bar charts, tabs, tables, expandable sections and directed diagrams. See `diagramExample` in the catalog for graph syntax. Each block has a 16,384 UTF-16 code unit source limit. The server checks the input format and revision. The editor validates the component tree and shows an editable error for unsupported content. Tabs and disclosures work offline. OpenUI blocks cannot run scripts, request external data or call tools. The source remains ordinary Markdown through sync, export and offline edits.
+The web and Electron editors parse OpenUI Lang and render cards, tags, metrics, tabs, tables, callouts, steps, and bar and line charts with the [OpenUI React component library](https://www.openui.com/docs/build-agents/ui-generation). Mu bundles the components and light theme locally. Existing note signatures still work.
+
+For a flowchart with automatic layout and visible edge labels, use `Diagram`. For a system overview, use `Architecture` with ordered `Layer` rows of typed `Service` nodes. Both Mu extensions use `DiagramEdge` and support up to 32 nodes and 64 connections per graph. The catalog lists supported service icons and argument types. For example:
+
+```openui
+root = Architecture("Event delivery", [ingress, storage], [write, notify])
+ingress = Layer("Ingress", [Service("api", "API", "api")])
+storage = Layer("Data", [Service("db", "PostgreSQL", "database"), Service("bus", "Kafka", "event")])
+write = DiagramEdge("api", "db", "Commit transaction")
+notify = DiagramEdge("db", "bus", "Outbox events")
+```
+
+Each block has a 16,384 UTF-16 code unit source limit. The server checks the input format and revision. The editor validates the component tree and shows an editable error for unsupported content. Tabs and disclosures work offline. OpenUI blocks cannot run scripts, request external data or call tools. The source remains ordinary Markdown through sync, export and offline edits.
 
 ## Keyboard shortcuts
 

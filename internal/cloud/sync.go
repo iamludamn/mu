@@ -66,6 +66,9 @@ func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateF
 		if err != nil {
 			return err
 		}
+		if err := recoverWrites(tx, bucket, m.Notes); err != nil {
+			return err
+		}
 		return b.ForEach(func(k, v []byte) error { base[string(k)] = string(v); return nil })
 	})
 	if err != nil {
@@ -202,6 +205,11 @@ func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, 
 	}
 	// If a deletion races an edit, keep the edit on both sides.
 	if remote == base || (remote == "" && local != nil && localRev != base) {
+		// Only journal exact local snapshots. A merge produced below has
+		// never been on disk and must not be mistaken for our local base.
+		if err := state.stage(name, base, localRev); err != nil {
+			return nil, "", err
+		}
 		if err := c.change(ctx, name, m.Workspace, remote, local); err != nil {
 			return nil, "", err
 		}

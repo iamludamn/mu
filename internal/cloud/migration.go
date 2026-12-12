@@ -48,7 +48,11 @@ func (c *Client) checkMigration(tx *bolt.Tx, workspace string, target []byte) er
 			return errors.New("no local checkpoint matches the previous server and workspace")
 		}
 	}
-	for _, keys := range [][2][]byte{{source, target}, {ancestorBucket(source), ancestorBucket(target)}} {
+	for _, keys := range [][2][]byte{
+		{source, target},
+		{ancestorBucket(source), ancestorBucket(target)},
+		{pendingBucket(source), pendingBucket(target)},
+	} {
 		src := tx.Bucket(keys[0])
 		if src == nil {
 			continue

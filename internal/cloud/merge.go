@@ -162,6 +162,11 @@ func (s syncCheckpoint) save(name, previous string, body *string) error {
 		}
 	}
 	return s.db.Update(func(tx *bolt.Tx) error {
+		if pending := tx.Bucket(pendingBucket(s.bucket)); pending != nil {
+			if err := pending.Delete(key); err != nil {
+				return err
+			}
+		}
 		ancestors, err := tx.CreateBucketIfNotExists(ancestorBucket(s.bucket))
 		if err != nil {
 			return err

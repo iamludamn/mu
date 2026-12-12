@@ -87,6 +87,7 @@ export function createBrowserSync(localRPC) {
 
   async function reconcile(config, remote) {
     const prefix = 'base:' + config.Workspace + ':';
+    const uploads = 'pending:' + config.Workspace + ':';
     const base = new Map(Object.entries(await localRPC('sync.list', {prefix})));
     const local = new Map((await localRPC('sync.files')).map(entry => [entry.Path, entry.Modified]));
     for (const path of known.keys()) if (!local.has(path)) known.delete(path);
@@ -95,6 +96,19 @@ export function createBrowserSync(localRPC) {
       await set(prefix + path, rev);
       if (rev === null) base.delete(path); else base.set(path, rev);
     };
+
+    // A reload or lost response can leave an accepted write unconfirmed.
+    // Resolve it before interpreting an old upload as a competing edit.
+    const attempts = new Map(Object.entries(await localRPC('sync.list', {prefix:uploads})));
+    for (const [path, {previous, sent}] of attempts) {
+      const current = remote.get(path) ?? null;
+      if ((base.get(path) ?? null) === previous) {
+        if (current === previous) continue; // A delayed request could still commit.
+        if (sent.includes(current)) await checkpoint(path, current);
+      }
+      await set(uploads + path, null);
+      attempts.delete(path);
+    }
 
     // The server accepts case-only renames as one transaction, including all
     // files moved by a change to a folder's spelling.
@@ -143,8 +157,12 @@ export function createBrowserSync(localRPC) {
       } else if (cloud === previous || (!cloud && rev && rev !== previous)) {
         if (bytes && bytes.length > maxBytes) throw Error(path + ' exceeds the cloud limit of 16 MiB.');
         const headers = cloud ? {'If-Match':'"' + cloud + '"'} : {'If-None-Match':'*'};
+        const prior = attempts.get(path);
+        const sent = prior?.previous === previous ? prior.sent : [];
+        if (!sent.includes(rev)) await set(uploads + path, {previous, sent:[...sent, rev]});
         await request(config, route, text === null ? 'DELETE' : 'PUT', headers, bytes);
         await checkpoint(path, rev);
+        await set(uploads + path, null);
         pushed++;
       } else {
         const incoming = cloud ? await download(config, route, cloud) : null;

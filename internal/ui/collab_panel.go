@@ -17,8 +17,8 @@ const (
 
 var (
 	collabIcon  = glyph(`<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M14 5v14"/>`)
-	collabInk   = ui.Hex("#1D1E21")
-	collabMuted = ui.Hex("#8E9096")
+	collabInk   = ui.Hex("#1E1E1E")
+	collabMuted = ui.Hex("#686868")
 	sheetSlide  = ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
 )
 
@@ -232,13 +232,13 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 		ui.Text(c, stamp).FontSize(10.5).FontWeight(500).TextColor(stampInk)
 		switch ev.Kind {
 		case collab.KindUpdate:
-			ink, weight := ui.Hex("#3B3D42"), 400
+			ink, weight := ui.Hex("#3D3D3D"), 400
 			if active {
 				ink, weight = collabInk, 500
 			}
 			ui.Text(c, ev.Summary).FontSize(12.5).FontWeight(weight).TextColor(ink).MinWidth(0)
 		case collab.KindComment:
-			ink := ui.Hex("#4B4D53")
+			ink := ui.Hex("#4D4D4D")
 			if ev.Author == collab.AuthorUser {
 				ink = collabInk
 				if ev.Quote != "" {

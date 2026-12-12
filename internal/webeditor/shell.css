@@ -8,20 +8,22 @@
 html { background: #fff; color-scheme: only light }
 .mu-startup-error { margin: calc(var(--mygo-titlebar-height, 0px) + 16px) 16px; font: 13px/1.4 system-ui, sans-serif }
 .mu-app {
-  --mu-shell: #f1f2f5; --mu-canvas: #f9f9fb; --mu-surface: #fff; --mu-soft: #f4f5f8;
-  --mu-ink: #1d1e25; --mu-secondary: #50535e; --mu-muted: #696d79; --mu-prose: #39393e;
-  --mu-line: #e0e2e8; --mu-border-strong: #bec2cd; --mu-hover: #2021350e;
-  --accent: #4658d6; --mu-focus: #4053c6; --mu-tint: #4d60dd1c; --mu-danger: #b43942;
-  --mu-action: #22232b; --mu-action-text: #fff;
-  --mu-shadow: 0 14px 44px #17192c13, 0 2px 7px #17192c0b;
+  --mu-shell: #f1f1f1; --mu-canvas: #fafafa; --mu-surface: #fff; --mu-soft: #f5f5f5;
+  --mu-ink: #1e1e1e; --mu-secondary: #525252; --mu-muted: #686868; --mu-prose: #393939;
+  --mu-line: #e3e3e3; --mu-border-strong: #c2c2c2; --mu-hover: #0000000d;
+  --accent: #242424; --mu-focus: var(--accent); --mu-tint: #00000012; --mu-danger: #b43942;
+  --mu-action: var(--accent); --mu-action-text: #fff;
+  --mu-shadow: 0 14px 44px #00000013, 0 2px 7px #0000000b;
   --mu-ease: cubic-bezier(.2,.75,.25,1); --mu-zoom: 1;
   position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  color: var(--mu-ink); background: var(--mu-shell);
+  color: var(--mu-ink); background: var(--mu-shell); accent-color: var(--accent);
   font: 13px/1.4 system-ui, -apple-system, sans-serif; overflow: hidden;
 }
 .mu-app *, .mu-app *::before, .mu-app *::after { box-sizing: border-box }
 .mu-app [hidden] { display: none !important }
 :where(.mu-app) :is(button,input,select) { color: inherit; font: inherit }
+::selection { background: #00000029 }
+input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 .mu-app button { cursor: pointer }
 .mu-app button:disabled { opacity: .5; cursor: default }
 :where(.mu-app) :is(button,.mu-search,.mu-palette) svg {
@@ -184,7 +186,7 @@ html { background: #fff; color-scheme: only light }
   padding:24px; width:min(422px,calc(94vw / var(--mu-zoom))); max-height:calc(90dvh / var(--mu-zoom));
   overflow:auto; overflow-wrap:anywhere; border-radius:17px;
 }
-:is(.mu-dialog,.mu-collab-dialog)::backdrop { background:#13162442; backdrop-filter:blur(3px) }
+:is(.mu-dialog,.mu-collab-dialog)::backdrop { background:#10101042; backdrop-filter:blur(3px) }
 :is(.mu-dialog,.mu-collab-dialog) h2 { margin:0; font-size:19px; font-weight:640; letter-spacing:-.025em }
 :is(.mu-dialog,.mu-collab-dialog) form { display:grid; grid-template-columns:minmax(0,1fr); gap:15px }
 :is(.mu-dialog,.mu-collab-dialog) form p { margin:0; color:var(--mu-secondary); line-height:1.55 }

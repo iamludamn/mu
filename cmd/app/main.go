@@ -78,7 +78,7 @@ func run(dir string, useProfileFolder bool, mode clientMode, listen string) erro
 			Page:  mygo.PageOptions{TrustedOrigins: []string{origin.Scheme + "://" + origin.Host}},
 			Title: "Mu", Width: width, Height: height, MinWidth: min(440, width), MinHeight: min(360, height),
 			DisableResize: waylandHint, AutoHideMenuBar: true,
-			BackgroundColor: "#EEEEEF", URL: host.URL,
+			BackgroundColor: "#F1F1F1", URL: host.URL,
 		})
 		window.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
 			if strings.SplitN(e.URL, "#", 2)[0] != host.URL {

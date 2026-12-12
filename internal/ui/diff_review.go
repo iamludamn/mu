@@ -188,7 +188,7 @@ func diffText(c *ui.Context, text string, ink ui.Color) ui.Element {
 
 func (a *App) diffHunk(c *ui.Context, block diffBlock, index int) {
 	active := index == a.diff.index
-	rail := ui.RGBA(24, 24, 27, 36)
+	rail := ui.RGBA(24, 24, 24, 36)
 	if active {
 		rail = collabInk
 	}
@@ -199,7 +199,7 @@ func (a *App) diffHunk(c *ui.Context, block diffBlock, index int) {
 	}
 	hunk.Children(func() {
 		for _, text := range block.before {
-			diffText(c, text, ui.Hex("#9C9DA3")).Strikethrough()
+			diffText(c, text, ui.Hex("#757575")).Strikethrough()
 		}
 		for _, text := range block.after {
 			diffText(c, text, collabInk)

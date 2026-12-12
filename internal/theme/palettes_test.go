@@ -19,7 +19,18 @@ func TestClassicLightTextContrast(t *testing.T) {
 	for _, style := range s.Editor.Tokens {
 		checkContrast(t, "Classic light editor", style.Color, s.UI.Background)
 	}
+}
 
+func TestClassicNeutralControls(t *testing.T) {
+	s := Classic
+	for name, color := range map[string]ui.Color{
+		"accent": s.UI.Accent, "focus": s.UI.Focus, "selection": s.UI.Selection,
+		"cursor": s.Editor.Cursor, "link": s.Editor.Tokens[editor.TokenLink].Color,
+	} {
+		if color.R != color.G || color.G != color.B || color.A == 0 {
+			t.Errorf("%s should use a visible neutral color, got %v", name, color)
+		}
+	}
 }
 
 func checkContrast(t *testing.T, name string, ink, surface ui.Color) {

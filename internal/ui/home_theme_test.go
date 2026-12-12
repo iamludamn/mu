@@ -22,7 +22,7 @@ func TestClassicLibraryLayers(t *testing.T) {
 			t.Fatal("missing portrait card", card)
 		}
 		pixels := tt.Image()
-		if got := pixels.RGBAAt(2, 300); got != (color.RGBA{238, 238, 239, 255}) {
+		if got := pixels.RGBAAt(2, 300); got != (color.RGBA{241, 241, 241, 255}) {
 			t.Fatalf("width %d canvas = %v", width, got)
 		}
 		if got := pixels.RGBAAt(int(card.X+card.W)-10, int(card.Y+card.H)-5); got != (color.RGBA{255, 255, 255, 255}) {

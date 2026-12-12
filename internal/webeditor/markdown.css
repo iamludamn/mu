@@ -8,8 +8,8 @@
 @media (height < 540px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
 
 .cm-editor .cm-content {
-  --mu-code-key: #6d28d9; --mu-code-type: #0369a1;
-  --mu-code-string: #0f766e; --mu-code-var: #9a3412;
+  --mu-code-key: #642d45; --mu-code-type: #504634;
+  --mu-code-string: #49602f; --mu-code-var: #9a3412;
   color: var(--mu-prose);
   font-family:
     'Mu Sans',

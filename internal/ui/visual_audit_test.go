@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/iamludamn/mu/internal/collab"
-	"github.com/iamludamn/mu/internal/theme"
 )
 
 type visualFrame struct {
@@ -152,17 +152,22 @@ func TestVisualAuditInactiveCaret(t *testing.T) {
 			x, y := float64(body.X+row.X), float64(body.Y+row.Y)
 			region := image.Rect(int(math.Floor(x))-2, int(math.Ceil(y))+1, int(math.Ceil(x))+2, int(math.Floor(y+float64(row.H)))-1)
 			caretRows := func(frame *image.RGBA) int {
-				var count int
-				for y := region.Min.Y; y < region.Max.Y; y++ {
-					for x := region.Min.X; x < region.Max.X; x++ {
+				// A caret is a continuous vertical stroke, even at 65% opacity
+				// on blur. Scattered dark pixels from nearby glyphs don't count.
+				longest := 0
+				for x := region.Min.X; x < region.Max.X; x++ {
+					run := 0
+					for y := region.Min.Y; y < region.Max.Y; y++ {
 						c := frame.RGBAAt(x, y)
-						if int(c.B)-int(c.R) > 50 {
-							count++
-							break
+						if max(c.R, c.G, c.B) <= 150 {
+							run++
+							longest = max(longest, run)
+						} else {
+							run = 0
 						}
 					}
 				}
-				return count
+				return longest
 			}
 			if caretRows(active) < region.Dy()*3/4 {
 				o.fail("active caret missing", region, active)
@@ -667,18 +672,24 @@ func TestVisualAuditCompactCodePill(t *testing.T) {
 	pill := p.decoration.codePills[0]
 	o := &visualOracle{t: t, app: a, tt: tt}
 	painted := tt.Image()
-	// A compact pill is a replacement widget. Isolate its fill by color on
-	// this otherwise white page; the text remains available to the ink test.
-	control := tt.Image()
-	fill := theme.Classic.UI.SurfaceHover
-	for y := 0; y < control.Rect.Max.Y; y++ {
-		for x := 0; x < control.Rect.Max.X; x++ {
-			c := control.RGBAAt(x, y)
-			if c.R == fill.R && c.G == fill.G && c.B == fill.B {
-				control.SetRGBA(x, y, color.RGBA{255, 255, 255, 255})
+	// Render the same widget without its fill. Matching pixels by color also
+	// erases antialiased text and list markers when the palette is neutral.
+	marks := p.state.Replacements()
+	for i, mark := range marks {
+		if mark.Start == pill.start && mark.End == pill.end && mark.Content != nil {
+			marks[i].Content = func(c *ui.Context, e ui.Element, r editor.Replacement) {
+				original := c.Theme()
+				control := *original
+				control.SurfaceHover = control.Background
+				c.SetTheme(&control)
+				defer c.SetTheme(original)
+				mark.Content(c, e, r)
 			}
 		}
 	}
+	p.state.SetReplacements(marks)
+	tt.Frame()
+	control := tt.Image()
 	o.inkBound(control, painted, pill.start, pill.end, 1, inlineCodePad+3)
 }
 

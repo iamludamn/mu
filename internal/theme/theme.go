@@ -42,19 +42,20 @@ type Scheme struct {
 }
 
 var (
-	Shell    = ui.Hex("#EEEEEF")
-	Hairline = ui.Hex("#DFE0E3")
+	Shell    = ui.Hex("#F1F1F1")
+	Hairline = ui.Hex("#E3E3E3")
 	Classic  = classicScheme()
 )
 
 func classicScheme() Scheme {
 	t := ui.LightTheme()
-	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#FFFFFF"), ui.Hex("#F2F3F5"), ui.Hex("#F2F3F5")
-	t.SurfacePressed = ui.Hex("#E5E6E8")
-	t.Text, t.TextMuted, t.Border = ui.Hex("#1E1E24"), ui.Hex("#555960"), ui.Hex("#D8DADF")
-	t.Accent, t.AccentText, t.Focus = ui.Hex("#18181B"), ui.Hex("#FFFFFF"), ui.Hex("#1D4ED8")
+	t.Background, t.Surface, t.SurfaceHover = ui.Hex("#FFFFFF"), ui.Hex("#F5F5F5"), ui.Hex("#F5F5F5")
+	t.SurfacePressed = ui.Hex("#E6E6E6")
+	t.Text, t.TextMuted, t.Border = ui.Hex("#1E1E1E"), ui.Hex("#525252"), ui.Hex("#DADADA")
+	t.Accent, t.AccentText = ui.Hex("#242424"), t.Background
+	t.Focus = t.Accent
 	t.AccentHover, t.AccentPressed = t.Accent, t.Accent
-	return finishScheme(t, ui.Hex("#6D28D9"), ui.Hex("#0369A1"), ui.Hex("#0F766E"), ui.Hex("#9A3412"))
+	return finishScheme(t, ui.Hex("#642D45"), ui.Hex("#504634"), ui.Hex("#49602F"), ui.Hex("#9A3412"))
 }
 
 func finishScheme(t *ui.Theme, keyword, kind, call, value ui.Color) Scheme {
@@ -83,6 +84,7 @@ func finishScheme(t *ui.Theme, keyword, kind, call, value ui.Color) Scheme {
 	e.Tokens[editor.TokenComment] = editor.TokenStyle{Color: t.TextMuted, Italic: true}
 	e.Tokens[editor.TokenDeleted] = editor.TokenStyle{Color: t.Text}
 	e.Cursor = t.Focus
+	e.Info, e.Modified = t.TextMuted, t.Accent
 	e.Match, e.CurrentMatch = t.Focus.Alpha(0.12), t.Focus.Alpha(0.22)
 	e.Occurrence, e.MatchingBracket = ui.Color{}, ui.Color{}
 	return Scheme{UI: t, Editor: e}

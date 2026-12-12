@@ -161,7 +161,7 @@ func TestNoteLayers(t *testing.T) {
 				}
 			}
 			pixels := tt.Image()
-			if got := pixels.RGBAAt(2, 300); got != (color.RGBA{238, 238, 239, 255}) {
+			if got := pixels.RGBAAt(2, 300); got != (color.RGBA{241, 241, 241, 255}) {
 				t.Fatalf("shell = %v", got)
 			}
 			if got := pixels.RGBAAt(int(sheet.X)+12, 300); got != (color.RGBA{255, 255, 255, 255}) {
@@ -332,7 +332,7 @@ func TestOutlineTicksAndHeadingHover(t *testing.T) {
 	active, _ := tt.Find("Bridge")
 	inactive, _ := tt.Find("Ferry")
 	x, y := int(active.X)+1, int(active.Y+active.H/2)
-	shell := color.RGBA{238, 238, 239, 255}
+	shell := color.RGBA{241, 241, 241, 255}
 	if pixels.RGBAAt(x, y).R >= 100 || pixels.RGBAAt(x+1, y).R >= 100 ||
 		pixels.RGBAAt(x+2, y) != shell || pixels.RGBAAt(x, y-7) != shell ||
 		pixels.RGBAAt(x, int(inactive.Y+inactive.H/2)) != shell ||

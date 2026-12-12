@@ -101,7 +101,7 @@ func (a *App) documentOutline(c *ui.Context, width, progress float32) {
 		Opacity(progress).IgnoreInput(!a.sidebarOpen).AccessHidden(!a.sidebarOpen).Children(func() {
 		bar := c.TitleBar()
 		ui.Box(c).Height(max(28, bar.Height, bar.Bottom)).Shrink(0).DragWindow()
-		ui.Text(c, "OUTLINE").FontSize(10).FontWeight(600).TextColor(ui.Hex("#8A8E96")).
+		ui.Text(c, "OUTLINE").FontSize(10).FontWeight(600).TextColor(ui.Hex("#686868")).
 			Padding(2, 16, 8, 16).Shrink(0)
 
 		active := p.activeHeading()
@@ -110,7 +110,7 @@ func (a *App) documentOutline(c *ui.Context, width, progress float32) {
 			start = 1
 			button := a.outlineButton(c, p.headings[0]).FillWidth().Shrink(0).
 				Height(a.layout.target(26)).Margin(0, 8, 0, 8).Padding(0, 8, 0, 8)
-			a.outlineLabel(c, button, p.headings[0].title, active == 0, 12.5, 600, ui.Hex("#2B2D33"))
+			a.outlineLabel(c, button, p.headings[0].title, active == 0, 12.5, 600, ui.Hex("#2B2B2B"))
 			ui.Box(c).Height(1).Shrink(0).Background(t.Text.Alpha(.06)).Margin(4, 16, 8, 16)
 		}
 		if start == 0 || start < len(p.headings) {
@@ -136,15 +136,15 @@ func (a *App) outlineTitles(c *ui.Context, headings []documentHeading, active in
 		ui.List(c, &a.page.outlineScroll, len(headings), func(i int) {
 			h := headings[i]
 			left, size, weight := float32(8), float32(12.5), 500
-			ink, gap := ui.Hex("#2B2D33"), float32(10)
+			ink, gap := ui.Hex("#2B2B2B"), float32(10)
 			switch max(0, h.level-treeBase) {
 			case 0:
 			case 1:
-				left, size, weight, ink, gap = 20, 12, 400, ui.Hex("#555960"), 1
+				left, size, weight, ink, gap = 20, 12, 400, ui.Hex("#555555"), 1
 			case 2:
-				left, size, weight, ink, gap = 32, 12, 400, ui.Hex("#6C7078"), 1
+				left, size, weight, ink, gap = 32, 12, 400, ui.Hex("#646464"), 1
 			default:
-				left, size, weight, ink, gap = 42, 11.5, 400, ui.Hex("#7A7E87"), 1
+				left, size, weight, ink, gap = 42, 11.5, 400, ui.Hex("#686868"), 1
 			}
 			if i == 0 {
 				gap = 0

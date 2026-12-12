@@ -65,7 +65,7 @@ func run() error {
 	mygo.App.SetLanguages("en")
 	mygo.Theme.SetSource(mygo.ThemeLight)
 	mygo.App.WhenReady(func() {
-		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mu", BackgroundColor: "#EEEEEF", Content: ui.View(func(c *ui.Context) {
+		win = mygo.NewWindow(mygo.WindowOptions{Title: "Mu", BackgroundColor: "#F1F1F1", Content: ui.View(func(c *ui.Context) {
 			app.View(c)
 			if err := persist(); err != nil {
 				global.Get("console").Call("warn", err.Error())

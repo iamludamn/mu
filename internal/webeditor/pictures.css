@@ -4,12 +4,13 @@
   margin: auto; padding: 0; border: 0; background: transparent; color: white; overflow: visible;
   font: 13px system-ui, sans-serif;
 }
-.mu-picture::backdrop { background: rgb(18 18 22 / 76%) }
+.mu-picture::backdrop { background: rgb(18 18 18 / 76%) }
 .mu-picture img {
   display: block;
   max-width: min(var(--mu-preview-width), calc(var(--mu-preview-height) * var(--mu-image-ratio, 1)));
   height: auto; border-radius: 8px; background: white; box-shadow: 0 12px 36px rgb(0 0 0 / 32%);
 }
+.mu-picture button:focus-visible { outline: 2px solid white; outline-offset: 2px }
 .mu-picture button { border: none; color: white; background: rgb(255 255 255 / 12%); cursor: pointer }
 .mu-picture-close {
   display: grid; place-items: center; position: fixed; top: 12px; right: 12px;

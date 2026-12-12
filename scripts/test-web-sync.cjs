@@ -129,6 +129,15 @@ async function checkLibrary(browser, origin) {
     await sample.locator('.mu-preview pre').waitFor();
     assert.equal(await page.locator('.mu-date-heading').count(), 0);
     assert.equal(await page.locator('.mu-library button[aria-label="List"], .mu-library button[aria-label="Cards"]').count(), 0);
+    await search.focus();
+    const colors = await sample.locator('svg').first().evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.color, style.backgroundColor, style.accentColor, getComputedStyle(document.querySelector('.mu-search')).borderTopColor];
+    });
+    for (const color of colors) {
+      const [r, g, b] = color.match(/\d+/g).map(Number);
+      assert.ok(r === g && g === b, 'Expected neutral library and focus colors, got ' + color);
+    }
     const restored = await sample.boundingBox();
     assert.ok(Math.abs(restored.width / restored.height - .8) < .01);
     const background = () => page.locator('.mu-card').evaluate(el => getComputedStyle(el).backgroundColor);

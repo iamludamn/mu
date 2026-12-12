@@ -66,9 +66,11 @@ async function checkLibrary(browser, origin) {
     await create.waitFor();
     const controls = await page.locator('.mu-library button:visible').evaluateAll(items =>
       items.map(el => el.getAttribute('aria-label')));
-    assert.deepEqual(controls, ['Cloud sync', 'Settings', 'Filter by folder', 'Sort notes', 'New note']);
-    const search = page.getByRole('searchbox');
+    assert.deepEqual(controls, ['Filter by folder', 'Sort notes', 'Cloud sync', 'Settings', 'New note']);
+    const search = page.getByRole('searchbox', {name:'Search notes by name or text'});
     const compactSearch = await search.boundingBox(), compactFolder = await button('Filter by folder').boundingBox();
+    const compactSettings = await button('Settings').boundingBox();
+    assert.ok(compactSettings.y + compactSettings.height < compactSearch.y, 'Phone utilities sit above search');
     assert.ok(compactSearch.x + compactSearch.width < compactFolder.x && compactFolder.y < compactSearch.y + compactSearch.height);
     await button('Settings').tap();
     await item('Keyboard sound').waitFor();
@@ -96,20 +98,27 @@ async function checkLibrary(browser, origin) {
     assert.ok(single.y + single.height < next.y && single.x === next.x &&
       Math.abs(320 - single.width - 2 * single.x) < 1, 'A single column fills the narrowest screen evenly');
     await page.setViewportSize({width:1200, height:830});
+    await page.locator('.mu-wordmark').evaluate(img => img.decode());
     const wide = await page.locator('.mu-library').evaluate(root => {
       const rect = selector => root.querySelector(selector).getBoundingClientRect();
       const logo = rect('.mu-wordmark'), settings = rect('[aria-label="Settings"]');
-      const search = rect('.mu-search');
+      const search = rect('.mu-search'), cloud = rect('[aria-label="Cloud sync"]');
       const folder = rect('[aria-label="Filter by folder"]'), sort = rect('[aria-label="Sort notes"]');
-      const first = rect('.mu-new-note'), note = rect('.mu-card');
+      const first = rect('.mu-new-note'), note = rect('.mu-card'), grid = rect('.mu-card-grid');
+      const row = [logo, search, folder, sort, cloud, settings];
       return {
-        header: logo.x === first.x && logo.right < settings.left && settings.bottom < search.top,
-        toolbar: search.right <= folder.left && folder.right <= sort.left && sort.right === settings.right,
+        header: logo.x === first.x && settings.right === grid.right &&
+          Math.abs(search.x + search.width / 2 - (grid.x + grid.width / 2)) < 1,
+        toolbar: row.every((box, i) => Math.abs(box.y + box.height / 2 - (search.y + search.height / 2)) < 1 &&
+          (!i || row[i - 1].right < box.left)),
         grid: first.y === note.y && first.right < note.x && Math.abs(first.width - note.width) < 1,
         columns: getComputedStyle(root.querySelector('.mu-card-grid')).gridTemplateColumns.split(' ').length,
       };
     });
     assert.deepEqual(wide, {header:true, toolbar:true, grid:true, columns:5});
+    await page.locator('.mu-search svg').tap();
+    assert.ok(await search.evaluate(el => document.activeElement === el), 'The magnifier focuses search');
+    await search.blur();
     await page.setViewportSize({width:390, height:844});
     assert.equal(await sample.locator('.mu-preview pre').innerText(), 'go test ./...');
     assert.equal(await sample.evaluate(el => el.firstChild === el.querySelector(".mu-card-title")), true,

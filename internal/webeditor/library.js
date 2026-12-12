@@ -68,21 +68,21 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   const cloud = actionButton("Cloud sync", "cloud", () => run("cloud"));
   const settings = actionButton("Settings", "settings", () => settingsMenu(settings));
   settings.setAttribute("aria-haspopup", "menu");
-  header.append(logo, node("span", "mu-spacer"));
-  if (actions.cloud) header.append(cloud);
-  header.append(settings);
+  const utilities = node("div", "mu-library-utilities");
+  if (actions.cloud) utilities.append(cloud);
+  utilities.append(settings);
 
   const filters = node("div", "mu-filters");
   const searchLabel = node("label", "mu-search");
   const search = node("input");
   search.type = "search";
-  search.placeholder = "Search names or text";
-  search.setAttribute("aria-label", search.placeholder);
+  search.placeholder = "Search notes";
+  search.setAttribute("aria-label", "Search notes by name or text");
   search.autocomplete = "off";
   const filterBy = path => run("search", search.value, path);
   search.addEventListener("input", () => filterBy(model.folder));
   searchLabel.append(icon("search"), search);
-  const folder = actionButton("Filter by folder", "filter", () => {
+  const folder = actionButton("Filter by folder", "folder", () => {
     const current = model.folder;
     const rows = ["", ...model.folders].map(path => [path || "All folders", () => filterBy(path), path === current]);
     rows.push(null, ["New folder", () => pathForm("newFolder", current)]);
@@ -96,7 +96,10 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   ]));
   folder.setAttribute("aria-haspopup", "menu");
   sort.setAttribute("aria-haspopup", "menu");
-  filters.append(searchLabel, folder, sort);
+  filters.append(folder, sort);
+  const tools = node("div", "mu-library-tools");
+  tools.append(filters, utilities);
+  header.append(logo, searchLabel, tools);
   const folderChip = actionButton("Clear folder filter", null, () => filterBy(""));
   folderChip.className = "mu-folder-chip";
   const notes = node("div", "mu-notes");
@@ -104,7 +107,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   const newNote = actionButton("New note", "plus", () => run("newNote"));
   newNote.className = "mu-new-note";
   newNote.title += " (" + shortcut("N") + ")";
-  body.append(header, filters, folderChip, notes);
+  body.append(header, folderChip, notes);
   element.append(node("div", "mu-library-top mu-drag"), body);
 
   function updateCloud(state = {}) {

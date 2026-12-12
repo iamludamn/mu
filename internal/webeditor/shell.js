@@ -53,7 +53,7 @@ export function createShell(root, actions) {
     share.setAttribute("aria-busy", "true");
     setShare("cloud", "Syncing…");
     try {
-      await actions.share();
+      if (!await copyText(actions.shareReference())) { resetShare(); return; }
       setShare("check", "Copied");
       copyTimer = setTimeout(resetShare, 1800);
     } catch (error) {
@@ -335,6 +335,44 @@ export function createShell(root, actions) {
     const r = element.getBoundingClientRect();
     return event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
   }
+  async function copyText(value) {
+    // Start the browser write during the click. Its payload is released only
+    // after the save and revision checks succeed. Observe early denials even
+    // while the share is still being prepared.
+    let pending;
+    if (!window.muDesktop && typeof value !== "string" && navigator.clipboard?.write && window.ClipboardItem) {
+      const data = value.then(text => new Blob([text], {type:"text/plain"}));
+      data.catch(() => {}); // A denied request may never consume the blob.
+      try {
+        pending = navigator.clipboard.write([new ClipboardItem({"text/plain":data})]).then(() => true, () => false);
+      } catch { /* Older browsers only accept immediate clipboard data. */ }
+    }
+    const text = await value; // Preserve preparation errors, including stale revisions.
+    if (await pending) return true;
+    try {
+      if (window.muDesktop) await window.muDesktop.copyText(text);
+      else await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const dialog = makeModal("Copy manually");
+      const form = node("form");
+      const field = node("textarea", "mu-copy-text");
+      field.readOnly = true;
+      field.value = text;
+      field.rows = text.includes("\n") ? 7 : 2;
+      field.setAttribute("aria-label", "Text to copy");
+      const buttons = node("footer");
+      buttons.append(actionButton("Close", null, closeModal));
+      form.append(node("h2", "", "Copy manually"),
+        node("p", "", "Automatic copy was blocked. Select the text and press " + shortcut("C") + " to copy it."),
+        field, buttons);
+      dialog.append(form);
+      dialog.showModal();
+      field.focus();
+      field.select();
+      return false;
+    }
+  }
   function confirmMove(path, to) {
     const dialog = makeModal("Move note?");
     const form = node("form");
@@ -474,7 +512,7 @@ export function createShell(root, actions) {
         if (actions.importMarkdown) add("Import Markdown…", "", () => importPicker.click(), "document", "导入");
         if (!model.home) {
           if (actions.exportMarkdown) add("Export Markdown", "", () => run("exportMarkdown", model.current), "document", "下载 导出");
-          add(copyLabel, "", () => run("copyPath"), "copy", "复制路径 链接");
+          add(copyLabel, "", () => copyText(actions.noteLocation()).catch(showError), "copy", "复制路径 链接");
           add("Insert table", "", () => run("insertTable"), "compose", "表格 插入表格");
           add("Back to library", shortcut("["), () => run("home"), "home");
           add("Toggle outline sidebar", shortcut("⇧O"), toggleOutline, "outline");

@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, nativeTheme } = require('electron');
+const { app, BrowserWindow, clipboard, nativeTheme } = require('electron');
+const { createHash } = require('node:crypto');
 const { realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -38,8 +39,11 @@ async function checkStartup(configureSession, macWindowOptions, closeEditor) {
         ...macWindowOptions.webPreferences, preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: false },
     });
     const contents = win.webContents;
-    const launches = [];
-    configureSession(contents, url, async target => { launches.push(target); });
+    const launches = [], copies = [];
+    configureSession(contents, url, {
+      openBrowser: async target => { launches.push(target); },
+      writeText: async text => { copies.push(text); },
+    });
     await win.loadURL(url);
     await waitFor(contents, '!!document.querySelector(\'.cm-content[contenteditable="true"] .cm-line:last-child\') && typeof window.muFinishWindow === "function"');
     if (app.commandLine.hasSwitch('mu-capture-toolbar')) {
@@ -53,6 +57,7 @@ async function checkStartup(configureSession, macWindowOptions, closeEditor) {
       await checkLaunch(contents, launches, url + '#library');
       await checkNewNote(contents, launches, url);
       await checkLibrary(contents);
+      await checkBackgroundCopy(win, copies, dir);
     } finally {
       contents.debugger.detach();
     }
@@ -314,6 +319,46 @@ async function checkLibrary(contents) {
   await press('.mu-palette-results [aria-label="根目录新笔记"]');
   await waitFor(contents, 'document.querySelector(".cm-content")?.checkVisibility() && document.querySelector(".cm-content").innerText.includes("正文。")');
   console.log('PASS packaged library, command palette and Markdown card preview');
+}
+
+// The hidden window never has OS focus. Simulate a delayed cloud confirmation
+// and intercept only the final native call to avoid changing the user's clipboard.
+async function checkBackgroundCopy(win, copies, dir) {
+  const contents = win.webContents;
+  if (typeof clipboard.writeText !== 'function') throw Error('Missing native clipboard API.');
+  const name = '根目录新笔记.md';
+  const revision = createHash('sha256').update('# 根目录新笔记\n正文。').digest('hex');
+  await contents.executeJavaScript(`(() => {
+    const send = window.fetch;
+    window.fetch = async (url, init) => {
+      if (url === 'rpc' && JSON.parse(init.body).Op === 'cloud.share') {
+        window.fetch = send;
+        await new Promise(resolve => { window.releaseShare = resolve; });
+        return Response.json({Data:${JSON.stringify(revision)}});
+      }
+      return send(url, init);
+    };
+    document.querySelector('.mu-share').click();
+  })()`);
+  await waitFor(contents, 'typeof window.releaseShare === "function"');
+  win.blurWebView();
+  await waitFor(contents, '!document.hasFocus()');
+  await contents.executeJavaScript('window.releaseShare()');
+  await waitFor(contents, `!document.querySelector('.mu-share').disabled`);
+  const status = await contents.executeJavaScript(`document.querySelector('.mu-share').textContent`);
+  if (status !== 'Copied' || copies.length !== 1 || !copies[0].includes(JSON.stringify(name)) ||
+      !copies[0].includes(revision) || copies[0].includes(dir)) {
+    throw Error('Background share did not copy the verified MCP reference.');
+  }
+  await key(contents, 'k', 75, 4);
+  await waitFor(contents, `!!document.querySelector('.mu-palette-results [aria-label="Copy file path"]')`);
+  win.blurWebView();
+  await waitFor(contents, '!document.hasFocus()');
+  await contents.executeJavaScript(`document.querySelector('.mu-palette-results [aria-label="Copy file path"]').click()`);
+  const deadline = Date.now() + 3000;
+  while (copies.length < 2 && Date.now() < deadline) await delay(30);
+  if (copies[1] !== path.join(dir, name)) throw Error('Background path copy failed.');
+  console.log('PASS unfocused Share and Copy file path via the native clipboard bridge');
 }
 
 module.exports = { checkStartup };

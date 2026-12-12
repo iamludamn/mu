@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, Menu, nativeTheme, screen, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, Menu, nativeTheme, screen, shell } = require('electron');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,7 +29,10 @@ function windowBounds(area) {
   return { width, height, minWidth: Math.min(440, width), minHeight: Math.min(360, height) };
 }
 
-function configureSession(contents, url, openBrowser = target => shell.openExternal(target)) {
+function configureSession(contents, url, {
+  openBrowser = target => shell.openExternal(target),
+  writeText = text => clipboard.writeText(text),
+} = {}) {
   // Tahoe rounds standard AppKit windows to 16pt. Let the inset paper share
   // that center; full-screen windows use the notebook radius.
   if (mac && Number.parseInt(process.getSystemVersion(), 10) >= 26) {
@@ -37,9 +40,17 @@ function configureSession(contents, url, openBrowser = target => shell.openExter
   }
   const origin = new URL(url).origin;
   const isPage = raw => typeof raw === 'string' && raw.split('#', 1)[0] === url;
+  const fromEditor = event => event.senderFrame === contents.mainFrame && isPage(contents.getURL());
+  // Saving and verifying a share can outlast focus. Keep this a write-only
+  // operation scoped to the trusted editor, with no clipboard reads via IPC.
+  contents.ipc.handle('mu:copy-text', async (event, text) => {
+    if (!fromEditor(event) || typeof text !== 'string' || !text || text.length > 65536) {
+      throw Error('Invalid clipboard request.');
+    }
+    await writeText(text);
+  });
   contents.ipc.handle('mu:open-browser', async (event, kind, path) => {
-    if (event.senderFrame !== contents.mainFrame || !isPage(contents.getURL()) ||
-        !['note', 'folder'].includes(kind) || typeof path !== 'string') {
+    if (!fromEditor(event) || !['note', 'folder'].includes(kind) || typeof path !== 'string') {
       throw Error('Invalid notebook location.');
     }
     // The host's per-launch capability must stay on this exact loopback URL.
@@ -51,12 +62,12 @@ function configureSession(contents, url, openBrowser = target => shell.openExter
       throw Error('Could not open Mu in the default browser.');
     }
   });
-  const clipboard = (sender, permission) => sender === contents && isPage(sender.getURL()) &&
+  const allowClipboard = (sender, permission) => sender === contents && isPage(sender.getURL()) &&
     ['clipboard-read', 'clipboard-sanitized-write', 'clipboard-write'].includes(permission);
   contents.session.setPermissionCheckHandler((sender, permission, requestingOrigin) =>
-    clipboard(sender, permission) && URL.parse(requestingOrigin)?.origin === origin);
+    allowClipboard(sender, permission) && URL.parse(requestingOrigin)?.origin === origin);
   contents.session.setPermissionRequestHandler((sender, permission, reply, details) =>
-    reply(clipboard(sender, permission) && details.isMainFrame && isPage(details.requestingUrl)));
+    reply(allowClipboard(sender, permission) && details.isMainFrame && isPage(details.requestingUrl)));
   contents.on('will-frame-navigate', event => {
     if (!event.isMainFrame || !isPage(event.url)) event.preventDefault();
   });

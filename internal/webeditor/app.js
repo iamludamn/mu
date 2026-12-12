@@ -119,7 +119,7 @@ async function start() {
       await rpc('timeline.delete', {Path:path});
       await catalog.refresh(); render(); await updateSession();
     }),
-    async share() {
+    async shareReference() {
       // Only make the editor inert for the local save and title rename.
       const draft = await navigate(async () => {
         await finish();
@@ -136,15 +136,14 @@ async function start() {
         await refreshWorkspace();
         throw Error('The note changed while syncing. Check the latest version and share again.');
       }
-      const reference = [
+      return [
         '请通过 mu MCP 编辑这篇笔记，path = ' + JSON.stringify(path),
         '先用 read_note 读取，核对分享版本 ' + revision + '。',
         '用 write_note 写回完整 Markdown，带上读取到的 revision 和简短 summary。版本不一致时先核对差异，找不到时不要新建或改本地文件。',
       ].join('\n');
-      await navigator.clipboard.writeText(reference);
     },
-    copyPath: async () => navigator.clipboard.writeText(browserNotebook
-      ? new URL(noteHash(note.path), location.href).href : await rpc('store.notePath', {path:note.path})),
+    noteLocation: () => browserNotebook
+      ? new URL(noteHash(note.path), location.href).href : rpc('store.notePath', {path:note.path}),
     jump(line) {
       if (!note || line < 1 || line > note.view.state.doc.lines) return;
       note.view.dispatch({effects:EditorView.scrollIntoView(note.view.state.doc.line(line).from, {y:'start'})});

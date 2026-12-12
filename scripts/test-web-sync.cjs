@@ -474,7 +474,18 @@ async function runTest() {
     // Exercise the actual Share button without touching the user's clipboard.
     await page.addInitScript(() => {
       window.copies = [];
-      Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => window.copies.push(text)}});
+      Object.defineProperty(navigator, 'clipboard', {value:{
+        async write([item]) {
+          window.startedOnClick = window.event?.type === 'click';
+          const text = await (await item.getType('text/plain')).text();
+          if (window.blockCopy) throw new DOMException('Document is not focused.', 'NotAllowedError');
+          window.copies.push(text);
+        },
+        async writeText(text) {
+          if (window.blockCopy) throw new DOMException('Document is not focused.', 'NotAllowedError');
+          window.copies.push(text);
+        },
+      }});
     });
     await page.goto(webOrigin);
     await openCloud();
@@ -500,13 +511,26 @@ async function runTest() {
     const share = buttons('Share via Mu MCP');
     await share.click();
     await page.waitForFunction(() => window.copies.length === 1);
+    assert.equal(await page.evaluate(() => window.startedOnClick), true);
     const copied = await page.evaluate(() => window.copies[0]);
     const shared = await tool('read_note', {path:filename});
     assert.equal(shared.content, original);
     assert.ok(copied.includes(JSON.stringify(filename)) && copied.includes(shared.revision));
     assert.ok(copied.includes('read_note') && copied.includes('write_note'));
     assert.ok(!copied.includes(token) && !copied.includes(server) && !copied.includes(original));
-    console.log('PASS Share saves and resolves the final note name before copying the verified MCP reference');
+    await page.evaluate(() => { window.blockCopy = true; });
+    await share.click();
+    const manual = page.getByRole('dialog', {name:'Copy manually'});
+    const text = manual.getByRole('textbox');
+    await text.waitFor();
+    assert.equal(await text.inputValue(), copied);
+    assert.equal(await text.evaluate(el => el.selectionEnd - el.selectionStart), copied.length);
+    assert.equal(await page.evaluate(() => window.copies.length), 1);
+    assert.equal(await page.locator('.mu-share').textContent(), 'Share');
+    assert.equal(await page.locator('.mu-notice:visible').count(), 0);
+    await manual.getByRole('button', {name:'Close'}).click();
+    await page.evaluate(() => { window.blockCopy = false; });
+    console.log('PASS Share starts on click, copies the verified revision and offers manual copy on denial');
     await buttons('Back to library').click();
     await buttons(filename).waitFor();
     for (const selector of ['.mu-new-note', '.mu-card']) {

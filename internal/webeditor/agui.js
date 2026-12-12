@@ -8,6 +8,15 @@ import './agui.css'
 class OpenUIBlock extends WidgetType {
   constructor(source) { super(); this.source = source }
   eq(other) { return this.source === other.source }
+  // A replaced block otherwise gives the caret the height of the entire graph.
+  // The source button supplies a single line of height at the current zoom.
+  coordsAt(dom, pos) {
+    const block = dom.getBoundingClientRect()
+    const line = dom.lastElementChild.getBoundingClientRect()
+    const left = pos ? block.right : block.left
+    const top = pos ? line.top : block.top
+    return {left, right: left, top, bottom: top + line.height}
+  }
   toDOM(view) {
     const doc = view.dom.ownerDocument, el = doc.createElement('div')
     el.className = 'mu-agui'

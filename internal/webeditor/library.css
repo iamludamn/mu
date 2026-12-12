@@ -1,357 +1,143 @@
 .mu-library {
-  height: 100%; display: flex; flex-direction: column; background: var(--mu-canvas);
-  --top: calc(var(--mygo-titlebar-height, 0px) / var(--mu-zoom));
+  height: 100%; display: flex; flex-direction: column;
+  background: color-mix(in srgb, var(--mu-canvas) 55%, var(--mu-shell));
 }
-.mu-library-frame { zoom: var(--mu-zoom); flex: 1; min-height: 0; container: library / size; overflow: auto }
-.mu-library-layout {
-  --gutter: clamp(24px, 3.4cqi, 52px);
-  --top-gap: max(25px, var(--top));
-  display: grid; height: 100%; grid-template-columns: clamp(205px, 18.5cqi, 258px) minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "side header" "side filters" "side notes";
+.mu-library-top { flex: none; height: max(28px, var(--mygo-titlebar-height, 0px)) }
+.mu-library-body {
+  container: library / size; display: flex; flex: 1; flex-direction: column;
+  width: min(100%, 1144px); min-height: 0; margin: 0 auto; overflow: auto; zoom: var(--mu-zoom);
 }
-.mu-library::before {
-  content: ""; position: absolute; inset: 0 0 auto; height: var(--mygo-titlebar-height, 0px);
-  app-region: drag; -webkit-app-region: drag;
-}
-.mu-library-side {
-  grid-area: side; min-height: 0; display: flex; flex-direction: column; gap: 18px;
-  background: var(--mu-shell); border-inline-end: 1px solid var(--mu-line);
-}
-.mu-brand {
-  display: flex; align-items: center; flex: none; padding: var(--top-gap) 24px 0;
-  min-height: calc(38px + var(--top-gap));
-}
-.mu-wordmark { width: 56px; height: auto; pointer-events: none; user-select: none }
-[data-appearance="dark"] .mu-wordmark { filter: invert(1) }
-.mu-collections { flex: 1; min-height: 0; overflow: auto; padding: 6px 14px }
-.mu-collection, .mu-library-utilities .mu-icon-button {
-  width: 100%; height: 36px; border: 0; border-radius: 8px; justify-content: flex-start; padding: 0 10px;
-  display: flex; align-items: center; gap: 10px; background: transparent; text-align: start;
-}
-.mu-library .mu-collection, .mu-library-utilities .mu-icon-button { color: var(--mu-secondary); font-weight: 500 }
-.mu-collection span, .mu-library-utilities span, .mu-filters h1 span, .mu-card-folder span, .mu-excerpt {
-  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
-}
-.mu-collection small { margin-left: auto; font-size: 12px; font-weight: 450; color: var(--mu-muted); font-variant-numeric: tabular-nums }
-.mu-library-side button svg, .mu-library-utilities button svg { width: 17px; height: 17px; stroke-width: 1.7 }
-.mu-collection + .mu-collection, .mu-folder-row { margin-top: 2px }
-.mu-library .mu-collection:hover, .mu-library-utilities .mu-icon-button:hover { background: var(--mu-hover); color: var(--mu-ink) }
-.mu-library .mu-collection[aria-current] {
-  color: var(--mu-ink); background: var(--mu-surface); font-weight: 600;
-  box-shadow: 0 1px 3px #2223350b, 0 0 0 1px var(--mu-line);
-}
-.mu-collection[aria-current] svg { color: var(--accent) }
-.mu-folders-title {
-  display: flex; align-items: center; justify-content: space-between; margin: 24px 2px 5px 10px;
-  font-size: 12px; font-weight: 600; color: var(--mu-muted);
-}
-.mu-folder-row { position: relative }
-.mu-folder-row .mu-collection { padding-inline-start: calc(10px + var(--level) * 13px) }
-.mu-folder-row .mu-icon-button { position: absolute; right: 4px; top: 50%; translate: 0 -50%; opacity: 0; pointer-events: none }
-.mu-folder-row:is(:hover, :focus-within, :has([aria-expanded=true])) small { visibility: hidden }
-.mu-folder-row:is(:hover, :focus-within, :has([aria-expanded=true])) .mu-icon-button { opacity: 1; pointer-events: auto }
-.mu-library-utilities { padding: 0 14px 16px; display: flex; flex-direction: column; gap: 2px; flex: none }
-.mu-library-utilities::before { content: ""; height: 1px; background: var(--mu-line); margin: 0 8px 10px }
-.mu-library-utilities kbd { margin-left: auto; font: 12px system-ui, sans-serif; color: var(--mu-muted) }
-.mu-library-utilities .mu-connected, .mu-library-utilities .mu-sync-warning { position: relative }
-.mu-connected::after, .mu-sync-warning::after {
-  content: ""; width: 6px; height: 6px; border-radius: 50%; background: #209765;
-  position: absolute; left: 22px; top: calc(50% + 2px); box-shadow: 0 0 0 2px var(--mu-shell);
-}
-.mu-sync-warning::after { background: #dc7839 }
-.mu-syncing::after { background: var(--accent) }
+.mu-library-body > * { --gutter: 32px; margin-inline: var(--gutter) }
+.mu-library-header { display: flex; align-items: center; gap: 6px; min-height: 42px; margin-bottom: 22px; flex: none }
+.mu-wordmark { display: block; width: 64px; height: 32px; object-fit: contain; pointer-events: none }
+.mu-filters { display: flex; align-items: center; justify-content: flex-end; min-height: 46px; gap: 5px; margin-bottom: 12px; flex: none }
+.mu-library :is(.mu-library-header, .mu-filters) .mu-icon-button { color: var(--mu-secondary) }
+.mu-library :is(.mu-library-header, .mu-filters) button[aria-expanded=true] { background: var(--mu-hover); color: var(--mu-ink) }
+.mu-library-header .mu-icon-button svg, .mu-filters > .mu-icon-button svg { width: 16px; height: 16px; stroke-width: 1.75 }
+.mu-library .mu-library-header .mu-sync-warning { color: var(--mu-danger) }
 
-.mu-library-header {
-  grid-area: header; display: flex; align-items: center; gap: 12px; padding: var(--top-gap) var(--gutter) 0;
-}
 .mu-search {
-  grid-area: search; display: flex; align-items: center; gap: 9px; height: 38px; min-width: 0; width: min(360px, 54%);
-  padding: 0 10px 0 12px; border-radius: 10px; border: 1px solid var(--mu-line); background: var(--mu-surface);
-  color: var(--mu-muted); box-shadow: 0 1px 2px #11192a05; cursor: text; app-region: no-drag; -webkit-app-region: no-drag;
+  display: flex; align-items: center; width: 224px; min-width: 0; height: 34px; padding: 0 10px; gap: 7px;
+  background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 9px;
+  box-shadow: 0 1px 2px #11182706; color: var(--mu-muted); cursor: text;
 }
 .mu-search:hover { border-color: var(--mu-border-strong) }
-.mu-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--mu-tint) }
-.mu-library .mu-search > svg { width: 17px; height: 17px; stroke-width: 1.85 }
+.mu-search:focus-within { border-color: var(--mu-focus); box-shadow: 0 0 0 3px var(--mu-tint) }
 .mu-library .mu-search input {
-  width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: transparent;
-  color: var(--mu-ink); font-size: 13.5px; height: 100%;
+  width: 100%; height: 100%; min-width: 0; padding: 0; background: transparent; border: 0;
+  outline: none; color: var(--mu-ink); font-size: 13px;
 }
-.mu-search input::-webkit-search-cancel-button { display: none }
 .mu-search input::placeholder { color: var(--mu-muted) }
-.mu-search kbd {
-  min-width: 19px; height: 20px; display: grid; place-content: center;
-  border: 1px solid var(--mu-line); border-radius: 5px; font: 12px system-ui, sans-serif;
+.mu-library .mu-folder-chip {
+  align-self: start; flex: none; height: 28px; margin-block: -5px 8px; padding: 0 10px;
+  max-width: calc(100% - 2 * var(--gutter)); white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  border: 1px solid var(--mu-line); border-radius: 8px; background: var(--mu-surface); color: var(--mu-secondary); font-size: 12px;
 }
-.mu-search .mu-icon-button { width: 23px; height: 23px; border-radius: 50%; padding: 0 }
-.mu-search:focus-within kbd, .mu-search:has(input:not(:placeholder-shown)) kbd { display: none }
-.mu-create {
-  grid-area: create; justify-self: end; display: flex; height: 38px; border-radius: 10px;
-  background: var(--mu-action); color: var(--mu-action-text); box-shadow: 0 2px 4px #11163312, inset 0 1px 0 #ffffff1c;
-}
-.mu-create button { background: transparent; border: 0; padding: 0; display: flex; align-items: center; justify-content: center }
-.mu-create .mu-new-note {
-  padding: 0 14px; gap: 7px; white-space: nowrap; font-size: 13.5px; font-weight: 550; border-radius: 10px 0 0 10px;
-}
-.mu-create .mu-new-note svg { width: 17px; height: 17px; stroke-width: 2 }
-.mu-create .mu-create-more { width: 32px; border-radius: 0 10px 10px 0; position: relative }
-.mu-create-more::before { content: ""; position: absolute; left: 0; height: 16px; width: 1px; background: currentColor; opacity: .25 }
-.mu-create button:is(:hover,[aria-expanded=true]) { background: color-mix(in srgb, currentColor 12%, transparent) }
-.mu-create button:active { background: color-mix(in srgb, currentColor 20%, transparent) }
-.mu-library .mu-create button:focus-visible { outline-color: currentColor }
-.mu-filters {
-  grid-area: filters; display: flex; align-items: center; gap: 10px; padding: 30px var(--gutter) 18px; min-width: 0;
-}
-.mu-filters h1 { min-width: 0; margin: 0; font-size: 29px; line-height: 1.2; letter-spacing: -.036em; font-weight: 650 }
-.mu-filters h1 button {
-  max-width: 100%; margin: 0; padding: 3px 5px 3px 0; display: flex; gap: 7px; align-items: center;
-  border-radius: 7px; background: transparent; border: 0; letter-spacing: inherit;
-}
-.mu-filters h1 button svg { width: 17px; height: 17px; color: var(--mu-muted); stroke-width: 2 }
-.mu-filters h1 button:hover, .mu-sort:is(:hover,[aria-expanded=true]) { background: var(--mu-hover) }
-.mu-count {
-  flex: none; min-width: 24px; margin-left: -6px; padding: 2px 7px; border-radius: 7px; background: var(--mu-hover);
-  font-size: 12px; font-weight: 550; color: var(--mu-secondary); text-align: center; font-variant-numeric: tabular-nums;
-}
-.mu-library .mu-sort { gap: 7px; height: 34px; width: auto; padding: 0 9px; border-radius: 8px; font-size: 12.5px; font-weight: 500 }
-.mu-sort svg:last-child { width: 12px; height: 12px }
-.mu-layout-switch {
-  position: relative; display: flex; flex: none; padding: 3px; background: var(--mu-hover); border-radius: 9px;
-}
-.mu-layout-switch::before {
-  content: ""; position: absolute; left: 3px; top: 3px; bottom: 3px; width: calc(50% - 3px);
-  background: var(--mu-surface); border-radius: 7px; box-shadow: 0 1px 3px #1118271c, 0 0 0 1px #1e203008;
-}
-.mu-layout-switch:has(:last-child[aria-pressed=true])::before { transform: translateX(100%) }
-.mu-layout-switch .mu-icon-button { position: relative; width: 34px; height: 28px; border-radius: 7px; background: transparent }
-.mu-layout-switch button svg { width: 16px; height: 16px; stroke-width: 1.9 }
-.mu-layout-switch .mu-icon-button:is([aria-pressed=true],:hover) { color: var(--mu-ink) }
+.mu-library .mu-folder-chip:hover { border-color: var(--mu-border-strong) }
 
 .mu-notes {
-  grid-area: notes; min-width: 0; min-height: 0; overflow: auto; padding: 0 var(--gutter) 40px;
-  container: notes / inline-size; overscroll-behavior: contain; scroll-padding: 10px;
+  container: notes / inline-size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
+  margin-inline: calc(var(--gutter) - 8px); padding: 0 8px 16px; scroll-padding: 8px;
 }
 .mu-date-heading {
-  display: flex; align-items: center; gap: 12px; margin: 0; padding: 6px 0 13px; font-size: 13px;
-  line-height: 1.35; font-weight: 580; color: var(--mu-muted);
+  margin: 12px 0 9px; color: var(--mu-ink); font-size: 18px; font-weight: 640; line-height: 1.2; letter-spacing: -.023em;
 }
-.mu-date-heading::after { content: ""; height: 1px; background: var(--mu-line); flex: 1 }
+.mu-date-heading:first-child { margin-top: 0 }
+/* Each additional card needs 192px and a 24px gap. Cap the paper width
+   at 216px, keeping the same left edge for every date group. */
 .mu-card-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(225px, 100%), 1fr));
-  gap: 16px; margin-bottom: 24px; padding-block: 2px;
+  --columns: 1; display: grid;
+  grid-template-columns: repeat(var(--columns), min(216px, calc((100% + 24px) / var(--columns) - 24px)));
+  gap: 24px; align-content: start; margin-bottom: 24px;
 }
-.mu-card {
-  --card-height: 236px;
-  content-visibility: auto; contain-intrinsic-block-size: var(--card-height);
-  position: relative; min-width: 0; border: 1px solid var(--mu-line); background: var(--mu-surface);
-  border-radius: 15px; box-shadow: 0 2px 4px #18182b04, 0 1px 2px #18182b04;
+@container notes (width >= 408px) { .mu-card-grid { --columns: 2 } }
+@container notes (width >= 624px) { .mu-card-grid { --columns: 3 } }
+@container notes (width >= 840px) { .mu-card-grid { --columns: 4 } }
+@container notes (width >= 1056px) { .mu-card-grid { --columns: 5 } }
+.mu-card, .mu-new-note {
+  position: relative; width: 100%; max-width: 216px; aspect-ratio: 4 / 5; min-width: 0; overflow: hidden;
+  border: 1px solid var(--mu-line); border-radius: 12px; background: var(--mu-surface);
+  box-shadow: 0 2px 4px #18182b05, 0 1px 2px #18182b05;
 }
+.mu-card { content-visibility: auto }
+.mu-library .mu-new-note {
+  background: color-mix(in srgb, var(--mu-surface) 25%, transparent);
+  border: 1px dashed var(--mu-border-strong); padding: 0; display: grid; place-items: center;
+  color: var(--mu-muted); box-shadow: none;
+}
+.mu-library .mu-new-note svg { width: 26px; height: 26px; stroke-width: 1.65 }
 .mu-card-open {
-  display: flex; flex-direction: column; align-items: stretch; width: 100%; height: var(--card-height); min-width: 0;
-  padding: 18px 19px 14px; border: 0; border-radius: inherit; text-align: start; background: transparent;
+  display: flex; flex-direction: column; align-items: stretch; width: 100%; height: 100%; min-width: 0; min-height: 0;
+  padding: 13px 15px 0; background: none; border: 0; border-radius: inherit; text-align: start;
 }
-.mu-note-icon {
-  --tint: #4971cd;
-  display: grid; place-content: center; flex: none; width: 32px; height: 32px; border-radius: 9px;
-  color: color-mix(in srgb, var(--tint) 86%, var(--mu-ink));
-  background: color-mix(in srgb, var(--tint) 11%, var(--mu-surface));
-}
-.mu-card .mu-note-icon svg { width: 18px; height: 18px; stroke-width: 1.75 }
-.mu-note-icon[data-type=checklist] { --tint: #17835e }
-.mu-note-icon[data-type=openui] { --tint: #8355d7 }
-.mu-note-icon[data-type=table] { --tint: #09879c }
-.mu-note-icon[data-type=code] { --tint: #be7016 }
+.mu-card-open > svg { width: 16px; height: 16px; color: var(--mu-muted); flex: none; margin: 2px 0 11px }
+.mu-card-more.mu-icon-button { position: absolute; top: 8px; right: 8px; opacity: 0; width: 28px; height: 28px }
+.mu-card:is(:hover, :focus-within, :has([aria-expanded=true])) .mu-card-more { opacity: 1 }
 .mu-card-title {
-  flex: none; margin: 13px 0 7px; font-weight: 610; font-size: 17px; line-height: 1.26;
-  letter-spacing: -.018em; overflow: hidden; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  flex: none; color: var(--mu-ink); font-size: 15px; font-weight: 600; line-height: 1.25; letter-spacing: -.015em;
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
 }
-.mu-card-more.mu-icon-button { position: absolute; right: 11px; top: 14px; width: 30px; height: 30px }
-.mu-card-more svg { width: 17px; height: 17px; stroke-width: 2 }
-.mu-card .mu-card-more[aria-expanded=true] { background: var(--mu-hover); color: var(--mu-ink) }
-.mu-card-meta, .mu-card-folder { display: flex; align-items: center; gap: 6px; min-width: 0 }
-.mu-card-meta { margin-top: 13px; justify-content: space-between; flex: none }
-.mu-card-stamp, .mu-card-folder { font-size: 11.5px; line-height: 17px; color: var(--mu-muted); font-weight: 450 }
-.mu-card-stamp { white-space: nowrap; font-variant-numeric: tabular-nums }
-.mu-card-folder { gap: 5px }
-.mu-card .mu-card-folder svg { width: 13px; height: 13px }
+.mu-card-stamp {
+  flex: none; margin-top: 3px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  color: var(--mu-muted); font-size: 11.5px; font-variant-numeric: tabular-nums;
+}
 .mu-preview {
-  display: block; min-height: 0; flex: 1; overflow: hidden; font-size: 13px; line-height: 1.55;
-  overflow-wrap: anywhere; color: var(--mu-secondary); mask-image: linear-gradient(black 83%, transparent);
+  display: block; flex: 1; min-height: 0; margin-top: 12px; overflow: hidden; font-size: 11.5px; line-height: 1.45;
+  overflow-wrap: anywhere; color: var(--mu-secondary); mask-image: linear-gradient(black 78%, transparent);
 }
 .mu-preview:has(> .mu-agui-preview:only-child) { mask-image: none }
-.mu-preview .mu-agui-preview { font-size: 12px; line-height: 1.35 }
-.mu-preview :where(h4,p,blockquote,pre,ul,ol,table) { margin: 0 0 .55em }
-.mu-preview h4 { font-size: 1em; font-weight: 600; color: var(--mu-ink) }
+.mu-preview .mu-agui-preview { line-height: 1.35 }
+.mu-preview :where(h4,p,blockquote,pre,ul,ol,table) { margin: 0 0 .65em }
+.mu-preview h4 { font-size: 1.1em; font-weight: 600; color: var(--mu-ink) }
 .mu-preview :where(ol,ul) { padding-inline-start: 1.5em }
 .mu-preview li.mu-preview-task { position: relative; list-style: none }
 .mu-preview-check {
-  position: absolute; top: .3em; left: -1.45em; width: 1em; height: 1em; border: 1.4px solid var(--mu-muted);
-  border-radius: 4px; display: grid; place-items: center;
+  position: absolute; top: .23em; left: -1.45em; width: 1em; height: 1em; border: 1.4px solid var(--mu-muted);
+  border-radius: 3px; display: grid; place-items: center;
 }
-.mu-preview-check:has(svg) { background: #218265; border-color: #218265; color: white }
-.mu-card .mu-preview-check svg { width: 9px; height: 9px; stroke-width: 3 }
+.mu-preview-check:has(svg) { background: var(--mu-action); border-color: var(--mu-action); color: var(--mu-action-text) }
+.mu-card .mu-preview-check svg { width: 8px; height: 8px; stroke-width: 3 }
 .mu-preview blockquote { padding-inline-start: .75em; border-inline-start: 2px solid var(--mu-border-strong) }
-.mu-preview pre { white-space: pre-wrap; background: var(--mu-soft); padding: .5em; font-size: .9em; border-radius: 5px }
-.mu-preview table { border-collapse: collapse; font-size: .92em; width: 100% }
+.mu-preview pre { white-space: pre-wrap; background: var(--mu-soft); padding: .5em; font-size: .92em; border-radius: 5px }
+.mu-preview table { border-collapse: collapse; font-size: .95em; width: 100% }
 .mu-preview tr:first-child { background: var(--mu-soft); font-weight: 550 }
-.mu-preview td { border: 1px solid var(--mu-line); padding: 2px 6px }
-.mu-preview img { width: 100%; max-height: 100px; object-fit: cover; border-radius: 6px }
-.mu-list .mu-card-grid {
-  display: block; padding: 0; background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 13px;
-}
-.mu-list .mu-card { --card-height: 70px; background: none; box-shadow: none; border: 0; border-radius: 0 }
-.mu-list .mu-card + .mu-card { border-top: 1px solid var(--mu-line) }
-.mu-list .mu-card:first-child { border-top-left-radius: inherit; border-top-right-radius: inherit }
-.mu-list .mu-card:last-child { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit }
-.mu-list .mu-card-open { flex-direction: row; align-items: center; gap: 14px; padding: 0 56px 0 16px }
-.mu-list .mu-card-body { flex: 1; display: grid; min-width: 0; gap: 4px }
-.mu-list .mu-card-title { margin: 0; font-size: 14px; font-weight: 600; display: block; text-overflow: ellipsis; white-space: nowrap }
-.mu-excerpt { color: var(--mu-muted); font-size: 12.5px; display: block }
-.mu-list .mu-card-stamp { min-width: 75px; text-align: end }
-.mu-list .mu-card-folder { width: 16% }
-.mu-list .mu-card-more { right: 10px; top: 50%; translate: 0 -50% }
-.mu-library-empty { margin: clamp(40px, 15vh, 164px) auto 28px; max-width: 310px; text-align: center; text-wrap: balance }
-.mu-library-empty h2 { margin: 22px 0 6px; font-size: 20px; letter-spacing: -.025em }
-.mu-library-empty p { margin: 0 auto 22px; line-height: 1.6; color: var(--mu-muted); font-size: 14px }
-.mu-empty-mark {
-  position: relative; width: 54px; height: 65px; display: grid; place-items: center;
-  margin: auto; background: var(--mu-surface); border-radius: 11px; border: 1px solid var(--mu-line);
-  box-shadow: 0 4px 12px #1620390a, -8px 3px 0 -1px var(--mu-soft), -8px 3px 0 var(--mu-line); rotate: 7deg;
-}
-.mu-empty-mark svg { width: 25px; height: 25px; color: var(--accent); stroke: currentColor; stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round }
-.mu-library-empty button {
-  min-height: 36px; border-radius: 9px; border: 1px solid var(--mu-line); background: var(--mu-surface);
-  padding: 0 13px; margin: 4px; font-weight: 550; box-shadow: 0 1px 3px #1517250a;
-}
-.mu-library-empty button:hover { background: var(--mu-soft) }
+.mu-preview td { border: 1px solid var(--mu-line); padding: 1px 4px }
+.mu-preview img { max-width: 100%; max-height: 80px; border-radius: 5px }
 
-/* The side rail folds into the collection menu in a normal portrait Mac window. */
-@container library (width < 900px) {
-  .mu-library-layout {
-    --gutter: clamp(16px, 4.5cqi, 36px); --top-gap: max(20px, var(--top));
-    grid-template: "brand search utilities create" auto "filters filters filters filters" auto
-      "notes notes notes notes" minmax(0,1fr) / auto minmax(0,1fr) auto auto;
-    gap: 0 12px; padding-top: var(--top-gap);
-  }
-  .mu-library-side, .mu-library-header { display: contents }
-  .mu-collections, .mu-library-utilities::before, .mu-library-utilities span, .mu-library-utilities kbd,
-  .mu-library-header > .mu-spacer, .mu-library-utilities button:first-child { display: none }
-  .mu-brand { grid-area: brand; padding: 0 6px 0 var(--gutter); min-height: 0 }
-  .mu-wordmark { width: 49px }
-  .mu-search { width: 100% }
-  .mu-library-utilities { grid-area: utilities; padding: 0; align-items: center; flex-direction: row }
-  .mu-library-utilities .mu-icon-button { width: 33px; height: 33px; justify-content: center; padding: 0 }
-  .mu-library-utilities button svg { width: 18px; height: 18px }
-  .mu-create { margin-inline-end: var(--gutter) }
-  .mu-filters { padding-block: 24px 13px }
-  .mu-filters h1 { font-size: 26px }
+@container library (width < 620px) {
+  .mu-library-body > * { --gutter: 16px }
 }
-@container library (width < 560px) {
-  .mu-library-layout {
-    grid-template: "brand utilities create" auto "search search search" auto "filters filters filters" auto
-      "notes notes notes" minmax(0,1fr) / minmax(0,1fr) auto auto;
-    column-gap: 9px;
-  }
-  .mu-create .mu-new-note { padding-inline: 11px; gap: 5px }
-  .mu-search { width: auto; margin: 18px var(--gutter) 0 }
-  .mu-filters { gap: 6px; padding-block: 17px 9px }
-  .mu-filters h1 { font-size: 23px }
-  .mu-count { margin-left: -3px; padding-inline: 5px; min-width: 21px }
-  .mu-sort span, .mu-sort svg:last-child { display: none }
-  .mu-library .mu-sort { padding: 0 8px }
-  .mu-date-heading { font-size: 12px; padding-bottom: 10px }
+@container library (width < 497px) {
+  .mu-search { flex: 1 }
 }
-@container library (width < 350px) {
-  .mu-create .mu-new-note span, .mu-count { display: none }
-  .mu-layout-switch .mu-icon-button { width: 29px }
-  .mu-library-layout { --gutter: 12px; column-gap: 5px }
-}
-@container library (width < 300px) {
-  .mu-library-layout { --gutter: 8px }
-  .mu-brand { padding-right: 0 }
-  .mu-wordmark { width: 34px }
-  .mu-library-utilities .mu-icon-button { width: 30px; min-width: 30px; min-height: 32px }
-  .mu-create .mu-new-note { padding-inline: 7px }
-  .mu-create .mu-create-more { width: 30px }
-  .mu-filters { padding-block: 8px; gap: 1px }
-  .mu-filters h1 { font-size: 20px }
-  .mu-filters .mu-icon-button { min-width: 29px; min-height: 30px }
-  .mu-library .mu-sort { padding: 0 6px }
-  .mu-library-layout .mu-search, .mu-library-layout .mu-create { min-height: 36px; height: 36px }
-  .mu-search { margin-top: 8px }
-}
-@container library (width < 230px) {
+@container library (width < 260px) {
+  .mu-library-body > * { --gutter: 9px }
   .mu-filters { flex-wrap: wrap }
-  .mu-filters h1 { width: 100% }
+  .mu-search { flex: 1 0 100% }
+  .mu-library-header { gap: 2px }
+  .mu-wordmark { width: 42px }
 }
-@container library (width < 192px) {
-  .mu-library-layout { column-gap: 2px }
-  .mu-library-utilities { padding-inline-start: 8px }
-  .mu-brand { display: none }
-  .mu-library-layout .mu-create-more { width: 28px }
-}
-@container library (height < 420px) {
-  .mu-library-layout { --top-gap: max(8px, var(--top)) }
-  .mu-filters { padding-block: 8px }
-  .mu-library-side { gap: 6px }
-  .mu-library-utilities { padding-bottom: 0 }
-  .mu-search { margin-top: 4px }
-  .mu-library-empty { margin-top: 16px }
-  .mu-empty-mark { display: none }
-}
-/* When zoom leaves too little height for a fixed toolbar, scroll the entire library. */
-@container library (height < 315px) {
-  .mu-library-layout { height: auto; min-height: 100%; grid-template-rows: auto auto auto }
-  .mu-notes { overflow: visible }
-}
-@container notes (width < 610px) {
-  .mu-list .mu-card-folder { display: none }
-  .mu-list .mu-excerpt[data-folder]::before { content: attr(data-folder) " · "; color: var(--mu-secondary); font-weight: 500 }
-  .mu-list .mu-excerpt[data-folder]:empty::before { content: attr(data-folder) }
-  .mu-list .mu-card-open { padding: 0 44px 0 12px; gap: 10px }
-  .mu-list .mu-card-stamp { min-width: 0 }
-  .mu-list .mu-card-more { right: 6px }
-}
-@container notes (width < 500px) {
-  .mu-card-grid { gap: 12px; margin-bottom: 17px }
-  .mu-card { --card-height: 214px }
-  .mu-card-open { padding: 14px 16px }
-  .mu-card-title { margin: 10px 0 5px; font-size: 16px }
-  .mu-card-more.mu-icon-button { top: 11px }
-  .mu-list .mu-card-more { top: 50% }
-  .mu-card-meta { margin-top: 9px }
-}
-@container notes (width < 315px) {
-  .mu-list .mu-card-stamp, .mu-list .mu-note-icon { display: none }
-}
-@media (hover: hover) {
-  .mu-card:hover, .mu-card:focus-within {
-    border-color: var(--mu-border-strong); box-shadow: 0 5px 15px #1921350a, 0 1px 2px #19213506;
-  }
-  .mu-list .mu-card:is(:hover,:focus-within) { background: var(--mu-soft); box-shadow: none; border-color: var(--mu-line) }
+@container library (height < 360px) {
+  .mu-library-header { margin-bottom: 8px }
+  .mu-notes { flex: none; overflow: visible }
 }
 @media (pointer: coarse) {
-  .mu-search kbd { display: none }
+  .mu-search { height: 44px }
   .mu-library .mu-search input { font-size: 16px }
-  .mu-layout-switch .mu-icon-button { min-width: 38px; min-height: 38px }
-  .mu-search, .mu-create, .mu-collection { min-height: 44px }
-  .mu-search .mu-icon-button { min-width: 32px; min-height: 32px }
-  .mu-create .mu-create-more { width: 40px }
-  @container library (width < 300px) { .mu-create .mu-create-more { width: 30px } }
-  .mu-library .mu-card-more { right: 4px; top: 6px }
-  .mu-folder-row .mu-collection small { visibility: hidden }
-  .mu-folder-row .mu-icon-button { opacity: 1; pointer-events: auto; min-width: 34px; min-height: 34px; right: 1px }
-  .mu-folder-row .mu-collection span { max-width: calc(100% - 54px) }
-  .mu-library .mu-list .mu-card-more { top: 50% }
+  .mu-card .mu-card-more { opacity: 1; top: 1px; right: 1px }
+}
+@media (hover: hover) {
+  .mu-card:is(:hover,:focus-within), .mu-library .mu-new-note:hover {
+    border-color: var(--mu-border-strong); box-shadow: 0 5px 14px #1921350b, 0 1px 3px #19213506;
+  }
+  .mu-library .mu-new-note:hover { background: var(--mu-surface); color: var(--mu-ink) }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .mu-card, .mu-search, .mu-layout-switch::before {
-    transition: transform 180ms var(--mu-ease), box-shadow 180ms ease, border-color 180ms ease;
+  .mu-card, .mu-search, .mu-library .mu-new-note {
+    transition: transform 160ms var(--mu-ease), box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
   }
-  .mu-syncing::after { animation: mu-pulse 900ms ease-in-out infinite alternate }
-  @keyframes mu-pulse { to { opacity: .35 } }
   @media (hover: hover) {
-    .mu-notes:not(.mu-list) .mu-card:hover { transform: translateY(-2px) }
-    .mu-notes:not(.mu-list) .mu-card:active { transform: scale(.99) }
+    .mu-notes :is(.mu-card, .mu-new-note):hover { transform: translateY(-2px) }
+    .mu-notes :is(.mu-card, .mu-new-note):active { transform: scale(.99) }
   }
 }

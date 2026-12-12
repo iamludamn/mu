@@ -47,16 +47,12 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 		tt.FingerUp(x, y)
 	}
 
-	if !app.home || app.list {
+	if !app.home {
 		t.Fatal("fresh workspace should open on cards")
 	}
 	card := bounds("B.md")
 	if card.H < 160 {
 		t.Fatal("card too short", card)
-	}
-	tap("List")
-	if !app.list || bounds("B.md").H >= card.H {
-		t.Fatal("list did not condense the notes")
 	}
 	tap("B.md")
 	if app.home || app.current != "B.md" {
@@ -97,8 +93,8 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 		t.Fatal(text, err)
 	}
 	tap("Back to library")
-	if !app.home || !app.list {
-		t.Fatal("home lost chosen view")
+	if !app.home || bounds("B.md").H < 160 {
+		t.Fatal("expected cards after returning home")
 	}
 	old := time.Now().AddDate(0, 0, -9)
 	file := filepath.Join(files.Dir(), "B.md")
@@ -125,7 +121,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	tap("New note")
 	first := app.current
 	if first == "" || app.text != store.NewNoteBody || app.dialog.open || app.home {
-		t.Fatal("blank row did not open an empty note")
+		t.Fatal("blank card did not open an empty note")
 	}
 	tt.Type("First snow")
 	tap("Switch notes")
@@ -138,7 +134,7 @@ func TestTabletRotationAndTouchNavigation(t *testing.T) {
 	}
 	tap("Back to library")
 	restored, err := New(files, nil, app.Session())
-	if err != nil || !restored.home || !restored.list || restored.current != app.current {
+	if err != nil || !restored.home || restored.current != app.current {
 		t.Fatal("home view did not survive restart", err)
 	}
 
@@ -263,38 +259,33 @@ func TestHomeSearchAndFileActions(t *testing.T) {
 }
 
 func TestHoldNoteForActions(t *testing.T) {
-	for _, view := range []string{"Cards", "List"} {
-		t.Run(view, func(t *testing.T) {
-			app, tt := writingTest(t, "A field note")
-			app.layout.touch = true
-			tt.SetSize(744, 1133)
-			if err := tt.Click("Back to library"); err != nil {
-				t.Fatal(err)
-			}
-			if err := tt.Click(view); err != nil {
-				t.Fatal(err)
-			}
-			r, ok := tt.Find("A.md")
-			if !ok {
-				t.Fatal("note missing")
-			}
-			x, y := r.X+r.W/2, r.Y+r.H/2
-			tt.FingerDown(x, y)
-			tt.Advance(650 * time.Millisecond)
-			tt.FingerUp(x, y)
-			if err := tt.ChooseMenuItem("Delete…"); err != nil {
-				t.Fatal(err)
-			}
-			if !app.home || !app.dialog.open || app.dialog.kind != deleteItem {
-				t.Fatal("expected delete confirmation over library")
-			}
-			if err := tt.Click("Cancel"); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := app.files.Read("A.md"); err != nil {
-				t.Fatal(err)
-			}
-		})
+	for _, width := range []int{430, 744} {
+		app, tt := writingTest(t, "A field note")
+		app.layout.touch = true
+		tt.SetSize(width, 1133)
+		if err := tt.Click("Back to library"); err != nil {
+			t.Fatal(err)
+		}
+		r, ok := tt.Find("A.md")
+		if !ok {
+			t.Fatal("note missing")
+		}
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		tt.FingerDown(x, y)
+		tt.Advance(650 * time.Millisecond)
+		tt.FingerUp(x, y)
+		if err := tt.ChooseMenuItem("Delete…"); err != nil {
+			t.Fatal(err)
+		}
+		if !app.home || !app.dialog.open || app.dialog.kind != deleteItem {
+			t.Fatal("expected delete confirmation over library")
+		}
+		if err := tt.Click("Cancel"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.files.Read("A.md"); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

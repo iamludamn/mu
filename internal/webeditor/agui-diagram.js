@@ -2,8 +2,9 @@ import {graphlib, layout} from '@dagrejs/dagre'
 
 let markerSequence = 0
 const svgNS = 'http://www.w3.org/2000/svg'
+const words = new Intl.Segmenter(undefined, {granularity: 'word'})
 
-export function renderDiagram(doc, {title, direction, nodes, edges}, check) {
+export function renderDiagram(doc, {title, direction, nodes, edges}, check, compact = false) {
   if (typeof title !== 'string' || !title.trim() || !['LR', 'TB'].includes(direction))
     throw Error('Diagram needs a title and a direction of LR or TB.')
   if (!Array.isArray(nodes) || !nodes.length || nodes.length > 32 || !Array.isArray(edges) || edges.length > 64)
@@ -23,17 +24,26 @@ export function renderDiagram(doc, {title, direction, nodes, edges}, check) {
     const lines = []
     for (const paragraph of value.split('\n')) {
       let line = ''
-      for (const char of paragraph) {
-        if (line && measure.measureText(line + char).width > 170) { lines.push(line); line = '' }
-        line += char
+      function append(part) {
+        if (line && measure.measureText(line + part).width > 170) {
+          lines.push(line.trimEnd())
+          line = ''
+        }
+        line += line ? part : part.trimStart()
       }
-      lines.push(line)
+      for (const {segment} of words.segment(paragraph)) {
+        if (measure.measureText(segment).width <= 170) append(segment)
+        else for (const char of segment) append(char)
+      }
+      lines.push(line.trimEnd())
     }
-    return {lines, size, width: Math.max(...lines.map(l => measure.measureText(l).width)), height: lines.length * (size + 4)}
+    return {text: value, lines, size, width: Math.max(...lines.map(l => measure.measureText(l).width)), height: lines.length * (size + 4)}
   }
 
   const graph = new graphlib.Graph({multigraph: true})
-  graph.setGraph({rankdir: direction, ranksep: 30, nodesep: 18, marginx: 8, marginy: 8})
+  const margin = compact ? 2 : 8
+  graph.setGraph({rankdir: direction, ranksep: compact ? 22 : 38, nodesep: compact ? 10 : 20,
+    marginx: margin, marginy: margin})
   // Internal identifiers keep user-supplied names separate from Graphlib's keys.
   const ids = new Map()
   for (const node of nodes) {
@@ -45,7 +55,8 @@ export function renderDiagram(doc, {title, direction, nodes, edges}, check) {
     const caption = label(text, 15)
     const key = 'node' + ids.size
     ids.set(id, key)
-    graph.setNode(key, {caption, width: Math.max(66, caption.width + 28), height: caption.height + 20})
+    graph.setNode(key, {caption, width: Math.max(compact ? 44 : 66, caption.width + (compact ? 14 : 28)),
+      height: caption.height + (compact ? 10 : 20)})
   }
   for (const [i, edge] of edges.entries()) {
     check(edge)
@@ -53,8 +64,9 @@ export function renderDiagram(doc, {title, direction, nodes, edges}, check) {
     if (edge.typeName !== 'DiagramEdge' || !ids.has(from) || !ids.has(to))
       throw Error('Each DiagramEdge must connect two declared node ids.')
     const caption = label(text, 12)
-    graph.setEdge(ids.get(from), ids.get(to), {caption, width: text ? caption.width + 8 : 0,
-      height: text ? caption.height + 4 : 0, labelpos: 'c'}, 'edge' + i)
+    const labeled = !compact && text
+    graph.setEdge(ids.get(from), ids.get(to), {caption, width: labeled ? caption.width + 8 : 0,
+      height: labeled ? caption.height + 4 : 0, labelpos: 'c'}, 'edge' + i)
   }
   layout(graph)
 
@@ -62,7 +74,7 @@ export function renderDiagram(doc, {title, direction, nodes, edges}, check) {
   const canvas = svg('svg', {viewBox: '0 0 ' + width + ' ' + height, width, height, role: 'img', 'aria-label': title})
   const description = svg('desc')
   description.textContent = edges.map(({props: {from, to, text}}) =>
-    [graph.node(ids.get(from)).caption.lines.join(''), text, graph.node(ids.get(to)).caption.lines.join('')].filter(Boolean).join(' → ')).join('\n')
+    [graph.node(ids.get(from)).caption.text, text, graph.node(ids.get(to)).caption.text].filter(Boolean).join(' → ')).join('\n')
   canvas.append(description)
   const markerID = 'mu-diagram-arrow-' + ++markerSequence
   const marker = svg('marker', {id: markerID, viewBox: '0 0 8 8', refX: 8, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto'})
@@ -87,14 +99,22 @@ export function renderDiagram(doc, {title, direction, nodes, edges}, check) {
   }
   for (const key of graph.edges()) {
     const edge = graph.edge(key)
-    if (edge.width) drawLabel(edge.caption, edge.x, edge.y, true)
+    if (edge.width) {
+      canvas.append(svg('rect', {class: 'mu-edge-background', rx: 4, x: edge.x - edge.width / 2,
+        y: edge.y - edge.height / 2, width: edge.width, height: edge.height}))
+      drawLabel(edge.caption, edge.x, edge.y, true)
+    }
   }
   for (const key of graph.nodes()) {
     const n = graph.node(key)
-    canvas.append(svg('rect', {x: n.x - n.width / 2, y: n.y - n.height / 2, width: n.width, height: n.height, rx: 7, class: 'mu-diagram-node'}))
+    const middle = graph.inEdges(key).length && graph.outEdges(key).length
+    canvas.append(svg('rect', {x: n.x - n.width / 2, y: n.y - n.height / 2, width: n.width, height: n.height,
+      rx: 7, class: middle ? 'mu-diagram-node mu-intermediate' : 'mu-diagram-node'}))
     drawLabel(n.caption, n.x, n.y, false)
   }
-  const container = doc.createElement('div')
+  const container = doc.createElement(compact ? 'span' : 'div')
+  if (compact) container.setAttribute('aria-hidden', 'true')
+  else container.style.setProperty('--diagram-min', width * .75 + 'px')
   container.className = 'mu-agui-diagram'
   container.append(canvas)
   return container

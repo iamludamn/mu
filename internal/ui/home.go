@@ -30,15 +30,14 @@ func (a *App) homepage(c *ui.Context) {
 				a.settingsButton(c)
 			})
 			ui.Box(c).Height(22).Shrink(0)
-			compact := width < 465
+			compact := width < 230
 			if compact {
 				a.searchBox(c, 0)
 			}
 			ui.Row(c).Height(a.layout.target(40) + 6).Gap(5).Children(func() {
-				a.viewSwitch(c)
 				ui.Spacer(c)
 				if !compact {
-					a.searchBox(c, min(224, width*0.34))
+					a.searchBox(c, min(224, width-2*a.layout.target(26)-15))
 				}
 				a.folderButton(c)
 				a.tool(c, sortIcon, "Sort notes").PopoverMenuButton(func(m *ui.Menu) {
@@ -88,27 +87,6 @@ func (a *App) searchBox(c *ui.Context, width float32) {
 	}
 }
 
-func (a *App) viewSwitch(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c).Padding(2).Radius(theme.Radius).Border(1, t.Border).Background(t.Background).Children(func() {
-		for _, v := range []struct {
-			label string
-			icon  *ui.SVG
-			list  bool
-		}{{"List", listIcon, true}, {"Cards", gridIcon, false}} {
-			selected := a.list == v.list
-			b := quietButton(c, v.label).Height(a.layout.target(27)).MinWidth(a.layout.target(0)).Padding(0, 9).Gap(4).AccessSelected(selected)
-			color := t.TextMuted
-			if selected {
-				b.Background(t.Accent)
-				color = t.AccentText
-			}
-			b.Children(func() { icon(c, v.icon, 13, color); ui.Text(c, v.label).FontSize(12).TextColor(color) }).
-				OnClick(func() { a.list = v.list })
-		}
-	})
-}
-
 func (a *App) refilterLibrary() {
 	a.rebuildLibrary()
 	a.libraryTop()
@@ -116,7 +94,6 @@ func (a *App) refilterLibrary() {
 
 func (a *App) libraryTop() {
 	a.cardsScroll.ScrollIntoView(0)
-	a.rowsScroll.ScrollIntoView(0)
 }
 
 func endMenu(t *ui.Theme) ui.PopoverMenuButtonOptions {
@@ -161,14 +138,9 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 	cols := max(1, int((width+gap)/(192+gap)))
 	tile := min(float32(216), (width-gap*float32(cols-1))/float32(cols))
 	height := tile * 1.25
-	key, scroll, spacing := "cards", &a.cardsScroll, float32(gap)
-	if a.list {
-		cols, tile, height = 1, width, 62
-		key, scroll, spacing = "rows", &a.rowsScroll, 4
-	}
 	notes := a.library
 	rows := a.grid.arrange(notes, cols, a.order, dates)
-	list := ui.List(c.Key(key), scroll, len(rows), func(i int) {
+	list := ui.List(c.Key("cards"), &a.cardsScroll, len(rows), func(i int) {
 		row := rows[i]
 		if row.heading != "" {
 			top := float32(12)
@@ -177,14 +149,11 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 			}
 			ui.Text(c, row.heading).Role(ui.RoleHeading).Level(2).FontSize(18).FontWeight(650).Padding(top, 0, 9, 0)
 		}
-		items := ui.Row(c).Padding(0, 0, spacing, 0).Gap(gap)
+		items := ui.Row(c).Padding(0, 0, gap, 0).Gap(gap)
 		items.Children(func() {
 			for index := row.start; index < row.end; index++ {
 				if index == -1 {
 					a.blankNote(c, tile, height)
-				} else if a.list {
-					e := notes[index]
-					a.noteRow(c, e, height, dates.stamp(e.Modified))
 				} else {
 					e := notes[index]
 					a.noteCard(c, e, tile, height, dates.stamp(e.Modified))
@@ -205,11 +174,7 @@ func (a *App) libraryView(c *ui.Context, width float32) {
 // Keep geometry fixed as the pointer moves between notes.
 func (a *App) libraryButton(c *ui.Context, label string, fill ui.Color) ui.Element {
 	t := c.Theme()
-	radius := float32(theme.Radius)
-	if a.list {
-		radius = 3
-	}
-	b := ui.ButtonBase(c).Label(label).Cursor(ui.CursorPointer).Radius(radius).
+	b := ui.ButtonBase(c).Label(label).Cursor(ui.CursorPointer).Radius(theme.Radius).
 		Background(fill).Border(1, theme.Hairline).FocusRing(true).FocusRingColor(t.Focus).FocusRingOffset(-2)
 	ink := ui.RGB(0, 0, 0).Alpha(0.06)
 	highlight := ui.RGB(255, 255, 255).Alpha(0.45)
@@ -226,20 +191,9 @@ func (a *App) libraryButton(c *ui.Context, label string, fill ui.Color) ui.Eleme
 
 func (a *App) blankNote(c *ui.Context, width, height float32) {
 	t := c.Theme()
-	fill := ui.Transparent
-	if a.list {
-		fill = t.Background
-	}
-	b := a.libraryButton(c.Key("compose"), "New note", fill).Height(height).Center().Tooltip("New note "+shortcut("N")).
-		KeyShortcuts(commandKey(), ui.KeyN).OnClick(a.newNote)
-	size := float32(27)
-	if a.list {
-		size = 22
-		b.FillWidth()
-	} else {
-		b.Width(width).BorderStyle(ui.BorderDashed)
-	}
-	b.Children(func() { icon(c, plusIcon, size, t.TextMuted) })
+	a.libraryButton(c.Key("compose"), "New note", ui.Transparent).Size(width, height).Center().
+		BorderStyle(ui.BorderDashed).Tooltip("New note "+shortcut("N")).KeyShortcuts(commandKey(), ui.KeyN).
+		OnClick(a.newNote).Children(func() { icon(c, plusIcon, 27, t.TextMuted) })
 }
 
 func (a *App) noteButton(c *ui.Context, e store.Entry) ui.Element {
@@ -264,23 +218,4 @@ func (a *App) more(c *ui.Context, e store.Entry, owner ui.Element) {
 		button.Opacity(0)
 	}
 	button.PopoverMenuButton(func(m *ui.Menu) { a.noteMenu(m, e.Path) }, endMenu(c.Theme()))
-}
-
-func (a *App) noteRow(c *ui.Context, e store.Entry, height float32, stamp string) {
-	excerptColor := c.Theme().TextMuted
-	b := a.noteButton(c, e).FillWidth().Height(height).AlignItems(ui.Center).Padding(0, 8).Gap(10)
-	b.Children(func() {
-		label := e.Title()
-		if detail := a.titleDetail(e); detail != "" {
-			label += " · " + detail
-		}
-		ui.Column(c).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Gap(3).Children(func() {
-			ui.Text(c, label).FontSize(15).FontWeight(600).SingleLine()
-			if e.Excerpt != "" {
-				ui.Text(c, strings.Join(strings.Fields(e.Excerpt), " ")).FontSize(13).TextColor(excerptColor).SingleLine()
-			}
-		})
-		mono(c, stamp).Shrink(0)
-		a.more(c, e, b)
-	})
 }

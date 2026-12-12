@@ -23,10 +23,6 @@
   caret-color: var(--mu-focus);
   tab-size: 4;
 }
-[data-appearance="dark"] .cm-editor .cm-content {
-  --mu-code-key: #c8a3ff; --mu-code-type: #81c4ff;
-  --mu-code-string: #79dbbe; --mu-code-var: #ffb489;
-}
 .cm-editor .cm-cursor {
   border-left: 2px solid var(--mu-focus);
   margin-left: -1px;

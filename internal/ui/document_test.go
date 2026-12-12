@@ -420,10 +420,10 @@ func TestCommandsAndCompositionOnRenderedContent(t *testing.T) {
 }
 
 func TestDesktopFileMenuSurvivesPointerMove(t *testing.T) {
-	for _, list := range []bool{false, true} {
+	for _, width := range []int{744, 1200} {
 		a, tt := writingTest(t, "A paragraph")
 		a.showHome()
-		a.list = list
+		tt.SetSize(width, 900)
 		tt.Frame()
 		card, ok := tt.Find("A.md")
 		if !ok {
@@ -440,7 +440,7 @@ func TestDesktopFileMenuSurvivesPointerMove(t *testing.T) {
 		tt.Move(r.X+r.W/2, r.Y+r.H/2)
 		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
 		if !a.dialog.open || a.dialog.kind != renameItem {
-			t.Fatal("menu vanished", list)
+			t.Fatal("menu vanished", width)
 		}
 	}
 }

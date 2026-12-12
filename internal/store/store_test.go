@@ -372,7 +372,7 @@ func TestSessionFilesAreSeparateAndAtomic(t *testing.T) {
 	if got != (Session{}) {
 		t.Fatal("preferences leaked to another workspace", got)
 	}
-	must(t, os.WriteFile(a.path, []byte(`{"current":"Journal.md","mode":"split","dark":true,"palette":"Slate","classic":true}`), 0o600))
+	must(t, os.WriteFile(a.path, []byte(`{"current":"Journal.md","mode":"split","dark":true,"appearance":"dark","list":true,"palette":"Slate","classic":true}`), 0o600))
 	legacy, err := a.Load()
 	must(t, err)
 	if legacy != (Session{Current: "Journal.md"}) {

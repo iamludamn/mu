@@ -5,7 +5,7 @@ import {ensureSyntaxTree} from '@codemirror/language'
 import {EditorState} from '@codemirror/state'
 import catalog from '../backend/agui.json' with {type: 'json'}
 import {openUISource, parseOpenUI} from './agui-lang.js'
-import {openUIExcerpt, renderOpenUI, renderOpenUIPreview} from './agui-render.js'
+import {renderOpenUI, renderOpenUIPreview} from './agui-render.js'
 
 function sourceOf(doc) {
   const state = EditorState.create({doc, extensions: [markdown({base: markdownLanguage})]})
@@ -16,8 +16,15 @@ function sourceOf(doc) {
 // Keep these renderer tests headless. The sync test drives the same controls in Chromium.
 function documentStub() {
   return {
+    createElementNS(namespace, tag) {
+      assert.equal(namespace, 'http://www.w3.org/2000/svg')
+      return this.createElement(tag)
+    },
     createElement(tag) {
       const el = new EventTarget()
+      if (tag === 'canvas') {
+        el.getContext = () => ({measureText: text => ({width: text.length * 8})})
+      }
       if (tag === 'table') {
         const doc = this
         el.createTHead = el.createTBody = () => ({
@@ -55,6 +62,17 @@ test('the MCP catalog examples parse with the same schema as the editor', () => 
   assert.deepEqual(diagram.props.nodes.map(n => n.props.text), ['Editor', 'Mu server', 'Notebook'])
   assert.equal(diagram.props.edges.length, 2)
   assert.equal(parseOpenUI(catalog.sourceExample).typeName, 'Card')
+  const example = parseOpenUI(catalog.architectureExample)
+  const [queries, updates] = example.props.children[2].props.tabs
+  assert.deepEqual([queries.props.label, updates.props.label], ['Query path', 'Index updates'])
+  for (const tab of [queries, updates]) {
+    const [diagram, explanation] = tab.props.children
+    assert.equal(diagram.typeName, 'Diagram')
+    assert.equal(explanation.typeName, 'Details')
+    const ids = new Set(diagram.props.nodes.map(node => node.props.id))
+    assert.ok(diagram.props.edges.every(({props}) => ids.has(props.from) && ids.has(props.to)))
+  }
+  assert.deepEqual(values(renderOpenUIPreview(documentStub(), catalog.architectureExample)), ['Code search'])
 })
 
 test('only closed top-level OpenUI fences are eligible and the separator is outside the UTF-16 limit', () => {
@@ -139,12 +157,34 @@ test('untrusted labels remain text and library previews omit interactive control
   assert.deepEqual(values(preview), ['Release overview', '18', '4', '2'])
   assert.ok(descendants(preview).every(el => ['span', 'strong'].includes(el.tag)))
   assert.equal(preview.children[2].style['--bar-width'], '75%')
-  assert.equal(openUIExcerpt(catalog.sourceExample), 'Release overview · Shipped 18 · In review 4 · Planned 2 · 75%')
-  assert.equal(openUIExcerpt('root = Unknown()'), '')
   const table = renderOpenUIPreview(doc, sourceOf(catalog.example))
   assert.deepEqual(values(table), ['Release checklist', 'Build', 'Done'])
   const bars = renderOpenUIPreview(doc, 'root = BarChart("Count", ["A", "B"], [1, 2])')
   assert.deepEqual(values(bars), ['Count', '1', '2'])
-  assert.equal(renderOpenUIPreview(doc, sourceOf(catalog.diagramExample)).children[1].textContent, 'Editor · Mu server · Notebook')
   assert.equal(renderOpenUIPreview(doc, 'root = Unknown()'), null)
+})
+
+test('diagram thumbnails show the initial tab without its controls, later tables or edge labels', () => {
+  const doc = documentStub()
+  const source = catalog.architectureExample.replace('Tab("Index updates", [updates, versions])',
+    'Tab("Failure modes", [Table([Col("Status", ["Offline"])])])')
+  const preview = renderOpenUIPreview(doc, source)
+  const graph = preview.children[1]
+  assert.equal(graph.attrs['aria-hidden'], 'true')
+  const parts = descendants(graph)
+  assert.equal(parts.filter(el => el.tag === 'polyline').length, 4)
+  assert.deepEqual(parts.filter(el => el.tag === 'tspan').map(el => el.textContent).sort(),
+    ['IDE extension', 'Redis', 'Search API', 'Search index', 'Web app'])
+  assert.ok(!parts.some(el => el.tag === 'button' || el.tag === 'table'))
+  const invalid = sourceOf(catalog.diagramExample).replace('DiagramEdge("server", "disk"', 'DiagramEdge("server", "other"')
+  assert.equal(renderOpenUIPreview(doc, invalid).children[1].textContent, 'Editor · Mu server · Notebook')
+})
+
+test('diagram labels wrap at word boundaries without altering the accessible description', () => {
+  const doc = documentStub()
+  const source = sourceOf(catalog.diagramExample).replace('"Editor"', '"Source control integration"')
+  const diagram = descendants(renderOpenUI(doc, source))
+  assert.deepEqual(diagram.find(el => el.attrs.class === 'mu-node-label').children.map(el => el.textContent),
+    ['Source control', 'integration'])
+  assert.ok(diagram.find(el => el.tag === 'desc').textContent.startsWith('Source control integration → sync → Mu server'))
 })

@@ -18,34 +18,34 @@ type App struct {
 	cloud cloudSync
 	collaborationView
 
-	files                   *store.Store
-	rootName                string
-	wake                    func()
-	catalog                 store.Catalog
-	order                   store.Order
-	query, folder           string
-	library                 []store.Entry
-	grid                    libraryGrid
-	folders                 []string
-	titleCounts             map[string]int
-	cardsScroll, rowsScroll ui.ListState
-	current, text           string
-	page                    *page
-	version                 uint64
-	draft                   *store.Draft
-	lastWrite               time.Time
-	home, list, sidebarOpen bool
-	keySound                string
-	sound                   keySoundEngine
-	zoomStep                int
-	pinchScale              float32
-	picker                  bool
-	recent                  []store.Entry
-	layout                  viewport
-	readingFocus            ui.Handle
-	focusEditor             bool
-	dialog                  dialog
-	notice                  string
+	files             *store.Store
+	rootName          string
+	wake              func()
+	catalog           store.Catalog
+	order             store.Order
+	query, folder     string
+	library           []store.Entry
+	grid              libraryGrid
+	folders           []string
+	titleCounts       map[string]int
+	cardsScroll       ui.ListState
+	current, text     string
+	page              *page
+	version           uint64
+	draft             *store.Draft
+	lastWrite         time.Time
+	home, sidebarOpen bool
+	keySound          string
+	sound             keySoundEngine
+	zoomStep          int
+	pinchScale        float32
+	picker            bool
+	recent            []store.Entry
+	layout            viewport
+	readingFocus      ui.Handle
+	focusEditor       bool
+	dialog            dialog
+	notice            string
 }
 
 func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
@@ -55,7 +55,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 	a := &App{
 		cloud: initialCloud(saved),
 		files: files, rootName: filepath.Base(files.Dir()), wake: wake,
-		keySound: keySoundNamed(saved.KeySound), list: saved.List, zoomStep: clampZoomStep(saved.ZoomStep),
+		keySound: keySoundNamed(saved.KeySound), zoomStep: clampZoomStep(saved.ZoomStep),
 		layout: viewport{touch: touchFirst()},
 	}
 	if saved.Order == store.ByModified || saved.Current == "" && !saved.Home {
@@ -80,7 +80,7 @@ func New(files *store.Store, wake func(), saved store.Session) (*App, error) {
 }
 
 func (a *App) Session() store.Session {
-	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, Home: a.home, List: a.list, ZoomStep: a.zoomStep}
+	s := store.Session{CloudURL: a.cloud.url, CloudPreviousURL: a.cloud.migration.From, CloudWorkspace: a.cloud.migration.Workspace, Current: a.current, Order: a.order, Home: a.home, ZoomStep: a.zoomStep}
 	if a.keySound != keySoundOff {
 		s.KeySound = a.keySound
 	}

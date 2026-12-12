@@ -49,7 +49,7 @@ function staticFiles() {
 }
 
 async function checkLibrary(browser, origin) {
-  const context = await browser.newContext({viewport:{width:390, height:844}, hasTouch:true, reducedMotion:'reduce'});
+  const context = await browser.newContext({viewport:{width:390, height:844}, hasTouch:true, reducedMotion:'reduce', colorScheme:'dark'});
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -62,12 +62,30 @@ async function checkLibrary(browser, origin) {
   };
   try {
     await page.goto(origin);
-    await button('Start writing').waitFor();
-    await select('OpenUI');
-    await button('Try an example').tap();
-    await page.getByRole('tab', {name:'Activity'}).waitFor();
+    const create = button('New note');
+    await create.waitFor();
+    const controls = await page.locator('.mu-library button:visible').evaluateAll(items =>
+      items.map(el => el.getAttribute('aria-label')));
+    assert.deepEqual(controls, ['Cloud sync', 'Settings', 'Filter by folder', 'Sort notes', 'New note']);
+    const search = page.getByRole('searchbox');
+    const compactSearch = await search.boundingBox(), compactFolder = await button('Filter by folder').boundingBox();
+    assert.ok(compactSearch.x + compactSearch.width < compactFolder.x && compactFolder.y < compactSearch.y + compactSearch.height);
+    await button('Settings').tap();
+    await item('Keyboard sound').waitFor();
+    assert.equal(await item('Appearance').count(), 0);
+    await page.keyboard.press('Escape');
+    assert.ok(await create.evaluate(el => el === el.parentElement.firstElementChild));
+    await page.keyboard.press('Control+k');
+    await button('New OpenUI example').tap();
+    const diagram = page.getByRole('img', {name:'Search request'});
+    await diagram.waitFor();
     await button('Dismiss keyboard').tap();
     await button('Dismiss keyboard').waitFor({state:'hidden'});
+    assert.equal(await diagram.locator('rect.mu-diagram-node').count(), 5);
+    await page.locator('.mu-agui summary:visible').tap();
+    await page.getByText(/Query the index directly/).waitFor();
+    await page.getByRole('tab', {name:'Index updates'}).tap();
+    await page.getByRole('img', {name:'Index a commit'}).waitFor();
     await page.setViewportSize({width:320, height:568});
     await page.evaluate(() => window.muAdjustZoom(5));
     assert.ok(await page.locator('.mu-agui-card').evaluate(card =>
@@ -78,29 +96,68 @@ async function checkLibrary(browser, origin) {
     await page.setViewportSize({width:390, height:844});
     await button('Back to library').tap();
     const sample = button('OpenUI example.md');
-    await sample.locator('.mu-agui-preview').waitFor();
-    assert.ok((await sample.boundingBox()).width > 300, 'A narrow card must use the available space');
-    await button('List').tap();
-    await sample.getByText(/Shipped 18.*In review 4.*75%/).waitFor();
+    await sample.locator('.mu-agui-preview .mu-agui-diagram').waitFor();
+    assert.equal(await sample.locator('.mu-diagram-node').count(), 5);
+    assert.equal(await sample.locator('.mu-agui-preview button').count(), 0);
+    const tile = await create.boundingBox(), card = await sample.boundingBox();
+    assert.ok(Math.abs(tile.width / tile.height - .8) < .01 && tile.width <= 216);
+    assert.ok(tile.y + tile.height < card.y && Math.abs(tile.x - card.x) < 2, 'First card follows the + tile');
+    await page.setViewportSize({width:1200, height:830});
+    const wide = await page.locator('.mu-library').evaluate(root => {
+      const rect = selector => root.querySelector(selector).getBoundingClientRect();
+      const logo = rect('.mu-wordmark'), settings = rect('[aria-label="Settings"]');
+      const search = rect('.mu-search');
+      const folder = rect('[aria-label="Filter by folder"]'), sort = rect('[aria-label="Sort notes"]');
+      const first = rect('.mu-new-note'), note = rect('.mu-card');
+      return {
+        header: logo.x === first.x && logo.right < settings.left && settings.bottom < search.top,
+        toolbar: search.right <= folder.left && folder.right <= sort.left && sort.right === settings.right,
+        grid: first.y === note.y && first.right < note.x && Math.abs(first.width - note.width) < 1,
+        columns: getComputedStyle(root.querySelector('.mu-card-grid')).gridTemplateColumns.split(' ').length,
+      };
+    });
+    assert.deepEqual(wide, {header:true, toolbar:true, grid:true, columns:5});
+    await page.setViewportSize({width:390, height:844});
+    await sample.getByText('Code search').waitFor();
     assert.ok(!(await sample.innerText()).includes('root ='));
-    await button('Settings').tap();
-    await item('Appearance').tap();
-    await option('System').tap();
-    await page.emulateMedia({colorScheme:'dark'});
-    await page.locator('.mu-app[data-appearance=dark]').waitFor();
+    // Simulate a saved notebook from the version with a list view and color preferences.
+    const savedSession = patch => page.evaluate(changes => new Promise((resolve, reject) => {
+      const open = indexedDB.open('mu-web-notebook:' + new URL('.', location.href).pathname);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('meta', 'readwrite');
+        const store = tx.objectStore('meta'), read = store.get('session');
+        read.onsuccess = () => { if (changes) store.put({...read.result, ...changes}, 'session'); };
+        tx.oncomplete = () => { db.close(); resolve(read.result); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }), patch);
+    await savedSession({appearance:'dark', list:true, order:0});
     await page.reload();
-    await sample.waitFor();
-    assert.equal(await button('List').getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.locator('.mu-app').getAttribute('data-appearance'), 'dark');
+    await sample.locator('.mu-agui-preview').waitFor();
+    assert.equal(await page.locator('.mu-date-heading').count(), 0);
+    assert.equal(await page.locator('.mu-library button[aria-label="List"], .mu-library button[aria-label="Cards"]').count(), 0);
+    const restored = await sample.boundingBox();
+    assert.ok(Math.abs(restored.width / restored.height - .8) < .01);
+    const background = () => page.locator('.mu-card').evaluate(el => getComputedStyle(el).backgroundColor);
+    assert.equal(await background(), 'rgb(255, 255, 255)');
     await page.emulateMedia({colorScheme:'light'});
-    await page.locator('.mu-app[data-appearance=light]').waitFor();
-    await button('Cards').tap();
-    await button('More creation options').tap();
+    assert.equal(await background(), 'rgb(255, 255, 255)');
+    await button('Sort notes').tap();
+    await option('Last modified').tap();
+    await page.getByText('Today', {exact:true}).waitFor();
+    await page.evaluate(() => window.muFinishWindow());
+    const saved = await savedSession();
+    assert.equal(saved.order, 1);
+    assert.ok(!('appearance' in saved || 'list' in saved));
+    await button('Filter by folder').tap();
     await item('New folder').tap();
     await page.getByLabel('Relative path').fill('设计');
     await button('Create').tap();
-    await page.getByText('This folder is empty').waitFor();
-    await button('New note').tap();
+    const clear = button('Clear folder filter');
+    await clear.waitFor();
+    assert.match(await clear.innerText(), /设计/);
+    await create.tap();
     await page.waitForFunction(() => document.activeElement?.matches('.cm-content') && !document.activeElement.closest('[inert]'));
     await page.keyboard.insertText('Review');
     await page.keyboard.press('Enter');
@@ -108,35 +165,25 @@ async function checkLibrary(browser, origin) {
     await button('Back to library').tap();
     const note = button('设计/Review.md');
     await note.waitFor();
-    await select('Checklists');
     assert.ok(await note.isVisible() && !await sample.isVisible());
-    const search = page.getByRole('searchbox');
+    await clear.tap();
+    await sample.waitFor();
+    await select('设计');
+    assert.ok(!await sample.isVisible());
     await search.fill('no such note');
     await page.getByText('No matching notes').waitFor();
     await search.press('Escape');
     assert.equal(await search.inputValue(), '');
-    await select('All notes');
+    await select('All folders');
     await button('Sort notes').tap();
     await option('File name').tap();
     assert.equal(await page.locator('.mu-date-heading').count(), 0);
     assert.equal(await page.locator('.mu-card').count(), 2);
-    await button('List').tap();
-    assert.match(await note.locator('.mu-excerpt').evaluate(el => getComputedStyle(el, '::before').content), /设计/);
-    await button('Cards').tap();
-    await page.keyboard.press('/');
-    await search.press('ArrowDown');
-    const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'));
-    const paths = await page.locator('.mu-card-open').evaluateAll(items => items.map(el => el.getAttribute('aria-label')));
-    assert.equal(await focused(), paths[0]);
-    await page.keyboard.press('ArrowDown');
-    assert.equal(await focused(), paths[1]);
-    await page.keyboard.press('ArrowUp');
-    assert.equal(await focused(), paths[0]);
-    await page.keyboard.press('Escape');
-    assert.equal(await focused(), 'Search names or text');
+    await note.locator('.mu-preview-check').waitFor();
+    assert.equal(await page.locator('.mu-card-grid > :first-child.mu-new-note').count(), 1);
     assert.equal(await page.locator('.mu-library').evaluate(el => el.getAnimations({subtree:true}).length), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS compact touch library → OpenUI example, saved view and appearance, folders, checklists, search, sort and reduced motion');
+    console.log('PASS desktop and compact cards, legacy session migration, light theme, architecture diagrams, folder filter, search, sort and reduced motion');
   } finally {
     await context.close();
   }
@@ -323,7 +370,7 @@ async function runTest() {
     await buttons(diagramPath).click();
     const diagram = body.getByRole('img', {name:'Note sync'});
     await diagram.waitFor();
-    assert.equal(await diagram.locator('rect').count(), 3);
+    assert.equal(await diagram.locator('rect.mu-diagram-node').count(), 3);
     assert.equal(await diagram.locator('polyline').count(), 2);
     assert.ok(await diagram.getByText('sync', {exact:true}).isVisible());
     await buttons('View source').click();
@@ -334,6 +381,11 @@ async function runTest() {
     await page.keyboard.insertText(' v2');
     await page.keyboard.press('Escape');
     await diagram.getByText('Editor v2', {exact:true}).waitFor();
+    await page.waitForFunction(() => {
+      const caret = document.querySelector('.cm-cursor-primary')?.getBoundingClientRect();
+      const line = document.querySelector('.mu-agui-source')?.getBoundingClientRect();
+      return caret?.height > 0 && line && caret.height <= line.height + 1 && Math.abs(caret.top - line.top) < 2;
+    });
     await buttons('Back to library').click();
     await pressSync();
     const updated = await tool('read_note', {path:diagramPath});
@@ -358,16 +410,16 @@ async function runTest() {
     const report = 'Reports/Release overview.md';
     const created = await tool('write_openui', {path:report, title:'Release overview', source:spec.sourceExample});
     await pressSync();
-    await buttons('OpenUI').click();
+    await buttons('Filter by folder').click();
+    await page.getByRole('menuitemradio', {name:'Reports', exact:true}).click();
     const preview = buttons(report).locator('.mu-agui-preview');
     await preview.waitFor();
     assert.deepEqual(await preview.locator('.mu-agui-preview-metrics strong').allTextContents(), ['18', '4', '2']);
     assert.ok(!(await buttons(report).innerText()).includes('root = '));
-    await page.keyboard.press('/');
     const search = page.getByRole('searchbox');
     await search.fill('Tasks shipped this week');
     assert.equal(await page.locator('.mu-card').count(), 1);
-    await search.press('Enter');
+    await buttons(report).click();
     const progress = body.getByRole('progressbar', {name:'Completion'});
     await progress.waitFor();
     assert.equal(await progress.getAttribute('value'), '75');
@@ -402,6 +454,22 @@ async function runTest() {
     assert.equal(await fs.readFile(path.join(folder, report), 'utf8'), finalReport.content);
     assert.deepEqual(errors, []);
     console.log('PASS write_openui → library filter, preview and search → interactive dashboard offline → revision-checked append → native Markdown');
+
+    await buttons('Back to library').click();
+    const architecture = 'Systems/Code search.md';
+    await tool('write_openui', {path:architecture, title:'Code search', source:spec.architectureExample});
+    await pressSync();
+    const searchCard = buttons(architecture);
+    await searchCard.locator('.mu-agui-diagram').waitFor();
+    assert.equal(await searchCard.locator('.mu-diagram-node').count(), 5);
+    await searchCard.click();
+    await body.getByRole('img', {name:'Search request'}).waitFor();
+    await body.getByRole('tab', {name:'Index updates'}).click();
+    const indexing = body.getByRole('img', {name:'Index a commit'});
+    await indexing.waitFor();
+    assert.match(await indexing.locator('desc').textContent(), /Job queue → commit SHA → Indexer/);
+    assert.deepEqual(errors, []);
+    console.log('PASS write_openui → synced architecture thumbnail → query and indexing diagrams');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

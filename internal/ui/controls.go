@@ -19,8 +19,6 @@ var (
 	checkIcon    = glyph(`<path d="m4 12 5 5L20 6"/>`)
 	backIcon     = glyph(`<path d="m15 5-7 7 7 7"/>`)
 	homeIcon     = glyph(`<path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9"/>`)
-	gridIcon     = glyph(`<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1"/><rect x="14" y="14" width="6.5" height="6.5" rx="1"/>`)
-	listIcon     = glyph(`<path d="M8.5 6h12m-12 6h12m-12 6h12M3.5 6h.5m-.5 6h.5m-.5 6h.5"/>`)
 	filterIcon   = glyph(`<path d="M3 4.5h18L14 13v6l-4 2v-8z"/>`)
 	fileIcon     = glyph(`<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h5"/>`)
 	cardFileIcon = glyph(`<path d="M5 3h9l6 6v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v6h6"/>`)

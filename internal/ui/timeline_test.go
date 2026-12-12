@@ -82,6 +82,7 @@ func TestMenuStampCalendarBoundaries(t *testing.T) {
 
 func TestQuickCreateAndChronology(t *testing.T) {
 	a, tt := writingTest(t, "Previous text")
+	tt.SetSize(1200, 900) // Keep the five newest cards and the older date group in view.
 	a.order = store.ByModified
 	old := time.Now().AddDate(0, 0, -2)
 	if err := os.Chtimes(filepath.Join(a.files.Dir(), "A.md"), old, old); err != nil {
@@ -120,7 +121,6 @@ func TestQuickCreateAndChronology(t *testing.T) {
 		t.Fatal("keyboard and palette should use one-step creation", a.current, a.text, len(a.catalog))
 	}
 	click("Back to library")
-	click("List")
 	click("A.md")
 	tt.Type("Update")
 	click("Back to library")

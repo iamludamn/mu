@@ -36,7 +36,7 @@ function dialog(parent, label) {
   return el
 }
 
-export function createCollaboration({ rpc, path, editor, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread }) {
+export function createCollaboration({ rpc, refreshWorkspace, path, editor, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread }) {
   const root = editorParent.closest('.mu-app')
   const panel = tag('aside', null, 'mu-timeline')
   panel.hidden = true
@@ -389,8 +389,8 @@ export function createCollaboration({ rpc, path, editor, editorParent, flush, re
         try {
           await flush()
           const warning = await operation()
-          const state = await rpc('workspace.poll')
-          cloud = state.Cloud || {}
+          // Make newly synced notes and folders available before the dialog reports completion.
+          await refreshWorkspace()
           if (box.open) draw(warning || '')
         } catch (e) { error.textContent = e.message }
         finally { busy = false }

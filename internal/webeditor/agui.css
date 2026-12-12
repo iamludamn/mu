@@ -39,9 +39,6 @@
 .mu-agui-badge[data-tone=success] { --tone: #13835c }
 .mu-agui-badge[data-tone=warning] { --tone: #b4740f }
 .mu-agui-badge[data-tone=danger] { --tone: #ce494c }
-.mu-app[data-appearance=dark] .mu-agui-badge[data-tone=success] { --tone: #48bf96 }
-.mu-app[data-appearance=dark] .mu-agui-badge[data-tone=warning] { --tone: #e9ae58 }
-.mu-app[data-appearance=dark] .mu-agui-badge[data-tone=danger] { --tone: #f78688 }
 .mu-agui-progress { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-weight: 500; font-size: 13px }
 .mu-agui-progress strong { font-weight: 600 }
 .mu-agui-progress progress {
@@ -88,17 +85,23 @@
   background: color-mix(in srgb, var(--mu-danger) 8%, var(--mu-surface)); padding: 10px 12px;
 }
 .mu-agui-diagram { max-width: 100%; overflow-x: auto }
-.mu-agui-diagram svg { display: block; margin-inline: auto }
-.mu-agui-diagram .mu-diagram-node { fill: var(--track); stroke: color-mix(in srgb, var(--accent) 28%, var(--mu-line)) }
-.mu-agui-diagram .mu-node-label { fill: var(--mu-ink) }
-.mu-agui-diagram .mu-edge-label {
-  fill: var(--mu-muted); stroke: var(--mu-surface); stroke-width: 4px; stroke-linejoin: round; paint-order: stroke fill;
+.mu-agui-diagram svg {
+  display: block; margin-inline: auto; height: auto;
+  /* Fit modest overflow on phones. Large graphs remain scrollable at a readable scale. */
+  max-width: max(100%, var(--diagram-min, 0px));
 }
+.mu-agui-diagram .mu-diagram-node { fill: var(--mu-soft); stroke: var(--mu-border-strong) }
+.mu-agui-diagram .mu-intermediate { fill: var(--mu-tint); stroke: color-mix(in srgb, var(--accent) 52%, var(--mu-line)) }
+.mu-agui-diagram .mu-node-label { fill: var(--mu-ink); font-weight: 500 }
+.mu-agui-diagram .mu-edge-background { fill: var(--mu-surface) }
+.mu-agui-diagram .mu-edge-label { fill: var(--mu-secondary) }
 
 .mu-agui-preview {
   display: grid; gap: .45em; min-width: 0; margin-block: .2em .4em; line-height: 1.3;
   color: var(--mu-muted); white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
 }
+.mu-agui-preview .mu-agui-diagram { pointer-events: none; overflow: hidden }
+.mu-agui-preview .mu-agui-diagram svg { width: 100%; height: auto; max-height: 9em; stroke: none; stroke-width: 1.5 }
 .mu-agui-preview strong { display: block; color: var(--mu-ink); font-weight: 600 }
 .mu-agui-preview-metrics { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .35em }
 .mu-agui-preview-metrics > span { padding: .45em .5em; background: var(--mu-soft); border-radius: .6em; font-size: .82em }

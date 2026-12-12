@@ -159,14 +159,15 @@ export function renderOpenUI(doc, source, measure = () => {}) {
   return render(parseOpenUI(source))
 }
 
-// The library indexes only the start of the note. Read literal labels and values
-// directly from its AST, without resolving a full UI, building graphs or adding controls.
+// Library entries can end mid-block. Recover literal labels and values even
+// from a truncated preview, without mounting any interactive components.
 function previewData(source) {
-  let heading, detail, percent
+  let heading, detail, percent, diagram = false
   const metrics = [], sample = [], labels = []
   try {
     inspectOpenUI(source.slice(0, 2048), ({name, args}) => {
       const label = args[0]?.v, value = args[1]?.v
+      if (name === 'Diagram' && !metrics.length && !sample.length) diagram = true
       if (name === 'DiagramNode' && typeof value === 'string') labels.push(value)
       if (typeof label !== 'string') return
       if (['Heading', 'Diagram', 'BarChart'].includes(name)) heading ||= label
@@ -191,24 +192,39 @@ function previewData(source) {
   } catch {
     if (!heading && !detail && !metrics.length) return null
   }
-  return {heading, detail: labels.slice(0, 4).join(' · ') || detail, metrics: metrics.length ? metrics : sample, percent}
+  return {heading, diagram, detail: labels.slice(0, 4).join(' · ') || detail, metrics: metrics.length ? metrics : sample, percent}
 }
 
-export function openUIExcerpt(source) {
-  const data = previewData(source)
-  if (!data) return ''
-  const {heading, detail, metrics, percent} = data
-  return [heading, ...(metrics.length ? metrics.map(pair => pair.join(' ')) : [detail]),
-    percent === undefined ? '' : percent + '%'].filter(Boolean).join(' · ')
+// Follow the initial tab and omit hidden disclosures. Only small, complete
+// diagrams merit a thumbnail in the card's limited preview space.
+function thumbnail(doc, source) {
+  function find(node) {
+    if (node.typeName === 'Diagram') return node.props
+    if (node.typeName === 'Tabs') return find(node.props.tabs[0])
+    if (node.typeName === 'Details') return
+    for (const child of node.props.children ?? []) {
+      const diagram = find(child)
+      if (diagram) return diagram
+    }
+  }
+  try {
+    const graph = find(parseOpenUI(source))
+    if (graph && graph.nodes.length <= 12 && graph.edges.length <= 16) return renderDiagram(doc, graph, check, true)
+  } catch { /* Incomplete previews fall back to the node labels. */ }
 }
 
 export function renderOpenUIPreview(doc, source) {
   const data = previewData(source)
   if (!data) return null
-  const {heading, detail, metrics, percent} = data
+  const {heading, diagram, detail, metrics, percent} = data
   const preview = element(doc, 'span', 'preview')
   if (heading) preview.append(element(doc, 'strong', '', heading))
-  if (metrics.length) {
+  const graph = diagram && source.length <= 2048 && thumbnail(doc, source)
+  if (graph) {
+    preview.append(graph)
+    return preview
+  }
+  if (metrics.length && !diagram) {
     const row = element(doc, 'span', 'preview-metrics')
     for (const [label, value] of metrics) {
       const item = element(doc, 'span', '', label)

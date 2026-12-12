@@ -14,14 +14,6 @@ export function createShell(root, actions) {
   let previousHeadings = "";
   let copyTimer = 0, zoom = 1;
   let paletteUpdate;
-  const systemDark = matchMedia("(prefers-color-scheme: dark)");
-  function applyAppearance() {
-    const setting = model.session.appearance;
-    const dark = setting === "dark" || setting === "system" && systemDark.matches;
-    const next = dark ? "dark" : "light";
-    if (root.dataset.appearance !== next) root.dataset.appearance = next;
-  }
-  systemDark.addEventListener("change", applyAppearance);
   const banner = node("div", "mu-notice");
   banner.hidden = true;
   banner.setAttribute("role", "alert");
@@ -37,7 +29,7 @@ export function createShell(root, actions) {
     catch (e) { showError(e); return Promise.resolve(); }
   }
 
-  const libraryView = createLibrary({actions, run, menu, pathForm, openPalette, settingsMenu, importFiles:() => importPicker.click()});
+  const libraryView = createLibrary({actions, run, menu, pathForm, settingsMenu});
   const library = libraryView.element;
 
   const workspace = node("section", "mu-workspace");
@@ -211,15 +203,11 @@ export function createShell(root, actions) {
     }
     root.append(element);
     const bounds = anchor.getBoundingClientRect(), size = element.getBoundingClientRect();
-    const side = anchor.closest(".mu-library-side")?.getBoundingClientRect();
     let left = position?.x ?? (recent ? (bounds.left + bounds.right - size.width) / 2 : bounds.right - size.width);
     let top = position?.y ?? bounds.bottom + (recent ? 0 : 4);
     if (parent) {
       left = bounds.right + size.width + 4 <= innerWidth ? bounds.right + 4 : bounds.left - size.width - 4;
       top = bounds.top - 4;
-    } else if (!position && side?.width) {
-      left = side.right + 6;
-      top = bounds.bottom - size.height;
     } else if (!position && top + size.height > innerHeight - 5) top = bounds.top - size.height - 4;
     element.style.left = Math.max(5, Math.min(innerWidth - size.width - 5, left)) / zoom + "px";
     element.style.top = Math.max(5, Math.min(innerHeight - size.height - 5, top)) / zoom + "px";
@@ -267,14 +255,10 @@ export function createShell(root, actions) {
       ...recent.map(entry => [noteTitle(entry), () => run("open", entry.Path), entry.Path === model.current, dateInfo(entry.Modified).menuStamp])], null, true);
   }
   function settingsMenu(anchor) {
-    const appearance = model.session.appearance || "light";
     const rows = [
-      ["Appearance", ["Light", "Dark", "System"].map(name =>
-        [name, () => run("setSession", {appearance:name.toLowerCase()}), name.toLowerCase() === appearance])],
       ["Keyboard sound", sounds.map(name =>
         [name, () => run("setSession", {keySound:name}), name === (model.session.keySound || "Off")])],
     ];
-    rows.push(["Command palette", openPalette, undefined, shortcut("K")]);
     if (actions.importMarkdown) rows.push(null, ["Import Markdown…", () => importPicker.click()]);
     menu(anchor, rows);
   }
@@ -502,7 +486,6 @@ export function createShell(root, actions) {
     const old = model;
     model = next;
     const home = !!model.home;
-    applyAppearance();
     if (old.home !== model.home || old.current !== model.current) closePopup();
     library.hidden = !home; workspace.hidden = home;
     if (home && banner.parentElement !== library) library.prepend(banner);
@@ -543,7 +526,6 @@ export function createShell(root, actions) {
       document.removeEventListener("pointerdown", outsideMenu, true);
       document.removeEventListener("focusin", outsideMenu);
       window.removeEventListener("resize", onResize);
-      systemDark.removeEventListener("change", applyAppearance);
       editorParent.removeEventListener("scroll", updateActiveHeading, true);
     },
   };

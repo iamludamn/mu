@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, nativeTheme } = require('electron');
 const { readFileSync, realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -24,6 +24,7 @@ async function checkStartup(configureSession, macWindowOptions) {
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
   await app.whenReady();
+  if (nativeTheme.themeSource !== 'light') throw Error('Expected a light application window.');
 
   const workspace = startWorkspace(path.join(process.resourcesPath, 'bin', 'mu-workspace'), dir);
   let win;
@@ -61,7 +62,9 @@ async function checkStartup(configureSession, macWindowOptions) {
 
 async function waitFor(contents, condition) {
   const deadline = Date.now() + 18000;
-  while (!await contents.executeJavaScript(condition)) {
+  for (;;) {
+    const result = await contents.executeJavaScript(condition);
+    if (result) return result;
     if (Date.now() >= deadline) throw Error('Timed out waiting for ' + condition);
     await delay(80);
   }
@@ -247,30 +250,36 @@ async function checkNewNote(contents) {
 async function checkLibrary(contents, dir) {
   async function press(selector) {
     const target = 'document.querySelector(' + JSON.stringify(selector) + ')';
-    await waitFor(contents, target + '?.checkVisibility()');
-    const point = await contents.executeJavaScript(`(() => {
-      const rect = ${target}.getBoundingClientRect();
-      return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
-    })()`);
+    // A new note is visible while its initial save still makes the editor inert.
+    const hitTarget = `(() => {
+      const el = ${target};
+      if (!el?.checkVisibility() || el.closest('[inert]')) return null;
+      el.scrollIntoView({block:'nearest'});
+      const rect = el.getBoundingClientRect();
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      return el.contains(document.elementFromPoint(x, y)) ? {x, y} : null;
+    })()`;
+    const point = await waitFor(contents, hitTarget);
     await click(contents, point.x, point.y);
   }
   await press('[aria-label="Back to library"]');
-  await press('.mu-create-more');
-  await press('.mu-menu [aria-label="New OpenUI example"]');
-  await waitFor(contents, 'document.querySelector(".mu-agui progress")?.value === 75');
+  await waitFor(contents, 'document.querySelector(".mu-card-grid")?.firstElementChild?.matches(".mu-new-note")');
+  await key(contents, 'k', 75, 4);
+  await press('.mu-palette-results [aria-label="New OpenUI example"]');
+  await waitFor(contents, 'document.querySelectorAll(".mu-agui [role=tabpanel]:not([hidden]) svg rect.mu-diagram-node").length === 5');
   await press('.mu-agui [role="tab"]:last-child');
-  await waitFor(contents, 'document.querySelector(".mu-agui [role=tabpanel]:not([hidden])")?.textContent.includes("Review the final four")');
+  await waitFor(contents, 'document.querySelector(".mu-agui [role=tabpanel]:not([hidden])")?.textContent.includes("Git server")');
   await press('.mu-agui-source');
   await waitFor(contents, 'document.querySelector(".cm-content")?.innerText.includes("root = Card")');
   await key(contents, 'Escape', 27);
-  await waitFor(contents, 'document.querySelector(".mu-agui progress")?.value === 75');
+  await waitFor(contents, 'document.querySelectorAll(".mu-agui [role=tabpanel]:not([hidden]) svg rect.mu-diagram-node").length === 5');
   await press('[aria-label="Back to library"]');
-  await waitFor(contents, 'document.querySelector(".mu-agui-preview-metrics")?.checkVisibility()');
+  await waitFor(contents, 'document.querySelector(".mu-agui-preview")?.textContent.includes("Code search")');
   const source = readFileSync(path.join(dir, 'OpenUI example.md'), 'utf8');
   if (!source.startsWith('# OpenUI example\n\n```openui\nroot = Card(') || !source.endsWith('\n```')) {
     throw Error('The OpenUI example was not saved as fenced Markdown.');
   }
-  console.log('PASS packaged library menu, OpenUI tabs, source mode, card preview and Markdown file');
+  console.log('PASS packaged library, command palette, OpenUI diagrams, tabs, source mode, card preview and Markdown file');
 }
 
 module.exports = { checkStartup };

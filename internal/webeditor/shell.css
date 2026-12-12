@@ -5,7 +5,7 @@
 @font-face { font-family:"Mu Han"; src:url("./fonts/SourceHanSansCN-Regular.otf") format("opentype"); font-style:normal; font-weight:400; font-display:swap }
 @font-face { font-family:"Mu Han"; src:url("./fonts/SourceHanSansCN-Medium.otf") format("opentype"); font-style:normal; font-weight:600; font-display:swap }
 * { scrollbar-width: none }
-html { background: #fff }
+html { background: #fff; color-scheme: only light }
 .mu-startup-error { margin: calc(var(--mygo-titlebar-height, 0px) + 16px) 16px; font: 13px/1.4 system-ui, sans-serif }
 .mu-app {
   --mu-shell: #f1f2f5; --mu-canvas: #f9f9fb; --mu-surface: #fff; --mu-soft: #f4f5f8;
@@ -16,18 +16,9 @@ html { background: #fff }
   --mu-shadow: 0 14px 44px #17192c13, 0 2px 7px #17192c0b;
   --mu-ease: cubic-bezier(.2,.75,.25,1); --mu-zoom: 1;
   position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  color: var(--mu-ink); background: var(--mu-shell); color-scheme: light;
+  color: var(--mu-ink); background: var(--mu-shell);
   font: 13px/1.4 system-ui, -apple-system, sans-serif; overflow: hidden;
 }
-.mu-app[data-appearance="dark"] {
-  --mu-shell: #191a1f; --mu-canvas: #202126; --mu-surface: #292a31; --mu-soft: #33353d;
-  --mu-ink: #f2f3f8; --mu-secondary: #c4c6d0; --mu-muted: #aaadbc; --mu-prose: #e1e2e9;
-  --mu-line: #3b3d47; --mu-border-strong: #595c6d; --mu-hover: #e1e4ff12;
-  --accent: #a1adff; --mu-focus: #a5b3ff; --mu-tint: #8c9cff24; --mu-danger: #ff949a;
-  --mu-action: #eeeff7; --mu-action-text: #1b1c22;
-  --mu-shadow: 0 12px 40px #05070c38, 0 1px 4px #05070c2e; color-scheme: dark;
-}
-html:has(.mu-app[data-appearance="dark"]) { background: #191a1f }
 .mu-app *, .mu-app *::before, .mu-app *::after { box-sizing: border-box }
 .mu-app [hidden] { display: none !important }
 :where(.mu-app) :is(button,input,select) { color: inherit; font: inherit }
@@ -87,8 +78,7 @@ html:has(.mu-app[data-appearance="dark"]) { background: #191a1f }
 .mu-note-nav .mu-icon-button svg { width: 16px; height: 16px }
 .mu-note-nav .mu-icon-button[aria-expanded="true"] { color: var(--accent); background: var(--mu-tint) }
 .mu-note-title:is(:hover,[aria-expanded="true"]) { background: var(--mu-hover); color: var(--mu-ink) }
-.mu-note-nav .mu-note-title[aria-expanded="true"] svg, .mu-filters button[aria-expanded="true"] svg:last-child,
-.mu-create-more[aria-expanded="true"] svg { rotate: 180deg }
+.mu-note-nav .mu-note-title[aria-expanded="true"] svg { rotate: 180deg }
 @container sheet (width >= 600px) {
   .mu-note-nav .mu-to-library { width: auto; padding: 0 10px 0 6px; font-weight: 500 }
   .mu-to-library span { display: inline }
@@ -280,8 +270,8 @@ html:has(.mu-app[data-appearance="dark"]) { background: #191a1f }
 
 @media (prefers-reduced-motion: no-preference) {
   .mu-app button { transition:background-color 135ms ease, color 135ms ease, opacity 135ms ease }
-  .mu-note-title svg, .mu-filters button svg:last-child, .mu-create-more svg { transition:rotate 170ms var(--mu-ease) }
-  .mu-library-frame, .mu-workspace { animation:mu-enter 180ms var(--mu-ease) }
+  .mu-note-title svg { transition:rotate 170ms var(--mu-ease) }
+  .mu-library-body, .mu-workspace { animation:mu-enter 180ms var(--mu-ease) }
   :is(.mu-dialog,.mu-collab-dialog,.mu-picture)[open] { animation:mu-dialog-in 165ms var(--mu-ease) }
   :is(.mu-dialog,.mu-collab-dialog,.mu-picture)[open]::backdrop, .mu-menu, .mu-table-context {
     animation:mu-enter 130ms ease-out;

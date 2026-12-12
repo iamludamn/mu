@@ -53,10 +53,10 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 
 ## Write and browse
 
-- Choose **New note** to start writing in the current folder. Mu reserves an untitled file, then names it from your first heading when you finish the title. Use the arrow beside **New note** to create a folder or try an OpenUI example.
-- The library groups notes by their last edit. Cards preview the beginning of each note, including checklists, tables and OpenUI data. Switch to **List** for compact rows or use **Sort notes** to order by filename.
-- Choose **All notes**, **Checklists**, **OpenUI** or a folder in the sidebar. In a narrow window, use the menu beside the collection name. Press **/** to search paths and text within the current selection. Press **Enter** to open the first match or **↓** to navigate results with the arrow keys. **Escape** returns to search, then clears the query.
-- Choose **Settings → Appearance** for **Light** (the default), **Dark** or **System**. Mu follows the system's reduced motion preference.
+- Click the first **+** card to start writing in the current folder. Mu reserves an untitled file, then names it from your first heading when you finish the title.
+- The library groups notes by their last edit. Cards preview the beginning of each note, including checklists, tables and OpenUI data.
+- Search filenames and text in the search field. Use the folder filter beside it to select or create a folder. Click **×** on the selected folder to clear the filter. Use **Sort notes** to order by filename or last edit.
+- Mu uses a light interface and follows the system’s reduced motion preference.
 - The back arrow returns to the library. Click the title in the editor toolbar to create a note in the same folder or switch to another note.
 - Use the outline button midway down the left edge of the editor or press **⌘⇧O** / **Ctrl+Shift+O** to toggle the outline. Choose a heading to jump there without changing your selection. On narrow windows and touch devices, the editor slides aside and returns when you select a heading or tap the sheet. Mu remembers whether the sidebar is open.
 - Headings, emphasis, quotes, links, tables, and line-numbered code blocks take shape on the page as you type. Type `[]` and a space to start a task, then click the checkbox to mark it complete. Enter continues a list or quote. Enter on the first empty bullet or numbered item keeps it and starts the next item. Enter on a later empty item starts a paragraph. Tables use compact sans-serif type, a fine square grid, and columns sized to their contents. Click a cell to edit it directly. In the command palette (⌘K on Mac), choose **Insert table** to start with two columns. Tab and Shift+Tab move between cells, Enter moves down, and Tab in the last cell adds a row. Right-click a cell to insert or delete rows and columns. Escape returns to the note.
@@ -67,7 +67,7 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 - Link to another note by relative path or to a heading by its anchor. Place an image on its own line for a centered preview. Images can reference a workspace file or an HTTP(S) URL. Inline image references stay editable as Markdown text.
 - Right-click a note or open its **…** menu to rename, move, or delete it. Moving a note accepts a workspace-relative path. Deleting a folder that also contains attachments or hidden files asks you to move those items first.
 
-Mu saves 500 ms after the last edit, and immediately when you switch notes, leave the editor, or close the window. If another program changes the file, you can save a separate copy, retry, or discard your draft and reload. Each workspace remembers the last note, library layout, sort order, theme, and zoom.
+Mu saves 500 ms after the last edit, and immediately when you switch notes, leave the editor, or close the window. If another program changes the file, you can save a separate copy, retry, or discard your draft and reload. Each workspace remembers the last note, sort order, and zoom.
 
 ## Cloud sync and MCP
 
@@ -163,9 +163,9 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 
 ### Agent-generated UI in notes
 
-To try a working dashboard locally, choose **New note ▾ → New OpenUI example** or search for **New OpenUI example** in the command palette. Switch tabs with the mouse or the left and right arrow keys. Choose **View source** to edit a block, then press **Escape** to preview it. The library's **OpenUI** collection finds notes containing these blocks.
+To open a code search architecture example locally, open the command palette with **⌘K** or **Ctrl+K** and choose **New OpenUI example**. Switch between **Query path** and **Index updates** with the mouse or the left and right arrow keys. Expand the notes under each diagram to read the design tradeoffs. Choose **View source** to edit a block, then press **Escape** to preview it.
 
-Connect an MCP client to the same notebook as Mu. Ask the agent to call `get_agui_spec` for the supported components and a ready-to-use `sourceExample`. Then call `write_openui` with raw OpenUI Lang. For example, these arguments create a new note.
+Connect an MCP client to the same notebook as Mu. Ask the agent to call `get_agui_spec` for the supported components. Its `architectureExample` contains the code search diagrams and `sourceExample` contains a release dashboard. Then call `write_openui` with raw OpenUI Lang. For example, these arguments create a new note.
 
 ```json
 {
@@ -193,7 +193,6 @@ The web and Electron editors use the OpenUI Lang parser to render static text, l
 | Action | macOS / iPad keyboard | Windows / Linux |
 | --- | --- | --- |
 | Open the command palette | `⌘K` | `Ctrl+K` |
-| Search the web or desktop library | `/` | `/` |
 | Toggle the outline sidebar | `⌘⇧O` | `Ctrl+Shift+O` |
 | Create a note | `⌘N` | `Ctrl+N` |
 | Save now | `⌘S` | `Ctrl+S` |
@@ -232,8 +231,8 @@ Tap the page to bring up the system keyboard. Notes appear in **Files → On My 
 - Swipe right from the left edge of the writing area and release to save and return to the library.
 
 - Pinch with two fingers on the note body to adjust the workspace zoom from 75% to 200%. Mu remembers the zoom for that workspace.
-- At the top of the library, pull down and release to rescan the notes folder. Use this after adding or editing Markdown files in Files. It works in both Cards and List.
-- Touch and hold a note in either library view to open its Rename and Delete menu. Deletion asks for confirmation.
+- At the top of the library, pull down and release to rescan the notes folder. Use this after adding or editing Markdown files in Files.
+- Touch and hold a note card to open its Rename and Delete menu. Deletion asks for confirmation.
 
 ## Development checks
 
@@ -257,7 +256,7 @@ python3 desktop/test/packaged-mac.py /Applications/Mu.app
 To check the standalone browser and desktop sync protocol together, build with
 `python3 scripts/build-web.py --standalone`, set up Chromium and `playwright-core`
 as described in the [browser benchmark setup](scripts/bench-web/README.md), then run
-`node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token. It checks a compact touch layout, appearance, search, offline sync, MCP writes, interactive OpenUI and the resulting Markdown on disk.
+`node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token. It checks the card layout on desktop and touch screens, migration of old preferences, search, offline sync, MCP writes, interactive OpenUI and the resulting Markdown on disk.
 
 The [previous client benchmarks](scripts/bench-web/README.md) record the native and Go/WebAssembly implementations.
 

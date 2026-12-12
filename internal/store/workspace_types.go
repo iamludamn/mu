@@ -7,10 +7,8 @@ type Session struct {
 	Current          string `json:"current"`
 	Order            Order  `json:"order"`
 	SidebarOpen      bool   `json:"sidebarOpen,omitempty"`
-	Appearance       string `json:"appearance,omitempty"`
 	KeySound         string `json:"keySound,omitempty"`
 	Home             bool   `json:"home,omitempty"`
-	List             bool   `json:"list,omitempty"`
 	ZoomStep         int    `json:"zoomStep,omitempty"`
 }
 

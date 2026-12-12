@@ -1,10 +1,12 @@
 'use strict';
 
-const { app, BrowserWindow, dialog, Menu, screen, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, nativeTheme, screen, shell } = require('electron');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { safeDiagnostic, startWorkspace, workspaceDir } = require('./helper.cjs');
+
+app.once('ready', () => { nativeTheme.themeSource = 'light'; });
 
 const mac = process.platform === 'darwin';
 const macWindowOptions = {

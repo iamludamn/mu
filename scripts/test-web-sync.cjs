@@ -289,15 +289,17 @@ async function runTest() {
     await page.keyboard.insertText('网页输入。');
     await buttons('Back to library').click();
     await buttons(filename).waitFor();
-    await buttons(filename).hover();
-    await page.waitForFunction(() => {
-      const style = getComputedStyle(document.querySelector('.mu-card'));
-      return style.transform !== 'none' && new DOMMatrix(style.transform).m42 < -2;
-    });
-    await page.emulateMedia({reducedMotion:'reduce'});
-    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mu-card')).transform === 'none');
-    await page.mouse.move(0, 0);
-    await page.emulateMedia({reducedMotion:'no-preference'});
+    for (const selector of ['.mu-new-note', '.mu-card']) {
+      await page.locator(selector).first().hover();
+      await page.waitForFunction(sel => {
+        const style = getComputedStyle(document.querySelector(sel));
+        return style.transform !== 'none' && new DOMMatrix(style.transform).m42 < -2;
+      }, selector);
+      await page.emulateMedia({reducedMotion:'reduce'});
+      await page.waitForFunction(sel => getComputedStyle(document.querySelector(sel)).transform === 'none', selector);
+      await page.mouse.move(0, 0);
+      await page.emulateMedia({reducedMotion:'no-preference'});
+    }
     await pressSync();
     const syncNative = () => run(path.join(temp, 'mu-sync'), ['-dir', folder, '-server', server], {env});
     await syncNative();

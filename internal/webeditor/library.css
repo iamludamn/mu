@@ -79,13 +79,28 @@
 }
 .mu-card { content-visibility: auto }
 .mu-library .mu-new-note {
-  padding: 0; display: grid; place-items: center;
-  background: linear-gradient(150deg, #ffffff94, #ffffff26);
-  border: 1px dashed var(--mu-border-strong); color: var(--mu-secondary); box-shadow: inset 0 1px #ffffffa6;
+  padding: 0; display: grid; place-items: center; color: var(--mu-secondary);
+}
+/* A defocused page made of abstract lines, never a copy of a user's note. */
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+  .mu-new-note::before {
+    content: ""; position: absolute; inset: 0; padding: 12% 9% 10%; pointer-events: none;
+    --line: linear-gradient(#0002, #0002);
+    background:
+      linear-gradient(#0003, #0003) left top / 55% 5%,
+      var(--line) left 17% / 95% 3%, var(--line) left 26% / 84% 3%,
+      var(--line) left 35% / 66% 3%, var(--line) left 54% / 92% 3%,
+      var(--line) left 63% / 82% 3%, var(--line) left 72% / 50% 3%,
+      var(--line) left bottom / 20% 3%;
+    background-repeat: no-repeat; background-origin: content-box; filter: blur(4.5px);
+    mask-image: radial-gradient(circle, transparent 12%, black 44%);
+  }
+  @media (hover: hover) {
+    .mu-new-note:hover::before { filter: blur(7px) }
+  }
 }
 .mu-library .mu-new-note svg {
-  width: 44px; height: 44px; padding: 10px; stroke-width: 1.7;
-  background: var(--mu-surface); border-radius: 50%; box-shadow: 0 2px 8px #0000000d, 0 1px 2px #00000012;
+  position: relative; width: 36px; height: 36px; stroke-width: 1.5;
 }
 .mu-card-open {
   display: flex; flex-direction: column; align-items: stretch; width: 100%; height: 100%; min-height: 0;
@@ -160,10 +175,7 @@
   .mu-card:hover, .mu-library .mu-new-note:hover {
     border-color: #00000033; box-shadow: var(--library-lift);
   }
-  .mu-library .mu-new-note:hover svg {
-    background: var(--accent); color: var(--mu-action-text);
-  }
-  .mu-library .mu-new-note:hover { background: #ffffffbf; border-style: solid }
+  .mu-library .mu-new-note:hover { color: var(--mu-ink) }
 }
 .mu-card:focus-within, .mu-library .mu-new-note:focus-visible { box-shadow: var(--library-lift) }
 @media (prefers-reduced-motion: no-preference) {
@@ -172,9 +184,8 @@
   .mu-card, .mu-search, .mu-library .mu-new-note {
     transition: transform 220ms var(--mu-ease), box-shadow 220ms var(--mu-ease), border-color 160ms ease, background-color 160ms ease;
   }
-  .mu-library .mu-new-note svg {
-    transition: color 180ms ease, background-color 180ms ease, transform 220ms var(--mu-ease);
-  }
+  .mu-new-note::before { transition: filter 220ms var(--mu-ease) }
+  .mu-library .mu-new-note svg { transition: color 180ms ease, transform 220ms var(--mu-ease) }
   @media (hover: hover) {
     .mu-notes :is(.mu-card, .mu-new-note):hover { transform: translateY(-3px) }
     .mu-library .mu-new-note:hover svg { transform: scale(1.08) }

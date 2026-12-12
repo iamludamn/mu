@@ -6,7 +6,7 @@
 }
 .mu-library-top { flex: none; height: max(28px, var(--mygo-titlebar-height, 0px)) }
 .mu-library-body {
-  container: library / size; display: flex; flex: 1; flex-direction: column;
+  position: relative; container: library / size; display: flex; flex: 1; flex-direction: column;
   width: min(100%, 1144px); min-height: 0; margin: 0 auto; overflow: auto; zoom: var(--mu-zoom);
 }
 .mu-library-body > * { --gutter: 32px; margin-inline: var(--gutter) }
@@ -50,15 +50,28 @@
 }
 .mu-crumbs button:hover { background: var(--mu-hover) }
 .mu-crumbs [aria-current] { color: var(--mu-ink); font-weight: 600 }
-.mu-crumbs span { color: #aaa }
+.mu-crumbs > span { color: #aaa }
+.mu-current-name { display: block; overflow: hidden; text-overflow: ellipsis }
 .mu-library .mu-pin { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; stroke-width: 2; transform: rotate(32deg) }
-.mu-crumbs button.mu-drop, .mu-drop .mu-folder-open { outline: 2px solid var(--mu-ink); outline-offset: -2px; background: var(--mu-surface) }
+.mu-crumbs button.mu-drop, .mu-drop .mu-folder-page { outline: 2px solid var(--mu-ink); outline-offset: -2px; background: var(--mu-surface) }
+
+.mu-library-body > .mu-flight {
+  container: notes / inline-size; position: absolute; inset: 0; margin: 0; z-index: 2; overflow: clip; pointer-events: none;
+}
+.mu-flight > :is(.mu-folder, .mu-card) { position: absolute; transition: none; content-visibility: visible }
+.mu-flight .mu-card-more { visibility: hidden }
+
+.mu-flying-name {
+  position: absolute; z-index: 20; top: 0; left: 0; font-size: 13px; font-weight: 600; white-space: nowrap;
+  text-overflow: ellipsis; overflow: hidden; background: var(--library-top);
+  border-radius: 3px; box-shadow: 0 0 0 4px var(--library-top);
+}
 
 /* Leave space for lifted cards without moving the grid away from the wordmark. */
 .mu-notes {
   --bleed: min(24px, var(--gutter));
   container: notes / inline-size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-  margin-inline: calc(var(--gutter) - var(--bleed)); padding: 10px var(--bleed) 24px; scroll-padding: 36px;
+  isolation: isolate; margin-inline: calc(var(--gutter) - var(--bleed)); padding: 10px var(--bleed) 24px; scroll-padding: 36px;
 }
 /* Sticky veils stay inside the scroller. Their negative margins keep the
    first heading and the last row in the same place when overflow changes. */
@@ -66,7 +79,7 @@
   @media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) {
     .mu-notes { container-type: inline-size scroll-state }
     .mu-notes::before, .mu-notes::after {
-      content: ""; display: block; position: sticky; z-index: 1; height: 36px;
+      content: ""; display: block; position: sticky; z-index: 17; height: 36px;
       margin-inline: calc(-1 * var(--bleed)); pointer-events: none;
       opacity: 0; transition: opacity 150ms ease; backdrop-filter: blur(6px);
       background: linear-gradient(var(--edge), color-mix(in srgb, var(--edge-bg) 86%, transparent), transparent);
@@ -84,10 +97,10 @@
 }
 .mu-card-grid + .mu-date-heading { margin-top: 36px }
 .mu-card-grid {
-  --card-width: 188px; display: grid; gap: 27px;
+  --card-width: 188px; display: grid; align-items: start; gap: 27px;
   grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
 }
-.mu-folder-open, .mu-card, .mu-new-note {
+.mu-folder-page, .mu-card, .mu-new-note {
   position: relative; width: 100%; aspect-ratio: 4 / 5; min-width: 0; overflow: hidden;
   border: 1px solid #00000014; border-radius: 10px; background: var(--mu-surface);
   box-shadow: 0 1px 2px #0000000a, 0 4px 16px #0000000d;
@@ -164,21 +177,31 @@
 /* Keep the two back pages out of the front page's clipping context. */
 .mu-card-grid:has(.mu-folder) { padding-top: 12px }
 .mu-folder {
-  position: relative; isolation: isolate; min-width: 0; aspect-ratio: 4 / 5;
+  position: relative; min-width: 0;
+  --caption: 32px;
   --spread: 4.5deg; --open-spread: 6deg; --rise: -8px;
 }
-.mu-folder::before, .mu-folder::after {
+.mu-folder-open {
+  display: block; width: 100%; text-align: start; border: none; background: none; padding: 0; border-radius: 10px;
+}
+.mu-stack { position: relative; isolation: isolate; display: block; aspect-ratio: 4 / 5 }
+.mu-stack::before, .mu-stack::after {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
   background: #fdfdfd; border: 1px solid #00000020; border-radius: 10px;
   box-shadow: 0 1px 3px #0000000e, 0 4px 12px #0000000a;
   transform: translateY(var(--rise)) rotate(var(--spread)) scale(.98);
 }
-.mu-folder::before { transform: translateY(calc(var(--rise) + 3px)) rotate(calc(-1 * var(--spread))) scale(.98) }
-.mu-cover-title {
-  display: block; margin-bottom: .5em; color: var(--mu-prose); font-size: 11px; font-weight: 600;
+.mu-stack::before { transform: translateY(calc(var(--rise) + 3px)) rotate(calc(-1 * var(--spread))) scale(.98) }
+.mu-folder-caption {
+  display: flex; align-items: center; height: var(--caption); padding: 7px 2px 0; white-space: nowrap;
 }
+.mu-folder-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis }
+.mu-folder-count { flex: none; margin-left: 8px; color: var(--mu-muted); font-size: 11px }
+.mu-folder .mu-card-more.mu-icon-button { bottom: calc(var(--caption) + 8px) }
+.mu-card-grid:has(.mu-folder) + .mu-date-heading { margin-top: 24px }
 @container notes (width < 620px) {
   .mu-card-grid { --card-width: 156px; gap: 16px }
+  .mu-folder .mu-card-more.mu-icon-button { bottom: calc(var(--caption) + 6px) }
   .mu-folder { --spread: 3deg; --open-spread: 4deg; --rise: -6px }
   .mu-date-heading { font-size: 15px; margin-bottom: 10px }
   .mu-card-grid + .mu-date-heading { margin-top: 28px }
@@ -213,21 +236,22 @@
   .mu-search { height: 44px }
   .mu-library .mu-search input { font-size: 16px }
   :is(.mu-card, .mu-folder) .mu-card-more { opacity: 1; bottom: 0; right: 0 }
+  .mu-folder .mu-card-more.mu-icon-button { bottom: var(--caption) }
   .mu-card-stamp { margin-right: 32px }
 }
 @media (hover: hover) {
-  .mu-folder:hover .mu-folder-open, .mu-card:hover, .mu-library .mu-new-note:hover {
+  .mu-folder:hover .mu-folder-page, .mu-card:hover, .mu-library .mu-new-note:hover {
     border-color: #00000024; box-shadow: var(--library-lift);
   }
   .mu-library .mu-new-note:hover { color: var(--mu-ink) }
 }
-.mu-folder:focus-within .mu-folder-open, .mu-card:focus-within, .mu-library .mu-new-note:focus-visible { box-shadow: var(--library-lift) }
+.mu-folder:focus-within .mu-folder-page, .mu-card:focus-within, .mu-library .mu-new-note:focus-visible { box-shadow: var(--library-lift) }
 @media (prefers-reduced-motion: no-preference) {
   .mu-notes { animation: mu-library-in 250ms var(--mu-ease) }
   @keyframes mu-library-in { from { transform: translateY(6px) } }
-  .mu-folder::before, .mu-folder::after { transition: transform 260ms var(--mu-ease) }
+  .mu-stack::before, .mu-stack::after { transition: transform 260ms var(--mu-ease) }
   .mu-folder:is(.mu-drop, :has(:focus-visible)) { --spread: var(--open-spread); --rise: -10px }
-  .mu-folder, .mu-folder-open, .mu-card, .mu-search, .mu-library .mu-new-note {
+  .mu-folder, .mu-folder-page, .mu-card, .mu-search, .mu-library .mu-new-note {
     transition: transform 220ms var(--mu-ease), box-shadow 220ms var(--mu-ease), border-color 160ms ease, background-color 160ms ease;
   }
   .mu-new-note::before { transition: filter 220ms var(--mu-ease) }

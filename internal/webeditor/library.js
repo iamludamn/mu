@@ -1,7 +1,8 @@
 import {GFM, parser} from "@lezer/markdown";
 import wordmark from "../../assets/wordmark.svg";
 import {actionButton, icon, node, noteTitle, shortcut} from "./controls.js";
-import {childFolders, noteGroups, parentFolder, visibleNotes} from "./library-model.js";
+import {childFolders, dateInfo, noteGroups, parentFolder, visibleNotes} from "./library-model.js";
+import {folderMotion} from "./library-motion.js";
 import "./library.css";
 
 const markdown = parser.configure(GFM);
@@ -107,8 +108,10 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   crumbs.setAttribute("aria-label", "Folder path");
   const notes = node("div", "mu-notes");
   notes.setAttribute("aria-label", "Notes");
+  const positions = new Map();
   const newNote = actionButton("New note", "plus", () => run("newNote"));
   newNote.className = "mu-new-note";
+  const motion = folderMotion(body, notes, newNote);
   newNote.title += " (" + shortcut("N") + ")";
   notes.addEventListener("contextmenu", e => {
     if (e.defaultPrevented) return;
@@ -149,14 +152,17 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     crumbs.hidden = !model.folder;
     crumbs.replaceChildren();
     if (!model.folder) return;
-    const root = actionButton("All notes", null, () => enter(""));
+    const root = actionButton("Library", null, () => enter(""));
     dropTarget(root, "");
     crumbs.append(root);
     const parts = model.folder.split("/");
     parts.forEach((name, i) => {
       const path = parts.slice(0, i + 1).join("/");
       const crumb = actionButton(name, null, () => enter(path));
-      if (path === model.folder) crumb.setAttribute("aria-current", "page");
+      if (path === model.folder) {
+        crumb.setAttribute("aria-current", "page");
+        crumb.replaceChildren(node("span", "mu-current-name", name));
+      }
       crumb.title = path;
       dropTarget(crumb, path);
       crumbs.append(node("span", "", "/"), crumb);
@@ -207,7 +213,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       button.setAttribute("aria-description", description ? "Pinned, " + description : "Pinned");
       const pin = icon("pin");
       pin.classList.add("mu-pin");
-      button.querySelector(".mu-card-stamp").prepend(pin);
+      button.querySelector(isFolder ? ".mu-folder-caption" : ".mu-card-stamp").prepend(pin);
     }
     card.append(button, extra);
   }
@@ -215,14 +221,17 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   function folderCard({path, name, count, cover}) {
     const card = node("article", "mu-folder");
     const button = actionButton(path, null, () => enter(path));
-    button.className = "mu-card-open mu-folder-open";
-    const title = node("strong", "mu-card-title", name);
-    const stamp = node("span", "mu-card-stamp", count === 1 ? "1 note" : count + " notes");
-    const preview = notePreview(cover);
-    if (cover && noteTitle(cover) !== name) preview.prepend(node("strong", "mu-cover-title", noteTitle(cover)));
-    button.replaceChildren(title, preview, stamp);
-    button.title = path + " · " + stamp.textContent;
-    button.setAttribute("aria-description", stamp.textContent);
+    button.className = "mu-folder-open";
+    const stack = node("span", "mu-stack");
+    const page = node("span", "mu-card-open mu-folder-page");
+    if (cover) page.append(...noteContents(cover, dateInfo(cover.Modified).menuStamp));
+    stack.append(page);
+    const caption = node("span", "mu-folder-caption");
+    const total = count === 1 ? "1 note" : count + " notes";
+    caption.append(node("strong", "mu-folder-name", name), node("span", "mu-folder-count", total));
+    button.replaceChildren(stack, caption);
+    button.title = path + " · " + total;
+    button.setAttribute("aria-description", total);
     attachActions(card, button, path, true);
     dropTarget(card, path);
     return card;
@@ -245,24 +254,24 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     }
   }, {root:notes, rootMargin:"160px"});
 
-  function notePreview(entry) {
+  function noteContents(entry, stamp, detail) {
+    const title = node("strong", "mu-card-title", noteTitle(entry));
     const preview = node("span", "mu-preview");
-    if (entry?.Preview) {
+    if (entry.Preview) {
       pending.set(preview, entry);
       observer.observe(preview);
-    } else preview.textContent = entry?.Excerpt || "";
-    return preview;
+    } else preview.textContent = entry.Excerpt || "";
+    const time = node("time", "mu-card-stamp", stamp + (detail ? " · " + detail : ""));
+    time.dateTime = entry.Modified;
+    time.title = "Updated " + time.textContent;
+    return [title, preview, time];
   }
 
   function noteCard(entry, stamp, detail) {
     const card = node("article", "mu-card");
     const button = actionButton(entry.Path, null, () => run("open", entry.Path));
     button.className = "mu-card-open";
-    const title = node("strong", "mu-card-title", noteTitle(entry));
-    const time = node("time", "mu-card-stamp", stamp + (detail ? " · " + detail : ""));
-    time.dateTime = entry.Modified;
-    time.title = "Updated " + time.textContent;
-    button.replaceChildren(title, notePreview(entry), time);
+    button.replaceChildren(...noteContents(entry, stamp, detail));
     attachActions(card, button, entry.Path, false);
     return card;
   }
@@ -272,10 +281,15 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     updateCloud(model.cloud);
     const byDate = model.session.order === 1;
     const changedView = !previous || previous.folder !== model.folder || previous.byDate !== byDate;
-    const animateChange = previous && changedView;
+    const animateChange = previous && changedView && !matchMedia("(prefers-reduced-motion: reduce)").matches;
     const pinsChanged = previous?.pins !== model.session.pinned;
     if (!changedView && !pinsChanged && previous.allEntries === model.allEntries &&
         previous.folders === model.folders && previous.query === model.query) return;
+    motion.cancel();
+    const navigating = previous && previous.folder !== model.folder && !previous.query && !model.query;
+    const transition = navigating && animateChange ? motion.prepare(previous.folder, model.folder) : null;
+    if (navigating) positions.set(previous.folder, [notes.scrollTop, body.scrollTop]);
+    const restore = navigating && (!model.folder || previous.folder.startsWith(model.folder + "/")) && positions.get(model.folder);
     if (changedView || previous.query !== model.query) { notes.scrollTop = 0; body.scrollTop = 0; }
     if (search.value !== model.query) search.value = model.query;
     const entries = visibleNotes(model);
@@ -285,7 +299,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     observer.disconnect();
     dragged = null;
     const content = document.createDocumentFragment();
-    const folders = model.query.trim() ? [] : childFolders(model, pinned, entries);
+    const folders = model.query.trim() ? [] : childFolders(model, pinned);
     if (!entries.length && model.query.trim()) content.append(node("p", "mu-empty", "No matching notes"));
     const names = new Set(), duplicates = new Set();
     for (const entry of entries) {
@@ -319,9 +333,10 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       content.append(grid);
     }
     notes.replaceChildren(content);
-    if (animateChange && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (restore) [notes.scrollTop, body.scrollTop] = restore;
+    if (animateChange && !transition?.()) {
       notes.animate([{opacity:.55}, {opacity:1}], {duration:150, easing:"ease-out"});
     }
   }
-  return {element, render, updateCloud, destroy:() => observer.disconnect()};
+  return {element, render, updateCloud, destroy:() => { motion.cancel(); observer.disconnect(); }};
 }

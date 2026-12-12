@@ -52,6 +52,16 @@ test('search composes with folders and sort without reordering the source catalo
   assert.equal(allEntries[0].Path, 'Work/A.md');
 });
 
+test('browsing shows one level, while search includes nested notes in scope', () => {
+  const allEntries = ['A.md', 'Work/B.md', 'Work/Design/C.md', 'Workshop/D.md'].map(path => entry(path, 'draft'));
+  const paths = (folder, query = '') => visibleNotes({folder, query, allEntries, session:{order:0}}).map(e => e.Path);
+  assert.deepEqual(paths('', '  '), ['A.md']);
+  assert.deepEqual(paths('Work'), ['Work/B.md']);
+  assert.deepEqual(paths('Work/Design'), ['Work/Design/C.md']);
+  assert.deepEqual(paths('Work', 'draft'), ['Work/B.md', 'Work/Design/C.md']);
+  assert.equal(paths('', 'draft').length, 4);
+});
+
 test('pinning only groups visible notes once and preserves the chosen sort', () => {
   const now = new Date(2026, 0, 5, 8, 0);
   const entries = ['A.md','B.md','C.md'].map(Path => ({Path, Modified:now}));
@@ -68,19 +78,26 @@ test('pinning only groups visible notes once and preserves the chosen sort', () 
 test('folder counts include descendants and only immediate folders are shown', () => {
   const folders = ['Work', 'Work/Code', 'Work/Code/API', 'Work/Docs', 'Workshop'];
   const allEntries = ['Work/Code/API/Client.md', 'Work/Code/Plan.md', 'Workshop/Test.md', 'Work/Note.md'].map(Path => ({Path}));
-  const children = folder => childFolders({folders, folder}, new Set(['Work/Docs']), allEntries);
+  const children = folder => childFolders({folders, folder, allEntries, session:{order:0}}, new Set(['Work/Docs']));
   assert.deepEqual(children('').map(f => [f.name, f.count]), [['Work', 3], ['Workshop', 1]]);
   assert.deepEqual(children('Work'), [
-    {path:'Work/Docs', name:'Docs', count:0}, {path:'Work/Code', name:'Code', count:2, cover:allEntries[0]},
+    {path:'Work/Docs', name:'Docs', count:0}, {path:'Work/Code', name:'Code', count:2, cover:allEntries[1]},
   ]);
 });
 
 test('the folder cover follows the note order with pinned entries first', () => {
   const entries = ['A/1.md', 'A/B/2.md', 'A/3.md', 'Other/4.md'].map(Path => ({Path}));
-  const cover = (...pins) => childFolders({folders:['A'], folder:''}, new Set(pins), entries)[0].cover;
+  const model = {folders:['A'], folder:'', allEntries:entries, session:{order:0}};
+  const cover = (...pins) => childFolders(model, new Set(pins))[0].cover;
   assert.equal(cover(), entries[0]);
-  assert.equal(cover('A/3.md', 'A/B/2.md'), entries[1]);
-  assert.equal(cover('Other/4.md'), entries[0]);
+  assert.equal(cover('A/3.md', 'A/B/2.md'), entries[2]);
+  assert.equal(cover('A/B/2.md'), entries[0]);
+  entries.forEach((e,i) => e.Modified = new Date(i*1000).toISOString());
+  model.session.order = 1;
+  assert.equal(cover(), entries[2]);
+  assert.equal(cover('Other/4.md'), entries[2]);
+  model.allEntries = [entries[1]];
+  assert.equal(cover(), entries[1]);
 });
 
 test('moving or removing a folder also updates descendant pins, leaving similar names alone', () => {

@@ -20,12 +20,18 @@ export function dateInfo(raw, now = new Date()) {
   };
 }
 
-export function visibleNotes({allEntries, folder, query, session}) {
+function compareNotes(a, b, order) {
+  return (order ? b.Modified.localeCompare(a.Modified) : 0) || a.Path.localeCompare(b.Path);
+}
+
+export function visibleNotes({allEntries, folder = "", query, session}) {
   const term = query.trim().toLowerCase();
-  const matches = allEntries.filter(entry =>
-    (!folder || entry.Path.startsWith(folder + "/")) &&
-    (!term || entry.Path.toLowerCase().includes(term) || entry.SearchText.includes(term)));
-  return matches.sort((a, b) => (session.order ? b.Modified.localeCompare(a.Modified) : 0) || a.Path.localeCompare(b.Path));
+  // Browsing shows one level. Searching includes the current subtree.
+  const matches = allEntries.filter(entry => term
+    ? (!folder || entry.Path.startsWith(folder + "/")) &&
+      (entry.Path.toLowerCase().includes(term) || entry.SearchText.includes(term))
+    : parentFolder(entry.Path) === folder);
+  return matches.sort((a, b) => compareNotes(a, b, session.order));
 }
 
 // Keep the new-note tile in the first visible grid without reserving an empty day.
@@ -53,22 +59,26 @@ export function remapPins(pins, from, to) {
   });
 }
 
-// Use the first note the user would see on opening each folder, including
-// pinned notes and descendants. The incoming notes are already sorted.
-export function childFolders({folders, folder}, pinned, entries) {
+// Counts cover the whole subtree. Prefer a direct note for the cover and
+// fall back to a descendant only if the folder has no notes of its own.
+export function childFolders({folders, folder, allEntries, session}, pinned) {
   const prefix = folder ? folder + "/" : "";
   const children = new Map();
   for (const path of folders) {
     if (parentFolder(path) === folder) children.set(path, {path, name:path.slice(prefix.length), count:0});
   }
   if (!children.size) return [];
-  for (const entry of entries) {
+  const rank = (note, path) => (parentFolder(note.Path) === path ? 2 : 0) + Number(pinned.has(note.Path));
+  for (const entry of allEntries) {
+    if (!entry.Path.startsWith(prefix)) continue;
     const end = entry.Path.indexOf("/", prefix.length);
     if (end < 0) continue;
     const child = children.get(entry.Path.slice(0, end));
     if (!child) continue;
     child.count++;
-    if (!child.cover || (!pinned.has(child.cover.Path) && pinned.has(entry.Path))) child.cover = entry;
+    const cover = child.cover;
+    const priority = cover ? rank(entry, child.path) - rank(cover, child.path) : 1;
+    if (priority > 0 || (!priority && compareNotes(entry, cover, session.order) < 0)) child.cover = entry;
   }
   return [...children.values()].sort((a, b) => Number(pinned.has(b.path)) - Number(pinned.has(a.path)));
 }

@@ -1,7 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow, nativeTheme } = require('electron');
-const { readFileSync, realpathSync, writeFileSync } = require('node:fs');
+const { realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
@@ -50,7 +50,7 @@ async function checkStartup(configureSession, macWindowOptions) {
       await checkEditing(contents);
       await checkToolbar(win);
       await checkNewNote(contents);
-      await checkLibrary(contents, dir);
+      await checkLibrary(contents);
     } finally {
       contents.debugger.detach();
     }
@@ -247,7 +247,7 @@ async function checkNewNote(contents) {
   if (error) throw Error(String(error));
 }
 
-async function checkLibrary(contents, dir) {
+async function checkLibrary(contents) {
   async function press(selector) {
     const target = 'document.querySelector(' + JSON.stringify(selector) + ')';
     // A new note is visible while its initial save still makes the editor inert.
@@ -263,23 +263,16 @@ async function checkLibrary(contents, dir) {
     await click(contents, point.x, point.y);
   }
   await press('[aria-label="Back to library"]');
-  await waitFor(contents, 'document.querySelector(".mu-card-grid")?.firstElementChild?.matches(".mu-new-note")');
+  // The previous grid stays mounted while the workspace is switching views.
+  await waitFor(contents, `(() => {
+    const preview = document.querySelector('.mu-card-open[aria-label="根目录新笔记.md"] .mu-preview');
+    return preview?.checkVisibility() && !preview.closest('[inert]') && preview.textContent.includes("正文。") &&
+      document.querySelector(".mu-card-grid")?.firstElementChild?.matches(".mu-new-note");
+  })()`);
   await key(contents, 'k', 75, 4);
-  await press('.mu-palette-results [aria-label="New OpenUI example"]');
-  await waitFor(contents, 'document.querySelectorAll(".mu-agui [role=tabpanel]:not([hidden]) svg rect.mu-diagram-node").length === 5');
-  await press('.mu-agui [role="tab"]:last-child');
-  await waitFor(contents, 'document.querySelector(".mu-agui [role=tabpanel]:not([hidden])")?.textContent.includes("Git server")');
-  await press('.mu-agui-source');
-  await waitFor(contents, 'document.querySelector(".cm-content")?.innerText.includes("root = Card")');
-  await key(contents, 'Escape', 27);
-  await waitFor(contents, 'document.querySelectorAll(".mu-agui [role=tabpanel]:not([hidden]) svg rect.mu-diagram-node").length === 5');
-  await press('[aria-label="Back to library"]');
-  await waitFor(contents, 'document.querySelector(".mu-agui-preview")?.textContent.includes("Code search")');
-  const source = readFileSync(path.join(dir, 'OpenUI example.md'), 'utf8');
-  if (!source.startsWith('# OpenUI example\n\n```openui\nroot = Card(') || !source.endsWith('\n```')) {
-    throw Error('The OpenUI example was not saved as fenced Markdown.');
-  }
-  console.log('PASS packaged library, command palette, OpenUI diagrams, tabs, source mode, card preview and Markdown file');
+  await press('.mu-palette-results [aria-label="根目录新笔记"]');
+  await waitFor(contents, 'document.querySelector(".cm-content")?.checkVisibility() && document.querySelector(".cm-content").innerText.includes("正文。")');
+  console.log('PASS packaged library, command palette and Markdown card preview');
 }
 
 module.exports = { checkStartup };

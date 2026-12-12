@@ -1,6 +1,5 @@
 import {EditorView} from '@codemirror/view';
 import {undo, redo, selectAll} from '@codemirror/commands';
-import openUI from '../backend/agui.json' with {type:'json'};
 import {createShell} from './shell.js';
 import {createCollaboration} from './collaboration.js';
 import {NoteEditor} from './editor.js';
@@ -49,18 +48,13 @@ async function start() {
 
   const actions = {
     open: path => navigate(() => openNote(path)), home: () => navigate(goHome),
-    newNote: ({example = false} = {}) => navigate(async () => {
+    newNote: () => navigate(async () => {
       await finish();
       const parent = model.home ? model.folder : note.path.split('/').slice(0,-1).join('/');
       const entry = await rpc('store.untitled', {path: parent || '.'});
       await catalog.refresh();
       model.query = '';
       bind(entry.Path, '# ');
-      if (example) {
-        const insert = 'OpenUI example\n\n```openui\n' + openUI.architectureExample + '\n```';
-        note.view.dispatch({changes:{from:2, insert}, selection:{anchor:2}});
-        await finish();
-      }
       await updateSession();
     }),
     search(query, folder) { Object.assign(model, {query, folder}); render(); },

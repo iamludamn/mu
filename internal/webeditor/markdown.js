@@ -13,7 +13,6 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view
 import { tags } from '@lezer/highlight'
 import { decorateTable, tableCommands, tableMenu } from './markdown-table.js'
 import { writingExtensions } from './markdown-writing.js'
-import { aguiExtensions } from './agui.js'
 import './markdown.css'
 
 export { insertTable } from './markdown-table.js'
@@ -486,7 +485,6 @@ export function markdownExtensions(options = {}) {
     }),
     syntaxHighlighting(highlighting),
     EditorView.lineWrapping,
-    aguiExtensions,
     tableCommands,
     tableMenu,
     writingExtensions,

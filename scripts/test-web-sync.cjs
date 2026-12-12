@@ -76,32 +76,16 @@ async function checkLibrary(browser, origin) {
     await page.keyboard.press('Escape');
     assert.ok(await create.evaluate(el => el === el.parentElement.firstElementChild));
     await page.keyboard.press('Control+k');
-    await button('New OpenUI example').tap();
-    const diagram = page.getByRole('img', {name:'Search request'});
-    await diagram.waitFor();
+    await page.locator('.mu-palette-results').getByRole('button', {name:'New note', exact:true}).tap();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content') && !document.activeElement.closest('[inert]'));
+    await page.keyboard.insertText('Build notes');
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('```sh\ngo test ./...\n```');
     await button('Dismiss keyboard').tap();
     await button('Dismiss keyboard').waitFor({state:'hidden'});
-    assert.equal(await diagram.locator('rect.mu-diagram-node').count(), 5);
-    await page.locator('.mu-agui summary:visible').tap();
-    await page.getByText(/Query the index directly/).waitFor();
-    await page.getByRole('tab', {name:'System map'}).tap();
-    await button('Search API').tap();
-    assert.equal(await page.locator('.mu-arch-wire[data-state=active]').count(), 4);
-    await page.getByRole('tab', {name:'Index updates'}).tap();
-    await page.getByRole('img', {name:'Index a commit'}).waitFor();
-    await page.setViewportSize({width:320, height:568});
-    await page.evaluate(() => window.muAdjustZoom(5));
-    assert.ok(await page.locator('.mu-agui-card').evaluate(card =>
-      card.scrollWidth <= card.clientWidth + 1 &&
-      card.querySelector('.mu-agui-badge').getBoundingClientRect().top >= card.querySelector('h3').getBoundingClientRect().bottom
-    ), 'The badge should stack below its heading at maximum zoom');
-    await page.evaluate(() => window.muAdjustZoom(0));
-    await page.setViewportSize({width:390, height:844});
     await button('Back to library').tap();
-    const sample = button('OpenUI example.md');
-    await sample.locator('.mu-agui-preview .mu-agui-diagram').waitFor();
-    assert.equal(await sample.locator('.mu-diagram-node').count(), 5);
-    assert.equal(await sample.locator('.mu-agui-preview button').count(), 0);
+    const sample = button('Build notes.md');
+    await sample.locator('.mu-preview pre').waitFor();
     const tile = await create.boundingBox(), card = await sample.boundingBox();
     assert.ok(Math.abs(tile.width / tile.height - .8) < .01 && tile.width <= 216);
     assert.ok(tile.y + tile.height < card.y && Math.abs(tile.x - card.x) < 2, 'First card follows the + tile');
@@ -121,8 +105,7 @@ async function checkLibrary(browser, origin) {
     });
     assert.deepEqual(wide, {header:true, toolbar:true, grid:true, columns:5});
     await page.setViewportSize({width:390, height:844});
-    await sample.getByText('Code search').waitFor();
-    assert.ok(!(await sample.innerText()).includes('root ='));
+    assert.equal(await sample.locator('.mu-preview pre').innerText(), 'go test ./...');
     // Simulate a saved notebook from the version with a list view and color preferences.
     const savedSession = patch => page.evaluate(changes => new Promise((resolve, reject) => {
       const open = indexedDB.open('mu-web-notebook:' + new URL('.', location.href).pathname);
@@ -137,7 +120,7 @@ async function checkLibrary(browser, origin) {
     }), patch);
     await savedSession({appearance:'dark', list:true, order:0});
     await page.reload();
-    await sample.locator('.mu-agui-preview').waitFor();
+    await sample.locator('.mu-preview pre').waitFor();
     assert.equal(await page.locator('.mu-date-heading').count(), 0);
     assert.equal(await page.locator('.mu-library button[aria-label="List"], .mu-library button[aria-label="Cards"]').count(), 0);
     const restored = await sample.boundingBox();
@@ -186,7 +169,7 @@ async function checkLibrary(browser, origin) {
     assert.equal(await page.locator('.mu-card-grid > :first-child.mu-new-note').count(), 1);
     assert.equal(await page.locator('.mu-library').evaluate(el => el.getAnimations({subtree:true}).length), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS desktop and compact cards, legacy session migration, light theme, architecture diagrams, folder filter, search, sort and reduced motion');
+    console.log('PASS desktop and compact cards, legacy session migration, light theme, Markdown previews, folder filter, search, sort and reduced motion');
   } finally {
     await context.close();
   }
@@ -321,7 +304,6 @@ async function runTest() {
     assert.deepEqual(errors, []);
     console.log('PASS concurrent offline changes preserve both exact versions on the native client');
 
-    // Use the exact example returned to a real MCP client. Nothing here writes to a user's notebook.
     async function tool(name, args) {
       const res = await fetch(server + '/mcp', {method:'POST',
         headers:{...headers, 'Content-Type':'application/json', Accept:'application/json, text/event-stream'},
@@ -331,185 +313,21 @@ async function runTest() {
       assert.ok(!error && result && !result.isError, JSON.stringify(error ?? result?.content));
       return JSON.parse(result.content[0].text);
     }
-    const spec = await tool('get_agui_spec', {});
-    const componentNote = 'Weekly update.md';
-    await tool('write_note', {path:componentNote, content:spec.example});
+    const pathOnServer = 'Release.md';
+    const content = '# Release\n\n- [ ] Check the build';
+    const created = await tool('write_note', {path:pathOnServer, content});
     await pressSync();
-    await buttons(componentNote).click();
-    const card = body.locator('.mu-agui-card');
-    await card.getByRole('heading', {name:'Release checklist'}).waitFor();
-    assert.equal(await card.locator('table.openui-table').count(), 1);
-    assert.equal(await card.getByRole('cell', {name:'Pending'}).count(), 1);
-    await card.locator('summary').click();
-    assert.ok(await card.getByText('Review the release notes.').isVisible());
-    await buttons('View source').click();
-    const titleLine = body.locator('.cm-line').filter({hasText:'title = Heading'});
-    await titleLine.click();
-    await page.keyboard.press('End');
-    await page.keyboard.press('ArrowLeft');
-    await page.keyboard.press('ArrowLeft');
-    await page.keyboard.insertText(' v2');
-    await page.keyboard.press('Escape');
-    await card.getByRole('heading', {name:'Release checklist v2'}).waitFor();
+    await buttons(pathOnServer).locator('.mu-preview-check').waitFor();
+    await buttons(pathOnServer).click();
+    await body.getByText('Check the build', {exact:false}).waitFor();
     await buttons('Back to library').click();
-    await pressSync();
-    const saved = await tool('read_note', {path:componentNote});
-    assert.equal(saved.content, spec.example.replace('Release checklist', 'Release checklist v2'));
+    const saved = await tool('read_note', {path:pathOnServer});
+    assert.equal(saved.revision, created.revision);
+    assert.equal(saved.content, content);
     await syncNative();
-    assert.equal(await fs.readFile(path.join(folder, componentNote), 'utf8'), saved.content);
-    await tool('write_note', {path:componentNote, revision:saved.revision,
-      content:saved.content.replace('Heading(', 'UnknownHeading(')});
-    await pressSync();
-    await buttons(componentNote).click();
-    await body.locator('.mu-agui-error').waitFor();
-    await buttons('View source').click();
-    assert.ok((await documentLines()).some(line => line.includes('UnknownHeading')));
+    assert.equal(await fs.readFile(path.join(folder, pathOnServer), 'utf8'), content);
     assert.deepEqual(errors, []);
-    console.log('PASS MCP catalog → Markdown write → interactive OpenUI → source edit → MCP and disk; invalid blocks remain editable');
-
-    await buttons('Back to library').click();
-    const diagramPath = 'Architecture.md';
-    await tool('write_note', {path:diagramPath, content:spec.diagramExample});
-    await pressSync();
-    await buttons(diagramPath).click();
-    const diagram = body.getByRole('img', {name:'Note sync'});
-    await diagram.waitFor();
-    assert.equal(await diagram.locator('rect.mu-diagram-node').count(), 3);
-    assert.equal(await diagram.locator('polyline').count(), 2);
-    assert.ok(await diagram.getByText('sync', {exact:true}).isVisible());
-    await buttons('View source').click();
-    await body.locator('.cm-line').filter({hasText:'client = DiagramNode'}).click();
-    await page.keyboard.press('End');
-    await page.keyboard.press('ArrowLeft');
-    await page.keyboard.press('ArrowLeft');
-    await page.keyboard.insertText(' v2');
-    await page.keyboard.press('Escape');
-    await diagram.getByText('Editor v2', {exact:true}).waitFor();
-    await page.waitForFunction(() => {
-      const caret = document.querySelector('.cm-cursor-primary')?.getBoundingClientRect();
-      const line = document.querySelector('.mu-agui-source')?.getBoundingClientRect();
-      return caret?.height > 0 && line && caret.height <= line.height + 1 && Math.abs(caret.top - line.top) < 2;
-    });
-    await buttons('Back to library').click();
-    await pressSync();
-    const updated = await tool('read_note', {path:diagramPath});
-    assert.equal(updated.content, spec.diagramExample.replace('"Editor"', '"Editor v2"'));
-    const rewire = updated.content.replace('DiagramEdge("client", "server"', 'DiagramEdge("client", "disk"');
-    await tool('write_note', {path:diagramPath, revision:updated.revision, content:rewire});
-    await pressSync();
-    await buttons(diagramPath).click();
-    await diagram.waitFor();
-    assert.match(await diagram.locator('desc').textContent(), /Editor v2 → sync → Notebook/);
-    await buttons('Back to library').click();
-    const latest = await tool('read_note', {path:diagramPath});
-    await tool('write_note', {path:diagramPath, revision:latest.revision,
-      content:rewire.replace('DiagramEdge("client", "disk"', 'DiagramEdge("client", "missing"')});
-    await pressSync();
-    await buttons(diagramPath).click();
-    await body.getByText(/must connect two declared node ids/).waitFor();
-    assert.deepEqual(errors, []);
-    console.log('PASS MCP diagram DSL → SVG nodes and arrows → edit node source → sync → reroute edge; invalid endpoint is editable');
-
-    await buttons('Back to library').click();
-    const report = 'Reports/Release overview.md';
-    const created = await tool('write_openui', {path:report, title:'Release overview', source:spec.sourceExample});
-    await pressSync();
-    await buttons('Filter by folder').click();
-    await page.getByRole('menuitemradio', {name:'Reports', exact:true}).click();
-    const preview = buttons(report).locator('.mu-agui-preview');
-    await preview.waitFor();
-    assert.deepEqual(await preview.locator('.mu-agui-preview-metrics strong').allTextContents(), ['18', '4', '2']);
-    assert.ok(!(await buttons(report).innerText()).includes('root = '));
-    const search = page.getByRole('searchbox');
-    await search.fill('Tasks shipped this week');
-    assert.equal(await page.locator('.mu-card').count(), 1);
-    await buttons(report).click();
-    const progress = body.getByRole('progressbar', {name:'Completion'});
-    await progress.waitFor();
-    assert.equal(await progress.getAttribute('value'), '75');
-    const activity = body.getByRole('tab', {name:'Activity'});
-    const next = body.getByRole('tab', {name:'Next steps'});
-    assert.equal(await body.locator('.openui-card .openui-tag-success').count(), 1);
-    assert.equal(await body.locator('.openui-metric-indicator').count(), 3);
-    assert.equal(await activity.getAttribute('aria-controls'), await body.getByRole('tabpanel').getAttribute('id'));
-    assert.equal(await progress.getAttribute('max'), '100');
-    await next.click();
-    await body.getByText(/Review the final four changes/).waitFor();
-    assert.equal(await body.getByRole('tabpanel').getAttribute('aria-labelledby'), await next.getAttribute('id'));
-    await next.press('ArrowLeft');
-    await body.getByRole('tab', {name:'Activity', selected:true}).waitFor();
-    assert.equal(await activity.getAttribute('aria-selected'), 'true');
-    await body.getByText('Tasks shipped this week', {exact:true}).waitFor();
-    await body.locator('.openui-horizontal-bar-chart-row').first().waitFor();
-    const bars = body.locator('.openui-horizontal-bar-chart-row');
-    assert.equal(await bars.count(), 5);
-    assert.ok(await body.locator('.openui-horizontal-bar-chart-main-container').evaluate(el =>
-      el.scrollHeight <= el.clientHeight + 1), 'All five bars should fit above the axis');
-    await context.setOffline(true);
-    assert.ok((await page.reload()).fromServiceWorker());
-    await progress.waitFor();
-    await next.click();
-    await body.getByText(/Review the final four changes/).waitFor();
-    await context.setOffline(false);
-    await buttons('Back to library').click();
-    const appended = await tool('write_openui', {path:report, revision:created.revision,
-      source:'root = Details("复盘", [TextContent("周五更新")])'});
-    await assert.rejects(tool('write_openui', {path:report, revision:created.revision, source:spec.sourceExample}));
-    await pressSync();
-    await buttons(report).click();
-    await progress.waitFor();
-    await body.locator('summary').filter({hasText:'复盘'}).click();
-    await body.getByText('周五更新').waitFor();
-    const finalReport = await tool('read_note', {path:report});
-    assert.equal(finalReport.revision, appended.revision);
-    assert.equal(finalReport.content, '# Release overview\n\n```openui\n' + spec.sourceExample +
-      '\n```\n\n```openui\nroot = Details("复盘", [TextContent("周五更新")])\n```');
-    await syncNative();
-    assert.equal(await fs.readFile(path.join(folder, report), 'utf8'), finalReport.content);
-    assert.deepEqual(errors, []);
-    console.log('PASS write_openui → library filter, preview and search → interactive dashboard offline → revision-checked append → native Markdown');
-
-    await buttons('Back to library').click();
-    const architecture = 'Systems/Code search.md';
-    await tool('write_openui', {path:architecture, title:'Code search', source:spec.architectureExample});
-    await pressSync();
-    const searchCard = buttons(architecture);
-    await searchCard.locator('.mu-agui-diagram').waitFor();
-    assert.equal(await searchCard.locator('.mu-diagram-node').count(), 5);
-    await searchCard.click();
-    await body.getByRole('img', {name:'Search request'}).waitFor();
-    await body.getByRole('tab', {name:'Index updates'}).click();
-    const indexing = body.getByRole('img', {name:'Index a commit'});
-    await indexing.waitFor();
-    assert.match(await indexing.locator('desc').textContent(), /Job queue → commit SHA → Indexer/);
-    assert.deepEqual(errors, []);
-    console.log('PASS write_openui → synced architecture thumbnail → query and indexing diagrams');
-
-    await buttons('Back to library').click();
-    const topology = 'Systems/Delivery.md';
-    await tool('write_openui', {path:topology, title:'Delivery', source:spec.layeredExample.replace('result, history', 'result, history, latency') + '\n' + spec.chartExample.replace('root =', 'latency =')});
-    await pressSync();
-    await buttons(topology).click();
-    const map = body.locator('.mu-architecture');
-    await map.waitFor();
-    assert.equal(await body.locator('.openui-callout-success').count(), 1);
-    assert.equal(await body.locator('.openui-step-item').count(), 2);
-    await body.locator('.openui-line-chart-container svg').first().waitFor();
-    assert.ok(await body.getByText('Queue latency (ms)').isVisible());
-    assert.equal(await map.locator('.mu-arch-row').count(), 3);
-    assert.equal(await map.locator('.mu-arch-service').count(), 6);
-    const runner = map.getByRole('button', {name:'Runner', exact:true});
-    await runner.click();
-    assert.equal(await map.locator('.mu-arch-wire[data-state=active]').count(), 3);
-    assert.equal(await map.locator('.mu-arch-relations button').count(), 3);
-    await runner.press('Escape');
-    assert.equal(await map.locator('.mu-arch-wire[data-state=normal]').count(), 5);
-    await map.getByRole('button', {name:'Zoom in'}).click();
-    await map.getByRole('button', {name:'Fit diagram'}).click();
-    await page.setViewportSize({width:375, height:760});
-    assert.ok(await map.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    assert.deepEqual(errors, []);
-    console.log('PASS MCP layered architecture → real OpenUI presets, focus, keyboard reset, zoom and narrow screen');
+    console.log('PASS MCP write → Markdown preview and editor → native file');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

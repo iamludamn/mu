@@ -393,7 +393,6 @@ export function createShell(root, actions) {
         const choices = query ? recent : recent.filter(e => model.home || e.Path !== model.current).slice(0,3);
         for (const e of choices) add(noteTitle(e), e.Path.split("/").slice(0,-1).join("/"), () => run("open", e.Path), "document", e.Path);
         add("New note", shortcut("N"), () => run("newNote"), "compose");
-        add("New OpenUI example", "", () => run("newNote", {example:true}), "openui", "示例 图表");
         if (actions.importMarkdown) add("Import Markdown…", "", () => importPicker.click(), "document", "导入");
         if (!model.home) {
           if (actions.exportMarkdown) add("Export Markdown", "", () => run("exportMarkdown", model.current), "document", "下载 导出");

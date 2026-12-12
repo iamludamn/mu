@@ -54,7 +54,7 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 ## Write and browse
 
 - Click the first **+** card to start writing in the current folder. Mu reserves an untitled file, then names it from your first heading when you finish the title.
-- The library groups notes by their last edit. Cards preview the beginning of each note, including checklists, tables and OpenUI data.
+- The library groups notes by their last edit. Cards preview the beginning of each note, including checklists, tables and code blocks.
 - Search filenames and text in the search field. Use the folder filter beside it to select or create a folder. Click **×** on the selected folder to clear the filter. Use **Sort notes** to order by filename or last edit.
 - Mu uses a light interface and follows the system’s reduced motion preference.
 - The back arrow returns to the library. Click the title in the editor toolbar to create a note in the same folder or switch to another note.
@@ -154,51 +154,10 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | --- | --- | --- |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
-| `get_agui_spec` | None | OpenUI signatures, limits, raw source and Markdown examples |
-| `write_openui` | `path`, `source`, optional `title` or `revision` | Creates a note or appends one OpenUI block and returns the new revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
 
 Read a note before updating or deleting it. A stale revision returns an error, allowing the client to read and reconcile the latest edit. MCP changes reach connected folders on their next sync.
-
-### Agent-generated UI in notes
-
-To open a code search architecture example locally, open the command palette with **⌘K** or **Ctrl+K** and choose **New OpenUI example**. Switch between **Query path**, **System map**, and **Index updates** with the mouse or the left and right arrow keys. In **System map**, select a service to trace its incoming and outgoing connections. Select it again or press **Escape** to clear the focus. Use the zoom control to inspect a crowded layer. Choose **View source** to edit a block, then press **Escape** to preview it.
-
-Connect an MCP client to the same notebook as Mu. Ask the agent to call `get_agui_spec` for the supported components. Use `architectureExample` for code search, `layeredExample` for a delivery pipeline, `sourceExample` for a release dashboard, or `chartExample` for a time series. Then call `write_openui` with raw OpenUI Lang. For example, these arguments create a new note.
-
-```json
-{
-  "path": "Reports/Weekly update.md",
-  "title": "Weekly update",
-  "source": "root = Card([Heading(\"Release checklist\"), Progress(\"Reviewed\", 75), details])\ndetails = Details(\"Next step\", [TextContent(\"Review the release notes.\")])"
-}
-```
-
-Mu adds the Markdown fences. Omitting `revision` creates a new file and fails if it already exists. To append to an existing note, call `read_note` and supply its current `revision` along with `path` and `source`. The optional `title` is only for creation. The Go server also accepts a short `summary` for the event timeline. The OAuth Worker requires `notes:write`. Open the note after the next sync or choose **Sync now**.
-
-To mix prose with several independent blocks or replace an existing block, use the Markdown tools (`write_note` on the Go server, `create_note` or `edit_note` on the Worker). Use a complete top-level fence for each block.
-
-````markdown
-```openui
-root = Card([Heading("Release checklist"), Progress("Reviewed", 75), details])
-details = Details("Next step", [TextContent("Review the release notes.")])
-```
-````
-
-The web and Electron editors parse OpenUI Lang and render cards, tags, metrics, tabs, tables, callouts, steps, and bar and line charts with the [OpenUI React component library](https://www.openui.com/docs/build-agents/ui-generation). Mu bundles the components and light theme locally. Existing note signatures still work.
-
-For a flowchart with automatic layout and visible edge labels, use `Diagram`. For a system overview, use `Architecture` with ordered `Layer` rows of typed `Service` nodes. Both Mu extensions use `DiagramEdge` and support up to 32 nodes and 64 connections per graph. The catalog lists supported service icons and argument types. For example:
-
-```openui
-root = Architecture("Event delivery", [ingress, storage], [write, notify])
-ingress = Layer("Ingress", [Service("api", "API", "api")])
-storage = Layer("Data", [Service("db", "PostgreSQL", "database"), Service("bus", "Kafka", "event")])
-write = DiagramEdge("api", "db", "Commit transaction")
-notify = DiagramEdge("db", "bus", "Outbox events")
-```
-
-Each block has a 16,384 UTF-16 code unit source limit. The server checks the input format and revision. The editor validates the component tree and shows an editable error for unsupported content. Tabs and disclosures work offline. OpenUI blocks cannot run scripts, request external data or call tools. The source remains ordinary Markdown through sync, export and offline edits.
 
 ## Keyboard shortcuts
 
@@ -259,7 +218,7 @@ go test ./...
 go build -o bin/mdnote ./cmd/app
 ```
 
-On the Mac, the packaged editor check uses an isolated notebook and a hidden window. It covers typing, IME, Markdown saves, navigation and the OpenUI example.
+On the Mac, the packaged editor check uses an isolated notebook and a hidden window. It covers typing, IME, Markdown saves, navigation, card previews and the command palette.
 
 ```sh
 python3 desktop/test/packaged-mac.py /Applications/Mu.app
@@ -268,7 +227,7 @@ python3 desktop/test/packaged-mac.py /Applications/Mu.app
 To check the standalone browser and desktop sync protocol together, build with
 `python3 scripts/build-web.py --standalone`, set up Chromium and `playwright-core`
 as described in the [browser benchmark setup](scripts/bench-web/README.md), then run
-`node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token. It checks the card layout on desktop and touch screens, migration of old preferences, search, offline sync, MCP writes, interactive OpenUI and the resulting Markdown on disk.
+`node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token. It checks the card layout on desktop and touch screens, migration of old preferences, search, offline sync, MCP writes and the resulting Markdown on disk.
 
 The [previous client benchmarks](scripts/bench-web/README.md) record the native and Go/WebAssembly implementations.
 

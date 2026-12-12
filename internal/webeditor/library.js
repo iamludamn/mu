@@ -2,7 +2,6 @@ import {GFM, parser} from "@lezer/markdown";
 import wordmark from "../../assets/wordmark.svg";
 import {actionButton, icon, node, noteTitle, shortcut} from "./controls.js";
 import {noteGroups, visibleNotes} from "./library-model.js";
-import {renderOpenUIPreview} from "./agui-render.js";
 import "./library.css";
 
 const markdown = parser.configure(GFM);
@@ -10,11 +9,6 @@ const markdown = parser.configure(GFM);
 const previewTags = { Paragraph: "p", Emphasis: "em", StrongEmphasis: "strong", Strikethrough: "del",
   InlineCode: "code", BulletList: "ul", OrderedList: "ol", ListItem: "li", Blockquote: "blockquote",
   Table: "table", TableHeader: "tr", TableRow: "tr", TableCell: "td", HorizontalRule: "hr", HardBreak: "br" };
-
-function isOpenUI(part, source) {
-  const info = part.getChild("CodeInfo");
-  return part.parent?.name === "Document" && info && source.slice(info.from, info.to).toLowerCase() === "openui";
-}
 
 function renderPreview(parent, entry, imageURL) {
   const source = entry.Preview;
@@ -36,11 +30,6 @@ function renderPreview(parent, entry, imageURL) {
     }
     if (part.name === "FencedCode" || part.name === "CodeBlock") {
       const code = part.getChild("CodeText");
-      if (isOpenUI(part, source)) {
-        const preview = code && renderOpenUIPreview(document, source.slice(code.from, code.to));
-        container.append(preview || node("span", "mu-preview-fallback", "OpenUI block"));
-        return;
-      }
       container.append(node("pre", "", code ? source.slice(code.from, code.to) : text.replace(/^```[^\n]*|\n?```$/g, "")));
       return;
     }

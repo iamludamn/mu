@@ -14,9 +14,7 @@ npx wrangler deploy --name "$WORKER_NAME" \
   --secrets-file "$PRIVATE_SECRETS_FILE"
 ```
 
-Connect Mu to the HTTPS origin. Connect MCP clients to its `/mcp` path using OAuth. Read access exposes list, search, read and the OpenUI catalog (`get_agui_spec`). Owners can grant edit access for creation, targeted edits and `write_openui`, and separately enable the legacy whole-note write and delete tools. Read the current revision before editing. A stale revision fails so the client can retrieve the latest note.
-
-To add a rendered block, pass the Markdown path and raw OpenUI Lang source to `write_openui`. Omit `revision` to create a new note with an optional single-line `title`. Supply the current `revision` to append the block to existing Markdown. Mu adds the code fences and returns the new revision.
+Connect Mu to the HTTPS origin. Connect MCP clients to its `/mcp` path using OAuth. Read access exposes list, search and read. Owners can grant edit access for create and targeted edits, and separately enable the legacy whole-note write and delete tools. Read the current revision before editing. A stale revision fails so the client can retrieve the latest note.
 
 ## Cut over an existing notebook
 

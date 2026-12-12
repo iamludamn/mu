@@ -125,7 +125,7 @@
   color: #737373; font-size: 11px; font-variant-numeric: tabular-nums;
 }
 .mu-preview {
-  display: block; flex: 1; min-height: 0; margin-top: 12px; overflow: hidden; font-size: 11px; line-height: 1.55;
+  display: block; flex: 1; min-height: 0; margin-top: 12px; overflow: hidden; font-size: 10px; line-height: 1.55;
   overflow-wrap: anywhere; color: var(--mu-secondary);
   mask-image: linear-gradient(black 45%, #000b 70%, transparent);
 }

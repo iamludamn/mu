@@ -1,6 +1,6 @@
 import "./shell.css";
-import {actionButton, icon, node, noteTitle, shortcut} from "./controls.js";
-import {dateInfo} from "./library-model.js";
+import {actionButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
+import {dateInfo, parentFolder} from "./library-model.js";
 import {createLibrary} from "./library.js";
 
 const sounds = ["Off", "Thocky", "Creamy", "Tactile"];
@@ -62,7 +62,9 @@ export function createShell(root, actions) {
   done.classList.add("mu-keyboard-done");
   const commands = actionButton("Command palette", "command", openPalette);
   commands.title += " (" + shortcut("K") + ")";
-  nav.append(back, node("span", "mu-spacer mu-drag"), title, node("span", "mu-spacer mu-drag"), done, commands, copy, events);
+  const separator = node("span", "mu-note-separator", "/");
+  separator.setAttribute("aria-hidden", "true");
+  nav.append(back, separator, title, node("span", "mu-spacer mu-drag"), done, commands, copy, events);
   const conflict = node("section", "mu-save-conflict");
   conflict.setAttribute("aria-label", "Save conflict"); conflict.hidden = true;
   const conflictText = node("p", "", "The note on disk has changed.");
@@ -170,10 +172,18 @@ export function createShell(root, actions) {
     element.setAttribute("role", "menu");
     const level = {anchor,element,parent};
     element.setAttribute("aria-label", anchor.getAttribute("aria-label"));
-    const marks = recent || rows.some(row => row && typeof row[2] === "boolean");
+    const marks = rows.some(row => row && typeof row[2] === "boolean");
+    let container = element;
     for (const row of rows) {
-      if (!row) { element.append(node("hr")); continue; }
-      const [label, action, selected, detail, image] = row;
+      if (!row) {
+        if (!recent) { element.append(node("hr")); continue; }
+        container = node("div", "mu-recent-list");
+        container.setAttribute("role", "group");
+        container.setAttribute("aria-label", "Recent notes");
+        element.append(node("div", "mu-recent-heading", "Recent notes"), container);
+        continue;
+      }
+      const [label, action, selected, detail, image, context] = row;
       const button = actionButton(label, null);
       const submenu = Array.isArray(action);
       const openSubmenu = () => menu(button, action, null, false, level);
@@ -184,10 +194,16 @@ export function createShell(root, actions) {
       if (image === "trash") button.classList.add("mu-destructive");
       if (marks && !image) {
         const mark = node("span","mu-menu-check");
-        if (selected || recent && label === "New note") mark.append(icon(selected ? "check" : "plus"));
+        if (selected) mark.append(icon("check"));
         button.append(mark);
       }
-      button.append(node("span", "mu-menu-label", label));
+      const text = node("span", "mu-menu-label", label);
+      if (context) {
+        text.replaceChildren(node("span", "", label), node("span", "mu-menu-context", context));
+        button.title = label + " · " + context;
+        button.setAttribute("aria-label", button.title);
+      }
+      button.append(text);
       if (detail) button.append(node("small", "", detail));
       if (submenu) {
         const arrow = icon("down"); arrow.classList.add("mu-menu-chevron");
@@ -199,16 +215,18 @@ export function createShell(root, actions) {
         closePopup(true);
         try { Promise.resolve(action()).catch(showError); } catch (e) { showError(e); }
       });
-      element.append(button);
+      container.append(button);
     }
     root.append(element);
-    const bounds = anchor.getBoundingClientRect(), size = element.getBoundingClientRect();
-    let left = position?.x ?? (recent ? (bounds.left + bounds.right - size.width) / 2 : bounds.right - size.width);
-    let top = position?.y ?? bounds.bottom + (recent ? 0 : 4);
+    const bounds = anchor.getBoundingClientRect();
+    const pickerPosition = recent ? placePicker(element) : null;
+    const size = element.getBoundingClientRect();
+    let left = pickerPosition?.left ?? position?.x ?? bounds.right - size.width;
+    let top = pickerPosition?.top ?? position?.y ?? bounds.bottom + 4;
     if (parent) {
       left = bounds.right + size.width + 4 <= innerWidth ? bounds.right + 4 : bounds.left - size.width - 4;
       top = bounds.top - 4;
-    } else if (!position && top + size.height > innerHeight - 5) top = bounds.top - size.height - 4;
+    } else if (!recent && !position && top + size.height > innerHeight - 5) top = bounds.top - size.height - 4;
     element.style.left = Math.max(5, Math.min(innerWidth - size.width - 5, left)) / zoom + "px";
     element.style.top = Math.max(5, Math.min(innerHeight - size.height - 5, top)) / zoom + "px";
     anchor.setAttribute("aria-expanded", "true");
@@ -247,12 +265,32 @@ export function createShell(root, actions) {
   function recentNotes() {
     return model.allEntries.slice().sort((a,b) => b.Modified.localeCompare(a.Modified));
   }
+  function placePicker(element) {
+    // Keep the picker in the writing margin when possible. Measure the actual
+    // column, since zoom and either sidebar can change its screen position.
+    const bar = nav.getBoundingClientRect();
+    const column = editorParent.querySelector(".cm-content")?.getBoundingClientRect();
+    const inset = bar.left + 12, top = bar.bottom + 6;
+    const gutter = column ? column.left - inset - 16 : 0;
+    element.style.maxHeight = Math.max(0, innerHeight - top - 10) / zoom + "px";
+    if (gutter >= 260 * zoom) element.style.width = Math.min(324, gutter / zoom) + "px";
+    const width = element.getBoundingClientRect().width;
+    const left = Math.max(inset, Math.min(back.getBoundingClientRect().left, inset + gutter - width));
+    element.classList.toggle("mu-picker-overlap", gutter < width - 1);
+    return {left, top};
+  }
   function picker(anchor) {
-    const recent = recentNotes();
-    const rows = [["New note", () => run("newNote")]];
-    if (actions.exportMarkdown) rows.push(["Export Markdown", () => run("exportMarkdown", model.current)]);
-    menu(anchor, [...rows, null,
-      ...recent.map(entry => [noteTitle(entry), () => run("open", entry.Path), entry.Path === model.current, dateInfo(entry.Modified).menuStamp])], null, true);
+    const rows = [["New note", () => run("newNote"), undefined, actions.importMarkdown ? "" : shortcut("N"), "plus"]];
+    if (actions.exportMarkdown) rows.push(["Export Markdown", () => run("exportMarkdown", model.current), undefined, "", "export"]);
+    const duplicates = duplicateTitles(model.allEntries);
+    const recent = recentNotes().filter(entry => entry.Path !== model.current);
+    if (recent.length) rows.push(null);
+    for (const entry of recent) {
+      const name = noteTitle(entry);
+      const context = duplicates.has(name) ? parentFolder(entry.Path) || "Library" : "";
+      rows.push([name, () => run("open", entry.Path), undefined, dateInfo(entry.Modified).menuStamp, null, context]);
+    }
+    menu(anchor, rows, null, true);
   }
   function settingsMenu(anchor) {
     const rows = [
@@ -520,6 +558,7 @@ export function createShell(root, actions) {
     else {
       const entry = model.allEntries.find(e => e.Path === model.current);
       titleText.textContent = model.title || (entry ? noteTitle(entry) : noteTitle({Path: model.current || ""}));
+      title.title = model.current || "Switch notes";
       const open = !!model.session.sidebarOpen;
       const revealOutline = open && !workspace.classList.contains("mu-outline-open");
       workspace.classList.toggle("mu-outline-open", open);

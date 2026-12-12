@@ -76,14 +76,15 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
   min-height: 44px; padding: 0 10px; border-bottom: 1px solid var(--mu-line);
 }
 .mu-note-nav .mu-note-title { max-width: 50%; min-width: 0; height: 30px; padding: 0 7px 0 10px; font-size: 13px; font-weight: 550; gap: 7px; color: var(--mu-secondary) }
-.mu-to-library span { display: none }
+.mu-to-library span, .mu-note-separator { display: none }
+.mu-note-separator { color: #aaa; font-size: 13px; margin-inline: 0 2px }
 .mu-note-nav .mu-icon-button svg { width: 16px; height: 16px }
 .mu-note-nav .mu-icon-button[aria-expanded="true"] { color: var(--accent); background: var(--mu-tint) }
 .mu-note-title:is(:hover,[aria-expanded="true"]) { background: var(--mu-hover); color: var(--mu-ink) }
 .mu-note-nav .mu-note-title[aria-expanded="true"] svg { rotate: 180deg }
 @container sheet (width >= 600px) {
-  .mu-note-nav .mu-to-library { width: auto; padding: 0 10px 0 6px; font-weight: 500 }
-  .mu-to-library span { display: inline }
+  .mu-note-nav .mu-to-library { width: auto; padding: 0 6px; font-weight: 500 }
+  .mu-to-library span, .mu-note-separator { display: inline }
 }
 @container sheet (width < 500px) {
   .mu-note-nav [aria-label="Command palette"] { display: none }
@@ -171,17 +172,34 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 .mu-menu button[aria-checked="true"] { font-weight:550 }
 .mu-menu button[aria-checked="true"] svg { color:var(--accent); stroke-width:2.4 }
 .mu-palette-results button.selected { background:var(--mu-tint) }
-.mu-menu-recent { width:278px }
-.mu-menu-recent button { gap:8px }
 .mu-menu button:active { background:var(--mu-tint) }
 .mu-menu-check {width:16px;flex:none;display:inline-grid;place-items:center}
 .mu-menu-check svg {width:13px;height:13px}
-.mu-menu-recent .mu-menu-check {width:13px}
 .mu-menu-chevron {margin-left:auto;transform:rotate(-90deg)}
 .mu-menu-label {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mu-menu small,.mu-palette small {color:var(--mu-muted);font:12px system-ui,sans-serif}
 .mu-menu hr {margin:4px 1px;border:0;border-top:1px solid var(--mu-line)}
-.mu-menu-recent hr {margin:0}
+.mu-menu-recent {
+  display:flex; flex-direction:column; width:324px; --picker-row:34px;
+  padding:6px; border-color:#00000014; border-radius:13px;
+  box-shadow:0 2px 5px #00000008, 0 10px 32px -5px #0000001a;
+}
+.mu-menu-recent button { flex:none; gap:9px; min-height:var(--picker-row); border-radius:7px; padding:6px 10px }
+.mu-menu-recent > button { font-weight:500 }
+.mu-recent-heading { padding:12px 10px 5px; color:var(--mu-muted); font-size:11px; font-weight:550 }
+.mu-recent-list {
+  overflow:auto; overscroll-behavior:contain; min-height:var(--picker-row); max-height:calc(8 * var(--picker-row));
+  scrollbar-width:thin; scrollbar-color:var(--mu-border-strong) transparent;
+}
+.mu-menu-recent small, .mu-menu-context { font-size:11px; font-variant-numeric:tabular-nums; color:var(--mu-muted) }
+.mu-recent-list .mu-menu-label:has(.mu-menu-context) { display:flex; align-items:baseline; gap:7px }
+.mu-recent-list .mu-menu-label > span { overflow:hidden; text-overflow:ellipsis }
+.mu-menu-context { flex:none; max-width:42% }
+.mu-menu-recent small { flex:none; text-align:right }
+@media (prefers-reduced-transparency: no-preference) and (forced-colors: none) and (prefers-contrast: no-preference) {
+  .mu-app:has(> .mu-picker-overlap) .mu-editor-parent { opacity:.48; filter:blur(1.5px) }
+}
+
 .mu-dialog, .mu-collab-dialog {
   padding:24px; width:min(422px,calc(94vw / var(--mu-zoom))); max-height:calc(90dvh / var(--mu-zoom));
   overflow:auto; overflow-wrap:anywhere; border-radius:17px;
@@ -264,6 +282,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 }
 @media(pointer:coarse){
   .mu-menu button, .mu-palette-results button {min-height:42px}
+  .mu-menu-recent {--picker-row:42px}
   .mu-back-edge {display:block; position:absolute; left:0; top:52px; bottom:0; width:18px; touch-action:pan-y}
   .mu-icon-button,.mu-note-nav .mu-note-title {min-width:44px;min-height:44px}
   .mu-note-nav{min-height:52px}
@@ -273,6 +292,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 @media (prefers-reduced-motion: no-preference) {
   .mu-app button { transition:background-color 135ms ease, color 135ms ease, opacity 135ms ease }
   .mu-note-title svg { transition:rotate 170ms var(--mu-ease) }
+  .mu-editor-parent { transition:opacity 150ms ease, filter 150ms ease }
   .mu-library-body, .mu-workspace { animation:mu-enter 180ms var(--mu-ease) }
   :is(.mu-dialog,.mu-collab-dialog,.mu-picture)[open] { animation:mu-dialog-in 165ms var(--mu-ease) }
   :is(.mu-dialog,.mu-collab-dialog,.mu-picture)[open]::backdrop, .mu-menu, .mu-table-context {

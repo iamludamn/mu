@@ -340,7 +340,34 @@ async function checkLibrary(browser, origin) {
     await button('设计组/v2/Links.md').waitFor({state:'hidden'});
     await clear.tap();
     await button('Links.md').waitFor();
+
+    // Open the note switcher with a wide writing margin, then in a compact
+    // viewport where the menu has to scroll below the toolbar.
+    await page.setViewportSize({width:1440, height:820});
+    await sample.tap();
+    const switcher = button('Switch notes');
+    const picker = page.getByRole('menu', {name:'Switch notes'});
+    await switcher.tap();
+    await picker.waitFor();
+    const paperColumn = await page.locator('.mu-editor-parent .cm-content').boundingBox();
+    const popover = await picker.boundingBox();
+    assert.ok(popover.x + popover.width < paperColumn.x, 'Wide picker leaves the writing column clear');
+    assert.equal(await item('Build notes').count(), 0, 'The current note is already in the toolbar');
+    await item('Review · Library').waitFor();
+    await item('Review · 设计组').waitFor();
+    await page.keyboard.press('Escape');
+    assert.ok(await switcher.evaluate(el => document.activeElement === el));
+    await page.setViewportSize({width:350, height:306});
+    await switcher.tap();
+    const compact = await picker.boundingBox(), bar = await page.locator('.mu-note-nav').boundingBox();
+    assert.ok(compact.y >= bar.y + bar.height && compact.y + compact.height <= 306 && compact.x >= 0 && compact.x + compact.width <= 350);
+    await page.keyboard.press('End');
+    assert.ok(await picker.locator('.mu-recent-list').evaluate(el => el.scrollTop > 0 && el.contains(document.activeElement)));
+    await item('Review · 设计组').tap();
+    await picker.waitFor({state:'hidden'});
+    await page.locator('.mu-editor-parent .cm-content').getByText('Check the layout', {exact:false}).waitFor();
     assert.deepEqual(errors, []);
+    console.log('PASS editor switcher placement, duplicate titles, keyboard navigation and compact scrolling');
     console.log('PASS folder navigation, drag, pin persistence, rename, move, collision and link warnings');
     console.log('PASS responsive cards, legacy session migration, light theme, Markdown previews, folder filter, search, sort, focus, scroll edges and reduced motion');
   } finally {

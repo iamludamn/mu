@@ -47,3 +47,13 @@ export function actionButton(label, image, onClick) {
 export function noteTitle(entry) {
   return entry.Title || entry.IndexedTitle || entry.Path.split("/").at(-1).replace(/\.md$/i, "");
 }
+
+export function duplicateTitles(entries) {
+  const names = new Set(), duplicates = new Set();
+  for (const entry of entries) {
+    const title = noteTitle(entry);
+    if (names.has(title)) duplicates.add(title);
+    names.add(title);
+  }
+  return duplicates;
+}

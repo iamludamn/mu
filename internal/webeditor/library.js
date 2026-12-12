@@ -1,6 +1,6 @@
 import {GFM, parser} from "@lezer/markdown";
 import wordmark from "../../assets/wordmark.svg";
-import {actionButton, icon, node, noteTitle, shortcut} from "./controls.js";
+import {actionButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
 import {childFolders, dateInfo, noteGroups, parentFolder, visibleNotes} from "./library-model.js";
 import {folderMotion} from "./library-motion.js";
 import "./library.css";
@@ -301,12 +301,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     const content = document.createDocumentFragment();
     const folders = model.query.trim() ? [] : childFolders(model, pinned);
     if (!entries.length && model.query.trim()) content.append(node("p", "mu-empty", "No matching notes"));
-    const names = new Set(), duplicates = new Set();
-    for (const entry of entries) {
-      const title = noteTitle(entry);
-      if (names.has(title)) duplicates.add(title);
-      names.add(title);
-    }
+    const duplicates = duplicateTitles(entries);
     const groups = [...noteGroups(entries, byDate, new Date(), pinned)];
     // Keep stacks outside date and pin headings, but let ungrouped notes
     // flow alongside them. The create tile always occupies the first slot.

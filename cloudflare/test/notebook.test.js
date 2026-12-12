@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { Miniflare } from "miniflare";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { handleMcp } from "../src/mcp.js";
 
 const sha = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -122,5 +125,45 @@ describe("Mu notebook protocol on workerd SQLite", () => {
     assert.equal(last.nextCursor, null);
     assert.deepEqual((await rpc("listNotes", ["rpc/", first.nextCursor, 1])).notes,
       [{ path: "rpc/b.md", revision: sha("中文检索 第二篇") }]);
+  });
+
+  it("restricts OpenUI writes to editors and appends at the exact revision", async t => {
+    const notebook = {
+      readNote: path => rpc("readNote", [path]),
+      changeNote: (...args) => rpc("changeNote", args),
+    };
+    async function connect(scopes) {
+      const client = new Client({name: "test", version: "1"});
+      await client.connect(new StreamableHTTPClientTransport(new URL("http://mu.test/mcp"), {
+        fetch: (url, init) => handleMcp(new Request(url, init), notebook, scopes),
+      }));
+      t.after(() => client.close());
+      return client;
+    }
+    const reader = await connect(["notes:read"]);
+    const editor = await connect(["notes:read", "notes:write"]);
+    const path = "plans/launch.md", source = 'root = Card([step])\nstep = Heading("Review")';
+    const write = (client, input) => client.callTool({name: "write_openui", arguments: {path, source, ...input}});
+    const exposed = async client => (await client.listTools()).tools.some(t => t.name === "write_openui");
+    assert.equal(await exposed(reader), false);
+    assert.equal(await exposed(editor), true);
+    assert.equal((await write(reader)).isError, true);
+    assert.equal((await write(editor, {title: "Line\nbreak"})).isError, true);
+
+    const block = "```openui\n" + source + "\n```";
+    const first = "# 进度\n\n" + block;
+    const created = await write(editor, {title: "进度", source: source.replace("\n", "\r\n")});
+    assert.deepEqual(created.structuredContent, {revision: sha(first)});
+    const appended = await write(editor, created.structuredContent);
+    const revision = sha(first + "\n\n" + block);
+    assert.deepEqual(appended.structuredContent, {revision});
+    assert.equal((await write(editor, created.structuredContent)).isError, true);
+    assert.equal((await write(editor, {revision, title: "Cannot rename"})).isError, true);
+    for (const bad of ["", "text = Heading(\"No root\")", block, source + "\r  ````\r# Escaped", source + "🌐".repeat(8192)]) {
+      assert.equal((await write(editor, {revision, source: bad})).isError, true);
+    }
+    const synced = await api(path, "GET");
+    assert.equal(synced.headers.get("etag"), '"' + revision + '"');
+    assert.equal(await synced.text(), first + "\n\n" + block);
   });
 });

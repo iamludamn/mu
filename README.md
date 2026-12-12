@@ -43,6 +43,7 @@ npm --prefix desktop start -- --dir "$HOME/Documents/Notes"
 Start the same workspace service and open the private local URL it prints. The URL is valid while that process is running. The editor, fonts and notes are available offline. Close any other Mu process that owns the same folder before starting a second service.
 
 ```sh
+python3 scripts/patch-mygo.py
 python3 scripts/build-web.py
 go build -o bin/mdnote ./cmd/app
 ./bin/mdnote -web -dir "$HOME/Documents/Notes"
@@ -50,21 +51,21 @@ go build -o bin/mdnote ./cmd/app
 
 An empty workspace opens with two linked field notes, [Rain on Three Roofs](internal/store/examples/Rain%20on%20Three%20Roofs.md) and [Sound Archive](internal/store/examples/Methods/Sound%20Archive.md). Mu adds them on the first visit. If you delete them, the folder stays empty.
 
-Classic Light places white note sheets and library cards on a cool gray canvas.
-
 ## Write and browse
 
-- Click the **+** tile or the blank first row to start writing. The first line becomes the display title. On disk, Mu uses `Untitled.md`, `Untitled 2.md`, and so on until you rename the file.
-- The library groups notes by their last edit, starting with today and yesterday. Cards show a miniature Markdown preview below the title and edit date. Switch between cards and a compact list, search filenames and text, filter by folder, or sort by filename.
-- The back arrow returns to the library. Click the title at the top right to create a note in the same folder or switch to a recently edited note.
+- Choose **New note** to start writing in the current folder. Mu reserves an untitled file, then names it from your first heading when you finish the title. Use the arrow beside **New note** to create a folder or try an OpenUI example.
+- The library groups notes by their last edit. Cards preview the beginning of each note, including checklists, tables and OpenUI data. Switch to **List** for compact rows or use **Sort notes** to order by filename.
+- Choose **All notes**, **Checklists**, **OpenUI** or a folder in the sidebar. In a narrow window, use the menu beside the collection name. Press **/** to search paths and text within the current selection. Press **Enter** to open the first match or **↓** to navigate results with the arrow keys. **Escape** returns to search, then clears the query.
+- Choose **Settings → Appearance** for **Light** (the default), **Dark** or **System**. Mu follows the system's reduced motion preference.
+- The back arrow returns to the library. Click the title in the editor toolbar to create a note in the same folder or switch to another note.
 - Use the outline button midway down the left edge of the editor or press **⌘⇧O** / **Ctrl+Shift+O** to toggle the outline. Choose a heading to jump there without changing your selection. On narrow windows and touch devices, the editor slides aside and returns when you select a heading or tap the sheet. Mu remembers whether the sidebar is open.
 - Headings, emphasis, quotes, links, tables, and line-numbered code blocks take shape on the page as you type. Type `[]` and a space to start a task, then click the checkbox to mark it complete. Enter continues a list or quote. Enter on the first empty bullet or numbered item keeps it and starts the next item. Enter on a later empty item starts a paragraph. Tables use compact sans-serif type, a fine square grid, and columns sized to their contents. Click a cell to edit it directly. In the command palette (⌘K on Mac), choose **Insert table** to start with two columns. Tab and Shift+Tab move between cells, Enter moves down, and Tab in the last cell adds a row. Right-click a cell to insert or delete rows and columns. Escape returns to the note.
 - In a list, press **Shift+Enter** to add a detail under the current item. Press **Enter** on that line to start the next item. **Tab** nests the current item under the previous one, and **Shift+Tab** brings it back one level. Child items and their detail lines move together. You can also select several sibling items and move them together.
 - To turn a phrase into a link, copy an HTTP or HTTPS address, select the words on one line, and press **⌘V** / **Ctrl+V**. Undo restores the selected words.
-- On desktop, the centered writing column grows and shrinks with the window, rewrapping the open note as you resize. On touch devices, the column is at most 560 px wide. Body text is 15.5 px with a 27 px line height, 8 px between adjacent list items, and 16 px between paragraphs. Quotation text is centered on each line within a full-width background. Lists, tables and code inside a quote keep their own alignment. The interface, prose, and tables use the system sans-serif stack. On Apple devices, Core Text matches SF Pro with PingFang SC for Simplified Chinese. Code uses the system monospaced face on Apple devices and installed monospace fonts elsewhere.
-- Click the link icon beside the open note’s title to copy its absolute local Markdown file path. Paste the path into a local agent to edit that file.
+- The centered writing column reflows as you resize the window. Quotes center the prose while keeping lists, tables and code aligned. Mu bundles Inter and Source Han Sans for writing and uses the system font for controls.
+- Click the link icon in the toolbar to copy the absolute Markdown path on desktop or a link to the note in the standalone web app.
 - Link to another note by relative path or to a heading by its anchor. Place an image on its own line for a centered preview. Images can reference a workspace file or an HTTP(S) URL. Inline image references stay editable as Markdown text.
-- Create folders from the folder filter. Right-click a note or open its **…** menu to rename, move, or delete it. Moving a note accepts a workspace-relative path. Deleting a folder that also contains attachments or hidden files asks you to move those items first.
+- Right-click a note or open its **…** menu to rename, move, or delete it. Moving a note accepts a workspace-relative path. Deleting a folder that also contains attachments or hidden files asks you to move those items first.
 
 Mu saves 500 ms after the last edit, and immediately when you switch notes, leave the editor, or close the window. If another program changes the file, you can save a separate copy, retry, or discard your draft and reload. Each workspace remembers the last note, library layout, sort order, theme, and zoom.
 
@@ -79,6 +80,7 @@ For a Linux host, the [self-hosting guide](docs/self-hosting.md) covers the syst
 ### Start the backend
 
 ```sh
+python3 scripts/patch-mygo.py
 go build -o bin/mu-server ./cmd/mu-server
 go build -o bin/mu-sync ./cmd/mu-sync
 # Supply the same private MU_SYNC_TOKEN on the server and authorized clients.
@@ -152,7 +154,8 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | --- | --- | --- |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
-| `get_agui_spec` | None | OpenUI component signatures and a complete Markdown example |
+| `get_agui_spec` | None | OpenUI signatures, limits, raw source and Markdown examples |
+| `write_openui` | `path`, `source`, optional `title` or `revision` | Creates a note or appends one OpenUI block and returns the new revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
 
@@ -160,23 +163,37 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 
 ### Agent-generated UI in notes
 
-An MCP agent can call `get_agui_spec` and include its example in a new note with `write_note`. On the OAuth Worker, use `create_note` or `edit_note`. The same Markdown can mix prose with multiple top-level `openui` fences.
+To try a working dashboard locally, choose **New note ▾ → New OpenUI example** or search for **New OpenUI example** in the command palette. Switch tabs with the mouse or the left and right arrow keys. Choose **View source** to edit a block, then press **Escape** to preview it. The library's **OpenUI** collection finds notes containing these blocks.
+
+Connect an MCP client to the same notebook as Mu. Ask the agent to call `get_agui_spec` for the supported components and a ready-to-use `sourceExample`. Then call `write_openui` with raw OpenUI Lang. For example, these arguments create a new note.
+
+```json
+{
+  "path": "Reports/Weekly update.md",
+  "title": "Weekly update",
+  "source": "root = Card([Heading(\"Release checklist\"), Progress(\"Reviewed\", 75), details])\ndetails = Details(\"Next step\", [TextContent(\"Review the release notes.\")])"
+}
+```
+
+Mu adds the Markdown fences. Omitting `revision` creates a new file and fails if it already exists. To append to an existing note, call `read_note` and supply its current `revision` along with `path` and `source`. The optional `title` is only for creation. The Go server also accepts a short `summary` for the event timeline. The OAuth Worker requires `notes:write`. Open the note after the next sync or choose **Sync now**.
+
+To mix prose with several independent blocks or replace an existing block, use the Markdown tools (`write_note` on the Go server, `create_note` or `edit_note` on the Worker). Use a complete top-level fence for each block.
 
 ````markdown
 ```openui
-root = Card([title, details])
-title = Heading("Release checklist")
+root = Card([Heading("Release checklist"), Progress("Reviewed", 75), details])
 details = Details("Next step", [TextContent("Review the release notes.")])
 ```
 ````
 
-The web and Electron editors render these blocks with the OpenUI Lang parser. Click a summary to expand it. Choose **View source** to edit the block, then press **Escape** to see the result. The Markdown source travels with the note through sync, export and offline edits. Mu supports static text, headings, layouts, tables, expandable sections and directed diagrams. For architecture diagrams use the `diagramExample` returned by `get_agui_spec`. Define nodes with `DiagramNode(id, text)` and connect them with `DiagramEdge(from, to, text)`. Mu lays out and renders the graph locally from its source.
+The web and Electron editors use the OpenUI Lang parser to render static text, layouts, metrics, badges, progress bars, bar charts, tabs, tables, expandable sections and directed diagrams. See `diagramExample` in the catalog for graph syntax. Each block has a 16,384 UTF-16 code unit source limit. The server checks the input format and revision. The editor validates the component tree and shows an editable error for unsupported content. Tabs and disclosures work offline. OpenUI blocks cannot run scripts, request external data or call tools. The source remains ordinary Markdown through sync, export and offline edits.
 
 ## Keyboard shortcuts
 
 | Action | macOS / iPad keyboard | Windows / Linux |
 | --- | --- | --- |
 | Open the command palette | `⌘K` | `Ctrl+K` |
+| Search the web or desktop library | `/` | `/` |
 | Toggle the outline sidebar | `⌘⇧O` | `Ctrl+Shift+O` |
 | Create a note | `⌘N` | `Ctrl+N` |
 | Save now | `⌘S` | `Ctrl+S` |
@@ -223,6 +240,7 @@ Tap the page to bring up the system keyboard. Notes appear in **Files → On My 
 The web build installs the locked client dependencies, bundles the editor and stages its fonts for the local workspace server.
 
 ```sh
+python3 scripts/patch-mygo.py
 python3 scripts/build-web.py
 node --test internal/webeditor/*.test.js
 go vet ./...
@@ -230,7 +248,7 @@ go test ./...
 go build -o bin/mdnote ./cmd/app
 ```
 
-On the Mac, check the packaged editor in an isolated notebook and a hidden window:
+On the Mac, the packaged editor check uses an isolated notebook and a hidden window. It covers typing, IME, Markdown saves, navigation and the OpenUI example.
 
 ```sh
 python3 desktop/test/packaged-mac.py /Applications/Mu.app
@@ -239,7 +257,7 @@ python3 desktop/test/packaged-mac.py /Applications/Mu.app
 To check the standalone browser and desktop sync protocol together, build with
 `python3 scripts/build-web.py --standalone`, set up Chromium and `playwright-core`
 as described in the [browser benchmark setup](scripts/bench-web/README.md), then run
-`node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token.
+`node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token. It checks a compact touch layout, appearance, search, offline sync, MCP writes, interactive OpenUI and the resulting Markdown on disk.
 
 The [previous client benchmarks](scripts/bench-web/README.md) record the native and Go/WebAssembly implementations.
 

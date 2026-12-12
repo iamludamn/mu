@@ -51,12 +51,12 @@ const highlighting = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.contentSeparator], class: 'mu-md-marker' },
   { tag: tags.link, class: 'mu-md-link' },
   { tag: tags.url, class: 'mu-md-url' },
-  { tag: tags.keyword, color: '#6d28d9' },
-  { tag: [tags.typeName, tags.constant(tags.variableName), tags.bool, tags.null], color: '#0369a1' },
-  { tag: tags.function(tags.variableName), color: '#0f766e' },
-  { tag: tags.variableName, color: '#9a3412' },
-  { tag: [tags.number, tags.string], color: '#0f766e' },
-  { tag: tags.comment, color: '#555960', fontStyle: 'italic' },
+  { tag: tags.keyword, color: 'var(--mu-code-key)' },
+  { tag: [tags.typeName, tags.constant(tags.variableName), tags.bool, tags.null], color: 'var(--mu-code-type)' },
+  { tag: tags.function(tags.variableName), color: 'var(--mu-code-string)' },
+  { tag: tags.variableName, color: 'var(--mu-code-var)' },
+  { tag: [tags.number, tags.string], color: 'var(--mu-code-string)' },
+  { tag: tags.comment, color: 'var(--mu-muted)', fontStyle: 'italic' },
 ])
 
 class TextWidget extends WidgetType {

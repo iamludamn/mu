@@ -4,7 +4,7 @@ import {CfWorkerJsonSchemaValidator} from '@modelcontextprotocol/sdk/validation/
 import {createTwoFilesPatch} from 'diff';
 import {z} from 'zod';
 import aguiSpec from '../../internal/backend/agui.json' with {type: 'json'};
-import {editMarkdown, sectionRange} from './markdown.js';
+import {appendOpenUI, editMarkdown, sectionRange} from './markdown.js';
 
 const path = z.string().min(1).describe('Workspace-relative Markdown path');
 const revision = z.string().regex(/^[a-f0-9]{64}$/).describe('SHA-256 revision from read_note');
@@ -24,7 +24,7 @@ function register(server, name, description, inputSchema, hints, fn) {
 
 function toolsFor(book, scopes) {
   const server = new McpServer({name: 'mu', version: '1.0.0'}, {jsonSchemaValidator: new CfWorkerJsonSchemaValidator()});
-  register(server, 'get_agui_spec', 'Get the Mu OpenUI component catalog and a complete Markdown example for writing agent-generated UI into notes.',
+  register(server, 'get_agui_spec', "Get Mu's OpenUI component catalog and examples for write_openui or fenced Markdown.",
     {}, annotations(true), () => aguiSpec);
   register(server, 'list_notes', 'List a page of Markdown paths and revisions.', page, annotations(true),
     ({prefix = '', cursor = '', limit = 50}) => book.listNotes(prefix, cursor, limit));
@@ -46,6 +46,20 @@ function toolsFor(book, scopes) {
     });
 
   if (!scopes.includes('notes:write')) return server;
+  register(server, 'write_openui', 'Create a note with an OpenUI block or append one at the current revision. Call get_agui_spec first. Supply raw OpenUI Lang without Markdown fences.',
+    {path, source: z.string().describe('One OpenUI Lang program with a root assignment and no fences (max 16384 UTF-16 units).'),
+      title: z.string().optional().describe('Optional single-line heading for a new note only.'),
+      revision: revision.optional().describe('Omit to create. To append supply the current revision from read_note.')},
+    annotations(false), async ({path, source, title = '', revision = ''}) => {
+      if (/[\r\n\0]/.test(title) || (revision && title)) throw new Error('Title must be a single line and is only for new notes.');
+      let text = title.trim() ? '# ' + title.trim() : '';
+      if (revision) {
+        const note = await book.readNote(path);
+        if (note.revision !== revision) throw new Error('Revision changed. Read the current note before editing.');
+        text = note.content;
+      }
+      return {revision: await book.changeNote(path, revision, appendOpenUI(text, source))};
+    });
   register(server, 'create_note', 'Create a new Markdown note. Fails if the path already exists. For AGUI, call get_agui_spec and include the fenced OpenUI source.',
     {path, content: z.string()}, annotations(false), async ({path, content}) =>
       ({revision: await book.changeNote(path, '', content)}));

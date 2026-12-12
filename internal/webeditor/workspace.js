@@ -92,6 +92,8 @@ export class LineEndings {
 
 export class Catalog {
   entries = new Map();
+  allEntries = [];
+  folders = [];
   async refresh() {
     const known = Object.fromEntries(Array.from(this.entries, ([path, e]) =>
       [path, {Modified: e.Modified, Size: e.Size, Dir: e.Dir}]));
@@ -100,6 +102,11 @@ export class Catalog {
     for (const entry of delta.Changed || []) {
       entry.Title = entry.IndexedTitle || entry.Path.split('/').pop().replace(/\.md$/i, '');
       this.entries.set(entry.Path, entry);
+    }
+    if (delta.Removed?.length || delta.Changed?.length) {
+      const all = [...this.entries.values()];
+      this.allEntries = all.filter(e => !e.Dir);
+      this.folders = all.filter(e => e.Dir).map(e => e.Path).sort();
     }
     return delta;
   }

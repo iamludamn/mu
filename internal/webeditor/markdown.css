@@ -8,7 +8,9 @@
 @media (height < 540px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
 
 .cm-editor .cm-content {
-  color: #39393e;
+  --mu-code-key: #6d28d9; --mu-code-type: #0369a1;
+  --mu-code-string: #0f766e; --mu-code-var: #9a3412;
+  color: var(--mu-prose);
   font-family:
     'Mu Sans',
     'Mu Han',
@@ -18,16 +20,20 @@
     sans-serif;
   font-size: 15.5px;
   line-height: 28px;
-  caret-color: #1d4ed8;
+  caret-color: var(--mu-focus);
   tab-size: 4;
 }
+[data-appearance="dark"] .cm-editor .cm-content {
+  --mu-code-key: #c8a3ff; --mu-code-type: #81c4ff;
+  --mu-code-string: #79dbbe; --mu-code-var: #ffb489;
+}
 .cm-editor .cm-cursor {
-  border-left: 2px solid #1d4ed8;
+  border-left: 2px solid var(--mu-focus);
   margin-left: -1px;
 }
 .mu-editor-parent .cm-selectionBackground { visibility: hidden }
-.mu-selected-text { background: rgb(29 78 216 / 11%) }
-.cm-focused .mu-selected-text { background: rgb(29 78 216 / 20%) }
+.mu-selected-text { background: color-mix(in srgb, var(--mu-focus) 12%, transparent) }
+.cm-focused .mu-selected-text { background: color-mix(in srgb, var(--mu-focus) 24%, transparent) }
 .mu-editor-parent .cm-editor.mu-inactive-caret .cm-cursorLayer { animation: none !important; opacity: .65 }
 .mu-editor-parent .cm-editor.mu-inactive-caret .cm-cursor-primary { display: block }
 
@@ -37,7 +43,7 @@
 .cm-editor .cm-line.mu-md-h4,
 .cm-editor .cm-line.mu-md-h5,
 .cm-editor .cm-line.mu-md-h6 {
-  color: #1e1e24;
+  color: var(--mu-ink);
   font-weight: 700;
 }
 .mu-md-h1 {
@@ -66,14 +72,14 @@
 }
 .mu-md-marker,
 .mu-md-url {
-  color: #555960;
+  color: var(--mu-muted);
 }
 .mu-md-strong {
-  color: #1e1e24;
+  color: var(--mu-ink);
   font-weight: 700;
 }
 .mu-md-em {
-  color: #1e1e24;
+  color: var(--mu-ink);
   font-style: italic;
 }
 .mu-md-strike {
@@ -81,17 +87,17 @@
 }
 .mu-md-link,
 .mu-link-target {
-  color: #1d4ed8;
+  color: var(--mu-focus);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .cm-line.mu-md-quote {
-  background: rgb(30 30 36 / 5%);
+  background: var(--mu-soft);
   font: 13.5px/20px ui-monospace, Menlo, monospace;
   text-align: center;
 }
-.cm-line.mu-quote-first { padding-top: 12px; background-clip: padding-box }
-.cm-line.mu-quote-last { padding-bottom: 12px }
+.cm-line.mu-quote-first { border-radius: 9px 9px 0 0; padding-top: 12px; background-clip: padding-box }
+.cm-line.mu-quote-last { border-end-start-radius: 9px; border-end-end-radius: 9px; padding-bottom: 12px }
 .cm-line.mu-md-quote:is(.mu-md-list, .mu-list-cont, .mu-md-code, .mu-md-fence) { text-align: start }
 .mu-editor-parent .cm-content > .mu-md-list, .mu-editor-parent .cm-content > .mu-list-cont {
   padding-inline-start: min(50%, var(--mu-gutter));
@@ -102,22 +108,22 @@
   width: min(100%, var(--mu-gutter));
   padding-inline-start: var(--mu-indent);
   text-indent: 0;
-  color: #555960;
+  color: var(--mu-muted);
 }
-.mu-list-source { color: #1e1e24 }
+.mu-list-source { color: var(--mu-ink) }
 .mu-md-inline-code, .cm-line.mu-md-code, .cm-line.mu-md-fence {
   font-family: ui-monospace, Menlo, monospace;
 }
-.mu-md-inline-code { font-size: .871em; background: #f2f3f5; border-radius: 3px }
+.mu-md-inline-code { font-size: .871em; background: var(--mu-soft); border-radius: 3px }
 .mu-md-code-pill { padding-inline: 4px; box-decoration-break: clone }
 .cm-line.mu-md-code, .cm-line.mu-md-fence {
   font-size: 13.5px;
   line-height: 20px;
-  border-inline: 1px solid #d8dadf;
+  border-inline: 1px solid var(--mu-line);
   position: relative;
 }
-.cm-line.mu-code-first { border-top: 1px solid #d8dadf; border-start-start-radius: 6px; border-start-end-radius: 6px }
-.cm-line.mu-code-last { border-bottom: 1px solid #d8dadf; border-end-start-radius: 6px; border-end-end-radius: 6px }
+.cm-line.mu-code-first { border-top: 1px solid var(--mu-line); border-start-start-radius: 6px; border-start-end-radius: 6px }
+.cm-line.mu-code-last { border-bottom: 1px solid var(--mu-line); border-end-start-radius: 6px; border-end-end-radius: 6px }
 .cm-line.mu-indent-first { padding-top: 12px }
 .cm-line.mu-indent-last { padding-bottom: 12px }
 .mu-editor-parent .cm-content > .mu-md-code { padding-inline: var(--mu-code-gutter) 12px }
@@ -128,65 +134,65 @@
   width: var(--mu-code-gutter);
   padding-inline-end: 3ch;
   text-align: end;
-  color: #555960;
+  color: var(--mu-muted);
   user-select: none;
 }
-.cm-line.mu-md-fence { color: #555960 }
+.cm-line.mu-md-fence { color: var(--mu-muted) }
 .cm-line.mu-bordered-first { margin-top: 8px }
 .cm-line.mu-bordered-last { margin-bottom: 8px }
 .cm-line.mu-heading-fold { line-height: 0; font-size: 0; height: 0; overflow: hidden }
-.mu-footnote { font: 11px ui-monospace, Menlo, monospace; color: #1d4ed8; padding-inline-end: 5px; vertical-align: super }
+.mu-footnote { font: 11px ui-monospace, Menlo, monospace; color: var(--mu-focus); padding-inline-end: 5px; vertical-align: super }
 .cm-line.mu-md-rule {
   color: transparent;
-  background: linear-gradient(#d8dadf, #d8dadf) center / 100% 1px no-repeat;
+  background: linear-gradient(var(--mu-line), var(--mu-line)) center / 100% 1px no-repeat;
 }
 .mu-md-task {
   appearance: none;
   display: inline-grid;
   place-items: center;
   width: 15px; height: 15px;
-  border: 1px solid #555960; border-radius: 3px;
+  border: 1px solid var(--mu-muted); border-radius: 3px;
   margin: 0; vertical-align: middle;
-  background: white; cursor: pointer;
+  background: var(--mu-surface); cursor: pointer;
 }
-.mu-md-task:checked { background: #18181b; border-color: #18181b }
-.mu-md-task:checked::before { content: ''; width: 8px; height: 4px; border: solid white; border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg) }
+.mu-md-task:checked { background: var(--mu-focus); border-color: var(--mu-focus) }
+.mu-md-task:checked::before { content: ''; width: 8px; height: 4px; border: solid var(--mu-surface); border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg) }
 .cm-line.mu-image-row { text-align: center; padding-block: 8px; line-height: 0 }
 .mu-md-image { max-width: min(100%, 700px); max-height: 320px; height: auto; vertical-align: middle; cursor: zoom-in }
-.cm-line.mu-table-row { font-size: 14px; line-height: 22px; text-align: start; color: #1e1e24; }
+.cm-line.mu-table-row { font-size: 14px; line-height: 22px; text-align: start; color: var(--mu-ink); }
 .cm-line.mu-table-row:not(.mu-table-separator) {
   display: flex; align-items: stretch;
-  border: solid #d8dadf; border-width: 0 0 1px 1px;
+  border: solid var(--mu-line); border-width: 0 0 1px 1px;
 }
-.cm-line.mu-table-head { border-top-width: 1px !important; font-weight: 700 }
+.cm-line.mu-table-head { background: var(--mu-soft); border-top-width: 1px !important; font-weight: 700 }
 .mu-table-cell {
   display: inline-block; flex: none; min-width: 0;
   box-sizing: border-box; width: var(--mu-cell);
   padding: 8px var(--mu-table-pad);
-  border-inline-end: 1px solid #d8dadf;
+  border-inline-end: 1px solid var(--mu-line);
   text-align: var(--mu-align);
   overflow-wrap: anywhere; white-space: pre-wrap;
 }
 .mu-table-pipe { font-size: 0; width: 0 }
-.mu-cell-editing { outline: 1px solid #1d4ed8; outline-offset: -1px }
+.mu-cell-editing { outline: 1px solid var(--mu-focus); outline-offset: -1px }
 .cm-line.mu-table-separator { font-size: 0; line-height: 0; height: 0; overflow: hidden }
-.cm-editor .cm-tooltip:has(> .mu-table-menu) { background: #f2f3f5; border: 1px solid #d8dadf; border-radius: 6px }
-.mu-table-menu { padding: 10px; color: #1e1e24; font: 12px system-ui }
-.mu-table-menu header { display: flex; align-items: center; justify-content: space-between; color: #555960 }
-.mu-table-menu strong { color: #1e1e24; font-weight: 600 }
+.cm-editor .cm-tooltip:has(> .mu-table-menu) { background: var(--mu-soft); border: 1px solid var(--mu-line); border-radius: 6px }
+.mu-table-menu { padding: 10px; color: var(--mu-ink); font: 12px system-ui }
+.mu-table-menu header { display: flex; align-items: center; justify-content: space-between; color: var(--mu-muted) }
+.mu-table-menu strong { color: var(--mu-ink); font-weight: 600 }
 .mu-table-sizes { display: grid; grid-template-columns: repeat(5, 24px); gap: 4px; margin-top: 8px }
-.mu-table-sizes button { width: 24px; height: 24px; background: white; border: 1px solid #d8dadf; border-radius: 3px; padding: 0; cursor: pointer }
-.mu-table-sizes button.selected { background: rgb(24 24 27 / 24%); border-color: #18181b }
+.mu-table-sizes button { width: 24px; height: 24px; background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 3px; padding: 0; cursor: pointer }
+.mu-table-sizes button.selected { background: var(--mu-tint); border-color: var(--mu-focus) }
 .mu-table-context {
   position: fixed;
   inset: auto;
   margin: 0;
   padding: 4px;
-  border: 1px solid #d8dadf;
+  border: 1px solid var(--mu-line);
   border-radius: 6px;
-  background: white;
-  color: #30333a;
-  box-shadow: 0 4px 16px #0002;
+  background: var(--mu-surface);
+  color: var(--mu-ink);
+  box-shadow: var(--mu-shadow);
 }
 .mu-table-context button {
   display: block;
@@ -201,7 +207,7 @@
 }
 .mu-table-context button:hover,
 .mu-table-context button:focus-visible {
-  background: #edf0f4;
+  background: var(--mu-hover);
 }
 
 .cm-line.mu-title-placeholder::after {
@@ -211,7 +217,7 @@
   top: 0;
   font: inherit;
   font-weight: 700;
-  color: rgb(30 30 36 / 32%);
+  color: color-mix(in srgb, var(--mu-ink) 38%, transparent);
   pointer-events: none;
 }
 .cm-line.mu-md-h1 {
@@ -249,19 +255,3 @@
 }
 @property --mu-prose-digit { syntax: '<length>'; inherits: true; initial-value: 10px }
 .cm-content { --mu-prose-digit: 1ch }
-
-.mu-agui { margin-block: 8px; white-space: normal; overflow-wrap: anywhere }
-.mu-agui h3, .mu-agui p { margin: 0; line-height: 1.5 }
-.mu-agui h3 { font-size: 1.1em }
-.mu-agui-card, .mu-agui-stack { display: grid; gap: 8px; min-width: 0 }
-.mu-agui-card { border: 1px solid #8885; border-radius: 8px; padding: 12px }
-.mu-agui summary { cursor: pointer }
-.mu-agui table { width: 100%; border-collapse: collapse; table-layout: fixed }
-.mu-agui th, .mu-agui td { padding: 4px 8px; text-align: start; border-bottom: 1px solid #8884 }
-.mu-agui > button { background: transparent; border: 0; color: inherit; opacity: .7; padding: 2px 0; font: inherit; font-size: .8em; cursor: pointer }
-.mu-agui-error { color: #a33 }
-.mu-agui-diagram { max-width: 100%; overflow-x: auto }
-.mu-agui-diagram svg { display: block; margin-inline: auto }
-.mu-agui-diagram .mu-diagram-node { fill: #f3f6fa; stroke: #b3bfce }
-.mu-agui-diagram .mu-node-label { fill: #283747 }
-.mu-agui-diagram .mu-edge-label { fill: #4c5664; stroke: white; stroke-width: 4px; stroke-linejoin: round; paint-order: stroke fill }

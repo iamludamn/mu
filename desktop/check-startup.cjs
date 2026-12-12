@@ -1,7 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow } = require('electron');
-const { realpathSync, writeFileSync } = require('node:fs');
+const { readFileSync, realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
@@ -49,6 +49,7 @@ async function checkStartup(configureSession, macWindowOptions) {
       await checkEditing(contents);
       await checkToolbar(win);
       await checkNewNote(contents);
+      await checkLibrary(contents, dir);
     } finally {
       contents.debugger.detach();
     }
@@ -241,6 +242,35 @@ async function checkNewNote(contents) {
   // before the outer test shuts the isolated workspace down.
   const error = await contents.executeJavaScript('window.muFinishWindow()');
   if (error) throw Error(String(error));
+}
+
+async function checkLibrary(contents, dir) {
+  async function press(selector) {
+    const target = 'document.querySelector(' + JSON.stringify(selector) + ')';
+    await waitFor(contents, target + '?.checkVisibility()');
+    const point = await contents.executeJavaScript(`(() => {
+      const rect = ${target}.getBoundingClientRect();
+      return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2};
+    })()`);
+    await click(contents, point.x, point.y);
+  }
+  await press('[aria-label="Back to library"]');
+  await press('.mu-create-more');
+  await press('.mu-menu [aria-label="New OpenUI example"]');
+  await waitFor(contents, 'document.querySelector(".mu-agui progress")?.value === 75');
+  await press('.mu-agui [role="tab"]:last-child');
+  await waitFor(contents, 'document.querySelector(".mu-agui [role=tabpanel]:not([hidden])")?.textContent.includes("Review the final four")');
+  await press('.mu-agui-source');
+  await waitFor(contents, 'document.querySelector(".cm-content")?.innerText.includes("root = Card")');
+  await key(contents, 'Escape', 27);
+  await waitFor(contents, 'document.querySelector(".mu-agui progress")?.value === 75');
+  await press('[aria-label="Back to library"]');
+  await waitFor(contents, 'document.querySelector(".mu-agui-preview-metrics")?.checkVisibility()');
+  const source = readFileSync(path.join(dir, 'OpenUI example.md'), 'utf8');
+  if (!source.startsWith('# OpenUI example\n\n```openui\nroot = Card(') || !source.endsWith('\n```')) {
+    throw Error('The OpenUI example was not saved as fenced Markdown.');
+  }
+  console.log('PASS packaged library menu, OpenUI tabs, source mode, card preview and Markdown file');
 }
 
 module.exports = { checkStartup };

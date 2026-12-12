@@ -8,31 +8,45 @@
 html { background: #fff }
 .mu-startup-error { margin: calc(var(--mygo-titlebar-height, 0px) + 16px) 16px; font: 13px/1.4 system-ui, sans-serif }
 .mu-app {
-  --mu-shell: #eeeeef; --mu-ink: #1e1e24; --mu-muted: #555960;
-  --mu-line: #dfe0e3; --mu-focus: #1d4ed8; --mu-zoom: 1;
+  --mu-shell: #f1f2f5; --mu-canvas: #f9f9fb; --mu-surface: #fff; --mu-soft: #f4f5f8;
+  --mu-ink: #1d1e25; --mu-secondary: #50535e; --mu-muted: #696d79; --mu-prose: #39393e;
+  --mu-line: #e0e2e8; --mu-border-strong: #bec2cd; --mu-hover: #2021350e;
+  --accent: #4658d6; --mu-focus: #4053c6; --mu-tint: #4d60dd1c; --mu-danger: #b43942;
+  --mu-action: #22232b; --mu-action-text: #fff;
+  --mu-shadow: 0 14px 44px #17192c13, 0 2px 7px #17192c0b;
+  --mu-ease: cubic-bezier(.2,.75,.25,1); --mu-zoom: 1;
   position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   color: var(--mu-ink); background: var(--mu-shell); color-scheme: light;
   font: 13px/1.4 system-ui, -apple-system, sans-serif; overflow: hidden;
 }
+.mu-app[data-appearance="dark"] {
+  --mu-shell: #191a1f; --mu-canvas: #202126; --mu-surface: #292a31; --mu-soft: #33353d;
+  --mu-ink: #f2f3f8; --mu-secondary: #c4c6d0; --mu-muted: #aaadbc; --mu-prose: #e1e2e9;
+  --mu-line: #3b3d47; --mu-border-strong: #595c6d; --mu-hover: #e1e4ff12;
+  --accent: #a1adff; --mu-focus: #a5b3ff; --mu-tint: #8c9cff24; --mu-danger: #ff949a;
+  --mu-action: #eeeff7; --mu-action-text: #1b1c22;
+  --mu-shadow: 0 12px 40px #05070c38, 0 1px 4px #05070c2e; color-scheme: dark;
+}
+html:has(.mu-app[data-appearance="dark"]) { background: #191a1f }
 .mu-app *, .mu-app *::before, .mu-app *::after { box-sizing: border-box }
 .mu-app [hidden] { display: none !important }
-.mu-app button, .mu-app input, .mu-app select { color: inherit; font: inherit }
+:where(.mu-app) :is(button,input,select) { color: inherit; font: inherit }
 .mu-app button { cursor: pointer }
 .mu-app button:disabled { opacity: .5; cursor: default }
-.mu-app button svg, .mu-search svg, .mu-palette svg {
+:where(.mu-app) :is(button,.mu-search,.mu-palette) svg {
   width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor;
   stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
 }
-.mu-app button:focus-visible, .mu-app input:focus-visible { outline: 1px solid var(--mu-focus); outline-offset: -2px }
+.mu-app button:focus-visible, .mu-app input:focus-visible { outline: 2px solid var(--mu-focus); outline-offset: -2px }
 .mu-spacer { flex: 1; align-self: stretch; min-width: 0 }
-.mu-icon-button, .mu-note-title, .mu-keyboard-done, .mu-folder-chip {
+.mu-icon-button, .mu-note-title {
   display: inline-flex; align-items: center; justify-content: center; gap: 4px;
   border: 0; border-radius: 6px; margin: 0; padding: 0 5px; white-space: nowrap;
-  background: transparent; color: var(--mu-muted) !important;
+  background: transparent; color: var(--mu-muted);
 }
-.mu-icon-button { flex: none; width: 26px; height: 26px }
-.mu-icon-button:hover, .mu-keyboard-done:hover, .mu-folder-chip:hover { background: #f2f3f5 }
-.mu-icon-button:active { background: #e5e6e8 }
+.mu-icon-button { flex: none; width: 30px; height: 30px; border-radius: 8px }
+.mu-icon-button:hover { background: var(--mu-hover) }
+.mu-icon-button:active { background: var(--mu-line) }
 @property --mu-outline-progress { syntax: "<number>"; inherits: true; initial-value: 0 }
 @property --mu-stream-progress { syntax: "<number>"; inherits: true; initial-value: 0 }
 .mu-workspace {
@@ -52,26 +66,39 @@ html { background: #fff }
   content: ""; position: absolute; inset: 0 0 auto; height: 4px; app-region: drag; -webkit-app-region: drag;
 }
 .mu-sheet {
-  position:absolute; z-index:2; display:flex; flex-direction:column; min-width:0; min-height:0;
+  container: sheet / inline-size; position:absolute; z-index:2; display:flex; flex-direction:column; min-width:0; min-height:0;
   inset:var(--sheet-inset) calc(var(--sheet-inset) + var(--stream-offset)) var(--sheet-inset) var(--sheet-left);
-  border: 1px solid var(--mu-line); border-radius: 8px; background: white;
+  border: 1px solid var(--mu-line); border-radius: 8px; background: var(--mu-surface);
   box-shadow: 0 2px 10px #0000000d; overflow: hidden;
 }
 .mu-drag { app-region: drag; -webkit-app-region: drag; user-select: none }
-.mu-save-conflict { background:#f2f3f5; border-bottom:1px solid var(--mu-line); padding:6px 14px }
+.mu-save-conflict { background:var(--mu-soft); border-bottom:1px solid var(--mu-line); padding:6px 14px }
 .mu-save-conflict p {margin:0 0 6px}
-.mu-save-conflict button {margin-right:8px; min-height:28px; background:white; border:1px solid var(--mu-line); border-radius:4px; padding:0 9px}
+.mu-save-conflict button {margin-right:8px; min-height:28px; background:var(--mu-surface); border:1px solid var(--mu-line); border-radius:4px; padding:0 9px}
 .mu-app button, .mu-app input, .mu-app textarea, .mu-app [contenteditable], .mu-menu, .mu-dialog, .mu-editor-parent {
   app-region: no-drag; -webkit-app-region: no-drag;
 }
 .mu-note-nav {
   position: relative; z-index: 4; display: flex; align-items: center; flex: none; gap: 3px;
-  min-height: 34px; padding: 0 10px; border-bottom: 1px solid #1e1e240d;
+  min-height: 44px; padding: 0 10px; border-bottom: 1px solid var(--mu-line);
 }
-.mu-note-nav .mu-note-title { max-width: 55%; min-width: 0; height: 26px; padding: 0 4px 0 8px; font-size: 13px }
+.mu-note-nav .mu-note-title { max-width: 50%; min-width: 0; height: 30px; padding: 0 7px 0 10px; font-size: 13px; font-weight: 550; gap: 7px; color: var(--mu-secondary) }
+.mu-to-library span { display: none }
+.mu-note-nav .mu-icon-button svg { width: 16px; height: 16px }
+.mu-note-nav .mu-icon-button[aria-expanded="true"] { color: var(--accent); background: var(--mu-tint) }
+.mu-note-title:is(:hover,[aria-expanded="true"]) { background: var(--mu-hover); color: var(--mu-ink) }
+.mu-note-nav .mu-note-title[aria-expanded="true"] svg, .mu-filters button[aria-expanded="true"] svg:last-child,
+.mu-create-more[aria-expanded="true"] svg { rotate: 180deg }
+@container sheet (width >= 600px) {
+  .mu-note-nav .mu-to-library { width: auto; padding: 0 10px 0 6px; font-weight: 500 }
+  .mu-to-library span { display: inline }
+}
+@container sheet (width < 500px) {
+  .mu-note-nav [aria-label="Command palette"] { display: none }
+}
 .mu-note-title > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .mu-note-title svg { width: 12px !important; height: 12px !important }
-.mu-keyboard-done { display:none; padding-inline: 6px; height: 28px }
+.mu-keyboard-done { display:none }
 .mu-editor-parent { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; zoom: var(--mu-zoom) }
 .mu-editor-parent > .cm-editor { height: 100% }
 .mu-editor-parent > .cm-editor.cm-focused { outline: 0 }
@@ -85,24 +112,25 @@ html { background: #fff }
   transform:translateX(calc(-12px * (1 - var(--mu-outline-progress)))); opacity:var(--mu-outline-progress);
 }
 .mu-outline-top { flex:none; height:max(28px,var(--mygo-titlebar-height,0px)) }
-.mu-outline h2 {zoom:var(--mu-zoom); color:#8a8e96; margin:0; padding:2px 16px 8px; font-size:10px; font-weight:600; text-transform:uppercase }
+.mu-outline h2 {zoom:var(--mu-zoom); color:var(--mu-muted); margin:0; padding:2px 16px 8px; font-size:12px; font-weight:600 }
 .mu-outline-list { zoom:var(--mu-zoom); padding:0 8px 12px; overflow:auto }
 .mu-outline-list button {
-  position:relative; display:block; width:100%; height:26px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  position:relative; display:block; width:100%; height:30px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   text-align:start; padding:0 8px; border:0; border-radius:6px; background:transparent;
-  color:#2b2d33; font-size:12.5px; font-weight:500; transition:background-color 140ms var(--slide-ease);
+  color:var(--mu-ink); font-size:12.5px; font-weight:500; transition:background-color 140ms var(--slide-ease);
 }
-.mu-outline-list hr {height:1px;border:0;background:#1e1e240f;margin:4px 8px 8px}
-.mu-outline-list [data-depth="1"] {padding-left:20px;color:#555960;font-size:12px;font-weight:400}
-.mu-outline-list [data-depth="2"] {padding-left:32px;color:#6c7078;font-size:12px;font-weight:400}
-.mu-outline-list [data-depth="3"] {padding-left:42px;color:#7a7e87;font-size:11.5px;font-weight:400}
+.mu-outline-list hr {height:1px;border:0;background:var(--mu-line);margin:4px 8px 8px}
+.mu-outline-list [data-depth="1"] {padding-left:20px;color:var(--mu-secondary);font-size:12px;font-weight:400}
+.mu-outline-list [data-depth="2"] {padding-left:32px;color:var(--mu-muted);font-size:12px;font-weight:400}
+.mu-outline-list [data-depth="3"] {padding-left:42px;color:var(--mu-muted);font-size:11.5px;font-weight:400}
 .mu-outline-list button + button {margin-top:1px}
 .mu-outline-list button + [data-depth="0"] {margin-top:10px}
 .mu-outline-list .mu-outline-title,.mu-outline-list button[aria-current] {font-weight:600}
 .mu-outline-list button[aria-current]:not(.mu-outline-title)::before {
-  content:"";position:absolute;left:1px;top:7px;width:2px;height:12px;border-radius:1px;background:#1e1e24bf
+  content:"";position:absolute;left:1px;top:9px;width:2px;height:12px;border-radius:1px;background:var(--accent)
 }
-.mu-outline-list button:hover {background:#1e1e240b;color:var(--mu-ink)}
+.mu-outline-list button[aria-current]:not(.mu-outline-title) {background:var(--mu-tint);color:var(--mu-focus)}
+.mu-outline-list button:hover {background:var(--mu-hover);color:var(--mu-ink)}
 .mu-outline-list > p {margin:0 8px;color:var(--mu-muted);font-size:12px}
 .mu-outline-toggle {
   position:absolute; left:0; top:50%; transform:translateY(-50%); z-index:4; zoom:var(--mu-zoom);
@@ -110,12 +138,12 @@ html { background: #fff }
   align-items:center; border:0; background:transparent;
 }
 .mu-outline-toggle i {
-  display:block;width:10px;height:1px;background:#1e1e2466;
+  display:block;width:10px;height:1px;background:var(--mu-border-strong);
   transition:width 150ms var(--slide-ease), background-color 150ms var(--slide-ease)
 }
-.mu-outline-toggle:hover i {width:14px;background:#1e1e248a}
-.mu-outline-toggle i.active {height:2px;background:#1e1e24db}
-.mu-outline-toggle:hover i.active {background:#1e1e24f5}
+.mu-outline-toggle:hover i {width:14px;background:var(--mu-muted)}
+.mu-outline-toggle i.active {height:2px;background:var(--mu-ink)}
+.mu-outline-toggle:hover i.active {background:var(--accent)}
 .mu-timeline-parent > .mu-timeline[hidden] {display:block!important}
 .mu-timeline-parent {
   position:absolute; inset:0 0 0 auto; width:var(--stream-width); padding-top:max(42px,var(--mygo-titlebar-height,0px));
@@ -128,132 +156,79 @@ html { background: #fff }
   right:calc(var(--sheet-inset) + var(--stream-offset));width:11px;cursor:ew-resize;touch-action:pan-y;
 }
 .mu-note-nav .mu-unread {position:relative}
-.mu-unread::after {content:"";position:absolute;right:2px;top:2px;width:5px;height:5px;border-radius:50%;background:#8e9096}
+.mu-unread::after {content:"";position:absolute;right:2px;top:2px;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 
-.mu-library { height: 100%; display:flex; flex-direction:column }
-.mu-library-top { flex:none; height:max(28px,var(--mygo-titlebar-height,0px)) }
-.mu-library-body {
-  display:flex; flex:1; flex-direction:column; gap:0; width:min(100%,1144px); min-height:0;
-  margin:0 auto; padding:0 32px; zoom:var(--mu-zoom);
-}
-.mu-library-header { display:flex; align-items:center; gap:10px; min-height:42px; margin-bottom:22px; flex:none }
-.mu-wordmark { display:block; width:64px; height:32px; object-fit:contain; pointer-events:none }
-.mu-filters { display:flex; align-items:center; min-height:46px; gap:5px; margin-bottom:12px; flex:none }
-.mu-layout-switch { display:flex; gap:0; align-items:center; padding:2px; border:1px solid #d8dadf; border-radius:6px; background:#fff }
-.mu-layout-switch .mu-icon-button {width:auto;height:27px;padding:0 9px;gap:4px;font-size:12px}
-.mu-layout-switch svg {width:13px!important;height:13px!important}
-.mu-layout-switch .mu-icon-button[aria-pressed="true"] { color:#fff !important; background:#18181b }
-.mu-search {
-  height:32px; width:min(224px,34%); display:flex; align-items:center; padding:0 8px; gap:6px;
-  background:#f2f3f5; border:1px solid #d8dadf; border-radius:6px; color:var(--mu-muted);
-}
-.mu-search svg { width:15px; height:15px }
-.mu-search input { width:100%; min-width:0; padding:0; background:transparent; border:0; outline:0 !important; background:transparent; }
-.mu-search:hover {border-color:#aaabb0}
-.mu-search:focus-within {border-color:#18181b}
-.mu-folder-chip { align-self:start; height:28px; margin:-5px 0 6px }
-.mu-notes { flex:1; min-height:0; overflow:auto; padding:0;container-type:inline-size }
-.mu-date-heading { margin:12px 0 9px; font-size:18px; font-weight:650; line-height:1.2 }
-.mu-date-heading:first-child {margin-top:0}
-.mu-card-grid {
-  --columns:max(1,round(down,(100cqw + 24px) / 216px,1));
-  display:grid; grid-template-columns:repeat(auto-fill,minmax(min(192px,100%),1fr));
-  grid-template-columns:repeat(var(--columns), min(216px,calc((100% + 24px) / var(--columns) - 24px))); gap:24px;
-  align-content:start; margin:0 0 24px;
-}
-.mu-card, .mu-new-note {
-  position:relative; width:100%; max-width:216px; aspect-ratio:4/5; min-width:0; overflow:hidden;
-  border:1px solid var(--mu-line); border-radius:8px; background:white;
-  box-shadow:0 1px 2px #0000000f,inset 0 1px 0 #ffffff73;
-}
-.mu-card:hover,.mu-card:focus-within,.mu-new-note:hover { border-color:#999ca2; box-shadow:0 2px 4px #0000000f,inset 0 1px 0 #ffffff73 }
-.mu-card:active,.mu-new-note:active {box-shadow:inset 0 1px 3px #0000000f}
-.mu-card-open {
-  display:flex; flex-direction:column; align-items:stretch; width:100%; height:100%; min-width:0; min-height:0;
-  padding:11px 15px 0; background:none; border:0; color:inherit; text-align:start;
-}
-.mu-card-open > svg { width:16px; height:16px; color:var(--mu-muted); flex:none; margin:3.5px 0 9.5px }
-.mu-new-note { border-radius:6px; background:transparent; border-style:dashed; display:grid; place-items:center; color:var(--mu-muted) !important }
-.mu-new-note svg { width:27px !important; height:27px !important }
-.mu-card-more { position:absolute; top:9.5px; right:15px; opacity:0 }
-.mu-card:hover .mu-card-more, .mu-card:focus-within .mu-card-more { opacity:1 }
-.mu-card-title { font-size:15px; font-weight:560; line-height:1.2; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
-.mu-card-stamp { margin:3px 0 0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; color:var(--mu-muted); font-size:11px }
-.mu-preview {
-  display:block; flex:1; min-height:0; margin-top:12px; overflow:hidden; font-size:10px; line-height:1.35;
-  color:var(--mu-muted); overflow-wrap:anywhere; mask-image:linear-gradient(black 70%,transparent);
-}
-.mu-preview :where(h4,p,blockquote,pre,ul,ol,table) { margin:0 0 .65em }
-.mu-preview h4 { font-size:1.16em; color:var(--mu-ink) }
-.mu-preview :where(ol,ul) {padding-inline-start:1.5em}
-.mu-preview li.mu-preview-task {position:relative;list-style:none}
-.mu-preview-check {position:absolute;top:.23em;left:-1.5em;width:.95em;height:.95em;border:1.5px solid var(--mu-muted);border-radius:3px;display:grid;place-items:center}
-.mu-preview-check:has(svg) {background:#18181b;border-color:#18181b;color:white}
-.mu-preview-check svg {width:9px!important;height:9px!important;stroke-width:3!important}
-.mu-preview blockquote {padding-inline-start:.65em; border-inline-start:1px solid var(--mu-line)}
-.mu-preview pre {white-space:pre-wrap;background:#f6f6f7;padding:.4em}
-.mu-preview table {border-collapse:collapse}
-.mu-preview td {border:1px solid var(--mu-line); padding:1px 4px}
-.mu-preview img { max-width:100%; max-height:80px }
-.mu-list .mu-card-grid {display:flex; flex-direction:column; gap:4px; margin-bottom:4px}
-.mu-list :is(.mu-card,.mu-new-note) {max-width:none; height:62px; aspect-ratio:auto; border-radius:3px}
-.mu-list .mu-new-note svg {width:22px!important;height:22px!important}
-.mu-list .mu-new-note {background:white; border-style:solid}
-.mu-list .mu-card-open {flex-direction:row; align-items:center; gap:10px; padding:0 42px 0 8px}
-.mu-list .mu-card-title {font-weight:600; display:block; text-overflow:ellipsis; white-space:nowrap}
-.mu-card-body {min-width:0;flex:1;display:grid;gap:3px}
-.mu-list .mu-card-stamp {font-family:ui-monospace,Menlo,monospace}
-.mu-excerpt {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mu-muted)}
-.mu-list .mu-card-more {right:8px;top:50%;transform:translateY(-50%)}
 .mu-empty {color:var(--mu-muted);margin:0 0 12px}
-.mu-menu,.mu-dialog {
+.mu-menu,.mu-dialog,.mu-collab-dialog {
   zoom:var(--mu-zoom);
-  color:var(--mu-ink); background:white; border:1px solid #d8dadf; border-radius:6px;
+  color:var(--mu-ink); background:var(--mu-surface); border:1px solid var(--mu-line); border-radius:14px; box-shadow:var(--mu-shadow);
   font:13px/1.45 system-ui,-apple-system,sans-serif;
 }
-.mu-menu {position:fixed; z-index:12; min-width:min(180px,95vw); max-width:95vw; max-height:min(404px,82vh); overflow:auto; padding:4px;outline:0}
+.mu-menu {position:fixed; z-index:12; min-width:min(196px,calc(94vw / var(--mu-zoom)));
+  max-width:calc(94vw / var(--mu-zoom)); max-height:min(424px,calc(88dvh / var(--mu-zoom)));
+  overflow:auto; padding:5px; border-radius:12px; outline:0}
 .mu-menu button,.mu-palette-results button {
   width:100%; display:flex; align-items:center; gap:6px; padding:5px 8px; background:none; border:0;
   border-radius:4px; color:inherit; text-align:start;
 }
-.mu-menu button {height:28px;gap:8px;border-radius:6px}
-.mu-menu button:is(:hover,:focus-visible) {background:#18181b;color:#fff;outline:0}
-.mu-menu-recent button:is(:hover,:focus-visible),.mu-palette-results button:hover,.mu-palette-results button.selected {background:#f2f3f5}
-.mu-menu-recent {width:min(250px,calc(100vw - 24px));padding:5px}
-.mu-menu-recent button {height:30px;gap:6px;padding:0 9px}
-.mu-menu-recent button:is(:hover,:focus-visible) {color:var(--mu-ink)}
-.mu-menu-recent button:active {background:#e5e6e8}
+.mu-menu button { min-height:32px; gap:9px; border-radius:8px; padding-inline:10px }
+.mu-menu button svg { color: var(--mu-muted) }
+.mu-menu button:is(:hover,:focus-visible,[aria-expanded="true"]),.mu-palette-results button:hover { background:var(--mu-hover); outline:0 }
+.mu-menu button.mu-destructive, .mu-menu .mu-destructive svg { color:var(--mu-danger) }
+.mu-menu button.mu-destructive:hover { background:color-mix(in srgb, var(--mu-danger) 10%, transparent) }
+.mu-menu button[aria-checked="true"] { font-weight:550 }
+.mu-menu button[aria-checked="true"] svg { color:var(--accent); stroke-width:2.4 }
+.mu-palette-results button.selected { background:var(--mu-tint) }
+.mu-menu-recent { width:278px }
+.mu-menu-recent button { gap:8px }
+.mu-menu button:active { background:var(--mu-tint) }
 .mu-menu-check {width:16px;flex:none;display:inline-grid;place-items:center}
 .mu-menu-check svg {width:13px;height:13px}
 .mu-menu-recent .mu-menu-check {width:13px}
 .mu-menu-chevron {margin-left:auto;transform:rotate(-90deg)}
 .mu-menu-label {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mu-menu small,.mu-palette small {color:var(--mu-muted);font:11px ui-monospace,Menlo,monospace}
+.mu-menu small,.mu-palette small {color:var(--mu-muted);font:12px system-ui,sans-serif}
 .mu-menu hr {margin:4px 1px;border:0;border-top:1px solid var(--mu-line)}
 .mu-menu-recent hr {margin:0}
-.mu-dialog {padding:20px; width: min(410px,calc(94vw / var(--mu-zoom))); max-height:calc(88vh / var(--mu-zoom)); overflow:auto}
-.mu-dialog::backdrop {background:#1e1e2438}
-.mu-dialog h2 {margin:0;font-size:18px;font-weight:650}
-.mu-dialog form {display:grid;gap:14px}
-.mu-dialog form p {margin:0}
-.mu-dialog .mu-path-label {display:grid;gap:6px}
-.mu-path-label input,.mu-path-label small,.mu-dialog code {font-family:ui-monospace,Menlo,monospace}
-.mu-path-label small,.mu-dialog code {font-size:11px;color:var(--mu-muted)}
-.mu-dialog form footer {display:flex;gap:8px;justify-content:flex-end}
-.mu-dialog input {background:white;min-width:0;height:36px;border:1px solid #d8dadf;border-radius:6px;padding:0 8px;outline:none}
-.mu-dialog form footer button {border:1px solid #d8dadf;border-radius:6px;background:#fff;min-height:30px;padding:3px 10px}
-.mu-dialog form footer .mu-primary {background:#18181b;border-color:#18181b;color:#fff}
+.mu-dialog, .mu-collab-dialog {
+  padding:24px; width:min(422px,calc(94vw / var(--mu-zoom))); max-height:calc(90dvh / var(--mu-zoom));
+  overflow:auto; overflow-wrap:anywhere; border-radius:17px;
+}
+:is(.mu-dialog,.mu-collab-dialog)::backdrop { background:#13162442; backdrop-filter:blur(3px) }
+:is(.mu-dialog,.mu-collab-dialog) h2 { margin:0; font-size:19px; font-weight:640; letter-spacing:-.025em }
+:is(.mu-dialog,.mu-collab-dialog) form { display:grid; grid-template-columns:minmax(0,1fr); gap:15px }
+:is(.mu-dialog,.mu-collab-dialog) form p { margin:0; color:var(--mu-secondary); line-height:1.55 }
+.mu-path-label, .mu-collab-dialog label { display:grid; gap:6px; font-size:12px; font-weight:550 }
+.mu-path-label input,.mu-path-label small,.mu-dialog code { font-family:ui-monospace,Menlo,monospace }
+.mu-path-label small,.mu-dialog code { font-size:12px; font-weight:400; color:var(--mu-muted) }
+:is(.mu-dialog,.mu-collab-dialog) form footer { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; justify-content:flex-end }
+:is(.mu-dialog,.mu-collab-dialog) form input {
+  background:var(--mu-surface); width:100%; min-width:0; height:38px; border:1px solid var(--mu-border-strong);
+  border-radius:9px; padding:0 11px; font-size:13px; font-weight:400; outline:none;
+}
+:is(.mu-dialog,.mu-collab-dialog) form input:focus {
+  border-color:var(--accent); box-shadow:0 0 0 3px var(--mu-tint); outline:0;
+}
+:is(.mu-dialog,.mu-collab-dialog) form footer button {
+  border:1px solid var(--mu-line); border-radius:9px; background:var(--mu-surface); min-height:34px; padding:4px 13px; font-weight:500;
+}
+:is(.mu-dialog,.mu-collab-dialog) form footer button:hover { background:var(--mu-soft) }
+:is(.mu-dialog,.mu-collab-dialog) form footer :is(.mu-primary,.primary) {
+  background:var(--mu-action); border-color:transparent; color:var(--mu-action-text)
+}
+.mu-dialog form footer .mu-primary.mu-destructive { background:#c33541; color:white }
+:is(.mu-dialog,.mu-collab-dialog) form footer :is(.mu-primary,.primary):hover { filter:brightness(1.18) }
 .mu-dialog-error:empty {display:none}
-.mu-dialog-error {font-size:12px;color:#932e2e}
-.mu-palette {width:min(480px,calc(94vw / var(--mu-zoom)));padding:0}
+.mu-dialog-error {font-size:12px;color:var(--mu-danger)}
+.mu-palette {width:min(520px,calc(94vw / var(--mu-zoom)));padding:0}
 .mu-palette-search {height:52px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--mu-line)}
-.mu-palette-search input {flex:1;font-size:15px;padding:0;min-width:0;border:0;outline:0 !important}
+.mu-palette-search input {flex:1;font-size:15px;padding:0;min-width:0;border:0;background:transparent;outline:0 !important}
 .mu-palette-search > svg {width:18px;height:18px;color:var(--mu-muted)}
-.mu-palette-search kbd {border:1px solid #d8dadf;border-radius:4px;padding:1px 5px}
-.mu-palette kbd,.mu-palette-footer {font:11px ui-monospace,Menlo,monospace;color:var(--mu-muted)}
-.mu-palette-footer {display:flex;padding:7px 15px;gap:16px;border-top:1px solid #d8dadf}
-.mu-palette-results {padding:6px;max-height:min(257px,max(47px,calc(100dvh - 108px)));overflow:auto}
-.mu-palette-results button {height:35px;gap:9px;padding:0 10px;border-radius:6px}
+.mu-palette-search kbd {border:1px solid var(--mu-line);border-radius:4px;padding:1px 5px}
+.mu-palette kbd,.mu-palette-footer {font:12px system-ui,sans-serif;color:var(--mu-muted)}
+.mu-palette-footer {display:flex;padding:7px 15px;gap:16px;border-top:1px solid var(--mu-line)}
+.mu-palette-results {padding:6px;max-height:min(340px,max(50px,calc(90dvh / var(--mu-zoom) - 92px)));overflow:auto}
+.mu-palette-results button {height:38px;gap:10px;padding:0 11px;border-radius:9px}
 .mu-palette-results button svg {color:var(--mu-muted)}
 .mu-palette-results button.selected svg {color:var(--mu-focus)}
 .mu-palette-results .mu-empty {margin:0;padding:14px}
@@ -262,7 +237,7 @@ html { background: #fff }
 .mu-palette-results small {max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mu-notice {
   display:flex; flex:none; align-items:center; gap:8px; padding:6px 14px; font-size:12px;
-  background:#f2f3f5; border-bottom:1px solid #d8dadf;
+  background:var(--mu-soft); border-bottom:1px solid var(--mu-line);
 }
 .mu-notice span {min-width:0;flex:1}
 :root[data-window-controls] .mu-sheet {
@@ -295,13 +270,22 @@ html { background: #fff }
 @media (prefers-reduced-motion:reduce) {
   .mu-workspace,.mu-outline-list button,.mu-outline-toggle i {transition:none}
 }
-.mu-library-narrow .mu-library-body {padding:0 16px}
-.mu-search-stacked .mu-filters {flex-wrap:wrap;min-height:78px;row-gap:0}
-.mu-search-stacked .mu-search {width:100%;order:-1}
 @media(pointer:coarse){
+  .mu-menu button, .mu-palette-results button {min-height:42px}
   .mu-back-edge {display:block; position:absolute; left:0; top:52px; bottom:0; width:18px; touch-action:pan-y}
   .mu-icon-button,.mu-note-nav .mu-note-title {min-width:44px;min-height:44px}
   .mu-note-nav{min-height:52px}
-  .mu-card-more{opacity:1}
-  .mu-sheet:has(.cm-content:focus) .mu-keyboard-done{display:inline-flex;min-height:44px}
+  .mu-sheet:has(.cm-content:focus) .mu-keyboard-done{display:inline-flex}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mu-app button { transition:background-color 135ms ease, color 135ms ease, opacity 135ms ease }
+  .mu-note-title svg, .mu-filters button svg:last-child, .mu-create-more svg { transition:rotate 170ms var(--mu-ease) }
+  .mu-library-frame, .mu-workspace { animation:mu-enter 180ms var(--mu-ease) }
+  :is(.mu-dialog,.mu-collab-dialog,.mu-picture)[open] { animation:mu-dialog-in 165ms var(--mu-ease) }
+  :is(.mu-dialog,.mu-collab-dialog,.mu-picture)[open]::backdrop, .mu-menu, .mu-table-context {
+    animation:mu-enter 130ms ease-out;
+  }
+  @keyframes mu-enter { from { opacity:0 } }
+  @keyframes mu-dialog-in { from { transform:translateY(5px) scale(.985); opacity:0 } }
 }

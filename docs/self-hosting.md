@@ -70,7 +70,7 @@ Build the standalone client with `python3 scripts/build-web.py --standalone`. In
 
 ## Check both protocols
 
-Run these commands in one shell on the Linux server. Use the HTTPS address you configured to check the proxy and the backend together. The first request should return `401`, the second `200`, and the MCP request should list `list_notes`, `read_note`, `write_note` and `delete_note`. The helper reads the credential into curl through standard input.
+Run these commands in one shell on the Linux server. Use the HTTPS address you configured to check the proxy and the backend together. The first request should return `401`, the second `200`, and the MCP request should include `list_notes`, `read_note`, `get_agui_spec`, `write_openui`, `write_note` and `delete_note`. The helper reads the credential into curl through standard input.
 
 ```sh
 url=https://notes.your-tailnet.ts.net:8443

@@ -375,7 +375,9 @@ export function createCollaboration({ rpc, path, editor, editorParent, flush, re
         for (const [name, input] of [['Server URL', url], ['Bearer token', token]]) {
           input.required = true
           input.setAttribute('aria-label', name)
-          form.append(input)
+          const label = tag('label', name)
+          label.append(input)
+          form.append(label)
         }
       }
       const error = tag('p', message, 'mu-cloud-message')

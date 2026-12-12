@@ -1,0 +1,55 @@
+const marks = {
+  folder: "M2.5 7V5.5a2 2 0 0 1 2-2H9L11.5 6h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V7Zm0 2h19",
+  notebook: "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18m4-13h4",
+  checklist: "m3 6 1.5 1.5L8 4M3 13l1.5 1.5L8 11m-5 9 1.5 1.5L8 18M12 6h9m-9 7h9m-9 7h9",
+  openui: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 9h18m-11 0v12m4-5 2-3 2 2",
+  table: "M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 9h18M3 15h18M9 9v12",
+  code: "m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
+  command: "M9 9H6a3 3 0 1 1 3-3v12a3 3 0 1 1-3-3h12a3 3 0 1 1-3 3V6a3 3 0 1 1 3 3Z",
+  trash: "M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7",
+  export: "M12 15V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6",
+  plus: "M12 4v16M4 12h16", back: "m15 5-7 7 7 7",
+  copy: "M10 13a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7M14 11a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7",
+  down: "m6 10 6 6 6-6", close: "m6 6 12 12M6 18 18 6", check: "m4 12 5 5L20 6",
+  timeline: "M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM14 5v14", search: "M15 15l5 5M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0",
+  cloud: "M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 0 0 1 18 18Z",
+  sort: "M4 6h11M4 11h8M4 16h5m9-9v13m-3-3 3 3 3-3",
+  keyboard: "M4 3h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM6 7h.1M10 7h.1M14 7h.1M18 7h.1M8 11h8m-7 7 3 3 3-3",
+  document: "M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h5",
+  compose: "M12 6H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6M10 15l1-4 7.6-7.6a1.4 1.4 0 0 1 2 2L13 12.9z",
+  home: "m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9", outline: "M4.5 5.5v13M9 6.5h11M12 12h6.5M9 17.5h8.5",
+  grid: "M3.5 3.5H10V10H3.5zM14 3.5h6.5V10H14zM3.5 14H10v6.5H3.5zM14 14h6.5v6.5H14z",
+  list: "M8.5 6h12m-12 6h12m-12 6h12M3.5 6h.5m-.5 6h.5m-.5 6h.5",
+  more: "M5 11a1 1 0 1 0 .01 0M12 11a1 1 0 1 0 .01 0M19 11a1 1 0 1 0 .01 0",
+  settings: "M4 7h4m4 0h8M4 12h10m4 0h2M4 17h6m4 0h6M12 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0M18 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M14 17a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
+};
+const apple = /Mac|iPhone|iPad/.test(navigator.platform);
+export const shortcut = key => (apple ? "⌘" : "Ctrl+") + key;
+export function node(tag, className = "", text = "") {
+  const result = document.createElement(tag);
+  if (className) result.className = className;
+  if (text) result.textContent = text;
+  return result;
+}
+export function icon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", marks[name]);
+  svg.append(path);
+  return svg;
+}
+export function actionButton(label, image, onClick) {
+  const button = node("button", image ? "mu-icon-button" : "");
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  button.append(image ? icon(image) : document.createTextNode(label));
+  if (onClick) button.addEventListener("click", onClick);
+  return button;
+}
+export function noteTitle(entry) {
+  return entry.Title || entry.IndexedTitle || entry.Path.split("/").at(-1).replace(/\.md$/i, "");
+}

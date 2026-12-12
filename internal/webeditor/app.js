@@ -1,5 +1,6 @@
 import {EditorView} from '@codemirror/view';
 import {undo, redo, selectAll} from '@codemirror/commands';
+import openUI from '../backend/agui.json' with {type:'json'};
 import {createShell} from './shell.js';
 import {createCollaboration} from './collaboration.js';
 import {NoteEditor} from './editor.js';
@@ -35,7 +36,7 @@ async function start() {
   }
   const initialText = !session.home && session.current && catalog.entries.has(session.current)
     ? await rpc('store.read', {path:session.current}) : undefined;
-  const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, reviewing: false,
+  const model = {session, home: true, current: '', folder: '', query: '', collection: 'all', collabOpen: false, reviewing: false,
     unreadAgent: false, rootName: boot.Directory.split('/').filter(Boolean).at(-1) || '/', headings: []};
   let note, collab, timer, frozen = '', lastContext = '', seq = 0;
   let fileRevision = boot.State.Files, navigation = Promise.resolve(), busy = false;
@@ -45,16 +46,22 @@ async function start() {
 
   const actions = {
     open: path => navigate(() => openNote(path)), home: () => navigate(goHome),
-    newNote: folder => navigate(async () => {
+    newNote: ({example = false} = {}) => navigate(async () => {
       await finish();
-      const parent = folder || (!model.home && note ? note.path.split('/').slice(0,-1).join('/') : '');
+      const parent = model.home ? model.folder : note.path.split('/').slice(0,-1).join('/');
       const entry = await rpc('store.untitled', {path: parent || '.'});
       await catalog.refresh();
-      bind(entry.Path, '# ');
       model.query = '';
+      model.collection = 'all';
+      bind(entry.Path, '# ');
+      if (example) {
+        const insert = 'OpenUI example\n\n```openui\n' + openUI.sourceExample + '\n```';
+        note.view.dispatch({changes:{from:2, insert}, selection:{anchor:2}});
+        await finish();
+      }
       await updateSession();
     }),
-    search(query, folder) { Object.assign(model, {query, folder}); render(); },
+    search(query, folder, collection = 'all') { Object.assign(model, {query, folder, collection}); render(); },
     async setSession(patch) {
       if (patch.sidebarOpen && model.collabOpen) collab.toggle(false);
       Object.assign(session, patch);
@@ -65,7 +72,7 @@ async function start() {
     newFolder: path => navigate(async () => {
       await rpc('store.mkdir', {path});
       await catalog.refresh();
-      model.folder = path; model.query = '';
+      model.folder = path; model.query = ''; model.collection = 'all';
       render();
     }),
     rename: (path, to) => navigate(async () => {
@@ -127,6 +134,7 @@ async function start() {
       await finish();
       const paths = await importMarkdownFiles(files, folder, rpc);
       await catalog.refresh();
+      model.collection = 'all';
       if (paths.length === 1) await openNote(paths[0]);
       else { model.folder = folder || ''; model.query = ''; await goHome(); }
     });
@@ -141,15 +149,8 @@ async function start() {
   function attempt(operation) { return Promise.resolve().then(operation).catch(report); }
 
   function render() {
-    const all = Array.from(catalog.entries.values());
-    const allEntries = all.filter(e => !e.Dir);
-    const query = model.query.trim().toLowerCase();
-    const entries = allEntries.filter(e =>
-      (!model.folder || e.Path.startsWith(model.folder + '/')) &&
-      (!query || e.Path.toLowerCase().includes(query) || e.SearchText.includes(query)));
-    entries.sort((a, b) => (session.order ? b.Modified.localeCompare(a.Modified) : 0) || a.Path.localeCompare(b.Path));
-    shell.render({...model, allEntries, entries, folders:all.filter(e => e.Dir).map(e => e.Path).sort(),
-      cloud:boot.State.Cloud});
+    const {allEntries, folders} = catalog;
+    shell.render({...model, allEntries, folders, cloud:boot.State.Cloud});
   }
   function updateSession() {
     session.current = model.current;
@@ -350,6 +351,7 @@ async function start() {
     if (busy) return;
     const state = await rpc('workspace.poll');
     boot.State.Cloud = state.Cloud;
+    shell.updateCloud(state.Cloud);
     collab.update(state); editContext(true);
     if (state.Files === fileRevision) return;
     const delta = await catalog.refresh();

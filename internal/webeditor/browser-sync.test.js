@@ -68,6 +68,7 @@ test('sync preserves both concurrent edits and rejects a changed cloud workspace
   workspace = 'different-notebook';
   files.delete(path);
   await assert.rejects(reloaded.sync(), /different notebook/);
+  assert.match((await reloaded.status()).Notice, /different notebook/);
   assert.equal(writes, before);
   assert.equal(remote.get(path), '新内容\r\n');
 });

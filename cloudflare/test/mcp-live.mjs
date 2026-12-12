@@ -114,7 +114,7 @@ assert.equal((await fetch(resource, {method: 'POST', headers: {Authorization: 'B
 
 const editor = await grant(['notes:read', 'notes:write']);
 assert.deepEqual((await editor.listTools()).tools.map(t => t.name).sort(),
-  ['create_note', 'edit_note', 'get_agui_spec', 'list_notes', 'read_note', 'search_notes']);
+  ['create_note', 'edit_note', 'get_agui_spec', 'list_notes', 'read_note', 'search_notes', 'write_openui']);
 const legacy = await grant(['notes:read', 'notes:write', 'notes:legacy', 'offline_access']);
 const path = 'mu-e2e-' + randomUUID() + '.md';
 const payload = '# Date\nTomorrow\n## Time\nNoon\n# Place\nPark\n';
@@ -167,6 +167,13 @@ try {
   assert.equal(external.headers.get('access-control-allow-origin'), '*');
   await mustFail(editor, 'edit_note', {...edit, revision: edited.revision});
   assert.equal((await read()).content, 'From sync');
+  const {sourceExample} = await ok(readonly, 'get_agui_spec', {});
+  const ui = {path, revision: (await read()).revision, source: sourceExample};
+  await mustFail(readonly, 'write_openui', ui);
+  const appended = await ok(editor, 'write_openui', ui);
+  await mustFail(editor, 'write_openui', ui);
+  assert.equal((await read()).revision, appended.revision);
+  assert.equal(await (await fetch(url, {headers})).text(), 'From sync\n\n```openui\n' + ui.source + '\n```');
   await mustFail(editor, 'delete_note', {path, revision: (await read()).revision});
   const replacement = await ok(legacy, 'write_note', {path, revision: (await read()).revision, content: 'Legacy write'});
   await ok(legacy, 'delete_note', {path, revision: replacement.revision});
@@ -177,4 +184,4 @@ try {
   await Promise.all([readonly.close(), editor.close(), legacy.close()]);
   await Promise.all(revoke.map(fn => fn()));
 }
-console.log('PASS OAuth PKCE, owner consent, read/write/legacy scopes, MCP tools, preview, stale revisions and two-way REST visibility.');
+console.log('PASS OAuth PKCE, owner consent, read/write/legacy scopes, MCP tools, OpenUI, preview, stale revisions and two-way REST visibility.');

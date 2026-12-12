@@ -78,7 +78,7 @@ export function createBrowserSync(localRPC) {
     return navigator.locks.request('mu-notebook-sync', job);
   }
   const known = new Map();
-  let statusText = '', pending;
+  let statusText = '', notice = '', pending;
 
   async function read(path) {
     try { return await localRPC('store.read', {path}); }
@@ -171,13 +171,14 @@ export function createBrowserSync(localRPC) {
   }
 
   async function perform(config, snapshot) {
+    notice = '';
     statusText = 'Syncing…';
     try {
       const {id, notes} = snapshot || await manifest(config);
       if (id !== config.Workspace) throw Error('The server now identifies a different notebook. Sync stopped.');
       statusText = await reconcile(config, notes);
     } catch (error) {
-      statusText = error.message;
+      statusText = notice = error.message;
       throw error;
     }
   }
@@ -185,7 +186,7 @@ export function createBrowserSync(localRPC) {
   return {
     async status() {
       const config = await get('connection');
-      return config ? {URL:config.URL, Workspace:config.Workspace, Connected:true, Status:statusText} : {};
+      return config ? {URL:config.URL, Workspace:config.Workspace, Connected:true, Status:statusText, Notice:notice} : {};
     },
     connect({URL, Token}) {
       return lock(async () => {
@@ -201,7 +202,7 @@ export function createBrowserSync(localRPC) {
       });
     },
     disconnect() {
-      return lock(async () => { await set('connection', null); statusText = ''; });
+      return lock(async () => { await set('connection', null); statusText = notice = ''; });
     },
     sync() {
       if (!pending) pending = lock(async () => {

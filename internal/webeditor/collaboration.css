@@ -2,39 +2,41 @@
   overflow: auto;
   height: 100%;
   padding: 8px 18px 24px;
-  color: #4b4d53;
+  color: var(--mu-secondary);
   font: 12.5px/1.4 system-ui, sans-serif;
 }
 .mu-timeline article, .mu-timeline article button:has(time) { display: grid; gap: 3px }
-.mu-timeline article + article { margin-top: 24px }
+.mu-timeline article + article { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--mu-line) }
 .mu-timeline article.muted { opacity: .38 }
-.mu-timeline article time { color: #8e9096; font-size: 10.5px; font-weight: 500 }
-.mu-timeline-empty { margin: 0; color: #8e9096; font-size: 12px }
+.mu-timeline article time { color: var(--mu-muted); font-size: 11.5px; font-weight: 500 }
+.mu-timeline-empty { margin: 0; color: var(--mu-muted); font-size: 12px }
 .mu-timeline article p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap }
-.mu-timeline .author-user p, .mu-timeline .active time, .mu-timeline .active button { color: #1d1e21 }
+.mu-timeline .author-user p, .mu-timeline .active time, .mu-timeline .active button { color: var(--mu-ink) }
 .mu-timeline article button {
-  border: 0; padding: 0; text-align: start; color: #8e9096; background: none; font: inherit;
+  border: 0; padding: 0; text-align: start; color: var(--mu-muted); background: none; font: inherit;
   white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
 }
-.mu-timeline article button:has(time) { color: #3b3d42; white-space: normal; overflow-wrap: anywhere }
-.mu-timeline article.active button { font-weight: 500 }
-.mu-timeline, .mu-collab-dialog, .mu-comment-trigger, .mu-comment-box { zoom: var(--mu-zoom, 1) }
+.mu-timeline article button:has(time) { color: var(--mu-secondary); white-space: normal; overflow-wrap: anywhere }
+.mu-timeline article button:is(:hover,:focus-visible) { color: var(--mu-focus) }
+.mu-timeline article.active button { font-weight: 550; color: var(--mu-focus) }
+.mu-timeline, .mu-comment-trigger, .mu-comment-box { zoom: var(--mu-zoom, 1) }
 .mu-comment-highlight { background-color: #fbde6c6b }
 .mu-comment-trigger, .mu-comment-box, .mu-change-review footer {
-  box-sizing: border-box; background: #fff; color: #1d1e21; border: 1px solid #dfe0e3;
+  box-sizing: border-box; background: var(--mu-surface); color: var(--mu-ink); border: 1px solid var(--mu-line);
   font: 12px system-ui, sans-serif;
 }
 .mu-comment-trigger, .mu-comment-box { position: fixed; z-index: 18 }
 .mu-comment-trigger {
   width: 48px; height: 26px; padding: 0; border-radius: 999px; cursor: pointer;
-  box-shadow: 0 2px 8px #1d1e211f;
+  box-shadow: 0 2px 8px #0002;
 }
 .mu-comment-trigger[hidden], .mu-timeline[hidden] { display: none }
 .mu-comment-box {
   display: flex; align-items: center; gap: 3px; margin: 0; padding: 2px 4px 2px 7px;
-  width: min(280px, calc(100vw - 12px)); height: 32px; border-radius: 8px; box-shadow: 0 3px 12px #1d1e211f;
+  width: min(280px, calc(100vw - 12px)); height: 32px; border-radius: 8px; box-shadow: 0 3px 12px #0002;
 }
 .mu-comment-box input {
+  background: transparent;
   min-width: 0; flex: 1; padding: 0; height: 100%; outline: none; border: none; color: inherit; font: inherit;
 }
 .mu-app .mu-comment-box input:focus-visible { outline: none }
@@ -42,49 +44,31 @@
   color: inherit; background: transparent; border: 0; border-radius: 6px; font: inherit; cursor: pointer;
 }
 .mu-comment-box button { height: 26px; padding: 0 6px }
-.mu-comment-box button:hover, .mu-change-review button:hover { background: #f2f3f5 }
+.mu-comment-box button:hover, .mu-change-review button:hover { background: var(--mu-soft) }
 .mu-comment-box button:disabled, .mu-change-review button:disabled { opacity: .45; cursor: default }
-.mu-collab-dialog {
-  box-sizing: border-box; width: min(410px, 94vw); max-height: 94vh; padding: 20px;
-  border: 1px solid #d8dadf; border-radius: 6px; background: #fff; color: #1e1e24;
-  font: 13px/1.2 system-ui, sans-serif;
-}
-.mu-collab-dialog::backdrop { background: rgb(30 30 36 / 22%) }
-.mu-collab-dialog form { display: grid; gap: 12px }
-.mu-collab-dialog h2 { margin: 0; font-size: 18px; font-weight: 650 }
-.mu-collab-dialog p { margin: 0; overflow-wrap: anywhere }
-.mu-collab-dialog input {
-  width: 100%; box-sizing: border-box; height: 36px; border: 1px solid #d8dadf;
-  border-radius: 6px; padding-inline: 10px; background: #f2f3f5; font: inherit; color: inherit;
-}
-.mu-collab-dialog input::placeholder { color: #555960 }
-.mu-collab-dialog input:focus { outline: none; border-color: #18181b }
-.mu-collab-dialog footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
-.mu-collab-dialog button { height: 30px; font: inherit; border: 1px solid #d8dadf; background: #f2f3f5; border-radius: 6px; padding: 0 14px; color: inherit; cursor: pointer }
-.mu-collab-dialog .primary { background: #18181b; color: #fff; border-color: #18181b }
-.mu-collab-dialog button:disabled { opacity: .5; cursor: default }
 .mu-cloud-status, .mu-cloud-message { font-size: 12px }
+.mu-collab-dialog form .mu-cloud-message { color:var(--mu-danger) }
 .mu-cloud-message:empty, .mu-cloud-status:empty { display: none }
 .mu-change-review { position: relative; flex: 1; min-height: 0; outline: 0; zoom: var(--mu-zoom, 1) }
 .mu-change-scroll { height: 100%; overflow: auto; overscroll-behavior: contain }
 .mu-changes {
   display: grid; gap: 16px; width: min(720px, calc(60% + 144px), calc(100% - 36px));
-  margin: auto; padding: 28px 0 82px; color: #1d1e21;
+  margin: auto; padding: 28px 0 82px; color: var(--mu-ink);
   font: 15.5px/28px "Mu Sans", "Mu Han", system-ui, sans-serif;
 }
 .mu-changes pre, .mu-changes del, .mu-changes ins {
   display: block; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit;
 }
 .mu-changes pre { opacity: .28 }
-.mu-changes section { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid #18181b24 }
-.mu-changes section.active { border-color: #1d1e21 }
-.mu-changes del { color: #9c9da3 }
+.mu-changes section { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--mu-line) }
+.mu-changes section.active { border-color: var(--mu-ink) }
+.mu-changes del { color: var(--mu-muted) }
 .mu-changes ins { text-decoration: none }
 .mu-change-review footer {
   display: flex; gap: 3px; align-items: center; position: absolute; left: 50%; bottom: 0;
   transform: translateX(-50%); padding: 4px 5px 4px 10px; border-radius: 999px;
-  box-shadow: 0 3px 12px #1d1e211a; white-space: nowrap;
+  box-shadow: 0 3px 12px #0002; white-space: nowrap;
 }
-.mu-change-review footer span { font-size: 11px; font-weight: 500; color: #8e9096 }
+.mu-change-review footer span { font-size: 11px; font-weight: 500; color: var(--mu-muted) }
 .mu-change-review footer button { height: 28px; min-width: 28px; padding: 0; font-size: 13px }
-.mu-change-review footer button:last-child { padding: 0 10px; border-radius: 999px; color: white; background: #1d1e21; font-size: 12px; font-weight: 500 }
+.mu-change-review footer button:last-child { padding: 0 10px; border-radius: 999px; color: var(--mu-action-text); background: var(--mu-action); font-size: 12px; font-weight: 500 }

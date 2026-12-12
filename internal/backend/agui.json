@@ -1,5 +1,5 @@
 {
-  "format": "Place a fenced openui block at the top level of the note, surrounded by blank lines. Define root using OpenUI Lang. Use literal strings, arrays, nested component calls and named component references. Put each named assignment on its own line. Each block is independent. Use the note write or edit tool with the current revision to save the Markdown.",
+  "format": "Call write_openui with path and source (raw OpenUI Lang, no Markdown fences). Omit revision to create a note with an optional title. To append, read_note first and pass its current revision. For mixed prose and UI, use the Markdown tools with top-level openui fences surrounded by blank lines. Each block is independent. Define root and put each named assignment on its own line. Use literal strings, numbers, arrays, nested components and named references only.",
   "components": {
     "Stack": [
       "children:components"
@@ -7,11 +7,38 @@
     "Card": [
       "children:components"
     ],
+    "Grid": [
+      "children:components"
+    ],
     "Heading": [
       "text:string"
     ],
     "TextContent": [
       "text:string"
+    ],
+    "Metric": [
+      "label:string",
+      "value:string"
+    ],
+    "Badge": [
+      "text:string",
+      "tone:string"
+    ],
+    "Progress": [
+      "label:string",
+      "percent:number"
+    ],
+    "BarChart": [
+      "title:string",
+      "labels:strings",
+      "values:numbers"
+    ],
+    "Tabs": [
+      "tabs:components"
+    ],
+    "Tab": [
+      "label:string",
+      "children:components"
     ],
     "Details": [
       "label:string",
@@ -40,7 +67,10 @@
       "text:string"
     ]
   },
-  "arguments": "Arguments are positional, in the listed order (name:type). Details expands on click. Table takes one or more Col components with equally many string values. Col is valid only inside Table. Use at most 16,384 UTF-16 units, 256 rendered components and 2,048 table cells per block. Use static data only.",
+  "arguments": "All arguments are required and positional, in the listed order (name:type). Stack is vertical, Card adds a border, Grid places items side by side and wraps on narrow screens. Details expands on click. Tabs takes 1–8 Tab components and initially shows the first. Tab is valid only inside Tabs. Table takes one or more Col components with equally many string values. Col is valid only inside Table. Data is static. No state, expressions, actions, tools or external resources run in a note.",
+  "limits": "Per block, use at most 16,384 UTF-16 units of source, 256 rendered components and 2,048 table cells including headers. After expanding references, the syntax tree is limited to 8,192 nodes and its strings to 262,144 UTF-16 units in total.",
+  "data": "Metric values are formatted strings. Badge tone must be neutral, info, success, warning or danger. Progress takes a number from 0 to 100. BarChart takes 1–32 nonempty category labels and equally many nonnegative numbers. Bars share a scale starting at zero.",
+  "sourceExample": "root = Card([Heading(\"Release overview\"), Badge(\"On track\", \"success\"), metrics, Progress(\"Completion\", 75), sections])\nmetrics = Grid([Metric(\"Shipped\", \"18\"), Metric(\"In review\", \"4\"), Metric(\"Planned\", \"2\")])\nsections = Tabs([Tab(\"Activity\", [chart]), Tab(\"Next steps\", [notes])])\nchart = BarChart(\"Tasks shipped this week\", [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\"], [3, 5, 2, 4, 4])\nnotes = TextContent(\"Review the final four changes, then schedule the remaining two.\")",
   "example": "# Weekly update\n\n```openui\nroot = Card([title, status, notes])\ntitle = Heading(\"Release checklist\")\nstatus = Table([Col(\"Task\", [\"Build\", \"Review\"]), Col(\"Status\", [\"Done\", \"Pending\"])])\nnotes = Details(\"Next step\", [TextContent(\"Review the release notes.\")])\n```",
   "diagram": "Diagram renders a directed graph. Choose LR (left to right) or TB (top to bottom). Give each DiagramNode a unique id and a nonempty label. DiagramEdge endpoints are node ids; use an empty string for an unlabeled arrow. Include up to 32 nodes and 64 edges. Node and edge labels may include line breaks and are limited to 160 UTF-16 units.",
   "diagramExample": "# Architecture\n\n```openui\nroot = Diagram(\"Note sync\", \"LR\", [client, server, disk], [upload, save])\nclient = DiagramNode(\"client\", \"Editor\")\nserver = DiagramNode(\"server\", \"Mu server\")\ndisk = DiagramNode(\"disk\", \"Notebook\")\nupload = DiagramEdge(\"client\", \"server\", \"sync\")\nsave = DiagramEdge(\"server\", \"disk\", \"save\")\n```"

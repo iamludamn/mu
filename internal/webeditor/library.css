@@ -1,6 +1,8 @@
 .mu-library {
   height: 100%; display: flex; flex-direction: column;
-  background: color-mix(in srgb, var(--mu-canvas) 55%, var(--mu-shell));
+  --library-bg: #f5f6f9;
+  --library-lift: 0 14px 30px -10px #222b5326, 0 5px 10px -5px #222b5317, 0 1px 2px #222b530a;
+  background: radial-gradient(ellipse 70% 340px at 20% 0%, #e9ecfc80, transparent), var(--library-bg);
 }
 .mu-library-top { flex: none; height: max(28px, var(--mygo-titlebar-height, 0px)) }
 .mu-library-body {
@@ -8,21 +10,23 @@
   width: min(100%, 1144px); min-height: 0; margin: 0 auto; overflow: auto; zoom: var(--mu-zoom);
 }
 .mu-library-body > * { --gutter: 32px; margin-inline: var(--gutter) }
-.mu-library-header { display: flex; align-items: center; gap: 6px; min-height: 42px; margin-bottom: 22px; flex: none }
+.mu-library-header { display: flex; align-items: center; gap: 6px; min-height: 42px; margin-bottom: 8px; flex: none }
 .mu-wordmark { display: block; width: 64px; height: 32px; object-fit: contain; pointer-events: none }
-.mu-filters { display: flex; align-items: center; justify-content: flex-end; min-height: 46px; gap: 5px; margin-bottom: 12px; flex: none }
+.mu-filters { display: flex; align-items: center; justify-content: flex-end; min-height: 46px; gap: 6px; margin-bottom: 6px; flex: none }
 .mu-library :is(.mu-library-header, .mu-filters) .mu-icon-button { color: var(--mu-secondary) }
 .mu-library :is(.mu-library-header, .mu-filters) button[aria-expanded=true] { background: var(--mu-hover); color: var(--mu-ink) }
 .mu-library-header .mu-icon-button svg, .mu-filters > .mu-icon-button svg { width: 16px; height: 16px; stroke-width: 1.75 }
 .mu-library .mu-library-header .mu-sync-warning { color: var(--mu-danger) }
 
 .mu-search {
-  display: flex; align-items: center; width: 224px; min-width: 0; height: 34px; padding: 0 10px; gap: 7px;
-  background: var(--mu-surface); border: 1px solid var(--mu-line); border-radius: 9px;
-  box-shadow: 0 1px 2px #11182706; color: var(--mu-muted); cursor: text;
+  display: flex; align-items: center; width: 244px; min-width: 0; height: 36px; padding: 0 12px; gap: 8px;
+  background: var(--mu-surface); border: 1px solid #252c471a; border-radius: 12px;
+  box-shadow: 0 2px 5px #18214306, 0 1px 2px #18214306; color: var(--mu-muted); cursor: text;
 }
 .mu-search:hover { border-color: var(--mu-border-strong) }
-.mu-search:focus-within { border-color: var(--mu-focus); box-shadow: 0 0 0 3px var(--mu-tint) }
+.mu-search:focus-within {
+  border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 3px var(--mu-tint), 0 4px 12px #25357f0c;
+}
 .mu-library .mu-search input {
   width: 100%; height: 100%; min-width: 0; padding: 0; background: transparent; border: 0;
   outline: none; color: var(--mu-ink); font-size: 13px;
@@ -35,73 +39,104 @@
 }
 .mu-library .mu-folder-chip:hover { border-color: var(--mu-border-strong) }
 
+/* Leave space for lifted cards without moving the grid away from the wordmark. */
 .mu-notes {
+  --bleed: min(24px, var(--gutter));
   container: notes / inline-size; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-  margin-inline: calc(var(--gutter) - 8px); padding: 0 8px 16px; scroll-padding: 8px;
+  margin-inline: calc(var(--gutter) - var(--bleed)); padding: 10px var(--bleed) 24px; scroll-padding: 36px;
+}
+/* Sticky veils stay inside the scroller. Their negative margins keep the
+   first heading and the last row in the same place when overflow changes. */
+@supports (container-type: inline-size scroll-state) and (backdrop-filter: blur(1px)) {
+  @media (prefers-reduced-motion: no-preference) and (prefers-reduced-transparency: no-preference) {
+    .mu-notes { container-type: inline-size scroll-state }
+    .mu-notes::before, .mu-notes::after {
+      content: ""; display: block; position: sticky; z-index: 1; height: 36px;
+      margin-inline: calc(-1 * var(--bleed)); pointer-events: none;
+      opacity: 0; transition: opacity 150ms ease; backdrop-filter: blur(6px);
+      background: linear-gradient(var(--edge), #f5f6f9db, transparent);
+      mask-image: linear-gradient(var(--edge), black, #0007 48%, transparent);
+    }
+    .mu-notes::before { top: -10px; --edge: to bottom; margin-bottom: -36px }
+    .mu-notes::after { bottom: -24px; --edge: to top; margin-top: -36px }
+    @container notes scroll-state(scrollable: top) { .mu-notes::before { opacity: 1 } }
+    @container notes scroll-state(scrollable: bottom) { .mu-notes::after { opacity: 1 } }
+  }
 }
 .mu-date-heading {
-  margin: 12px 0 9px; color: var(--mu-ink); font-size: 18px; font-weight: 640; line-height: 1.2; letter-spacing: -.023em;
+  display: flex; align-items: center; gap: 14px; margin: 0 0 14px;
+  color: var(--mu-ink); font: 600 18px/1.25 "Mu Sans", system-ui, sans-serif; letter-spacing: -.035em;
 }
-.mu-date-heading:first-child { margin-top: 0 }
-/* Each additional card needs 192px and a 24px gap. Cap the paper width
-   at 216px, keeping the same left edge for every date group. */
+.mu-date-heading::after {
+  content: ""; flex: 1; height: 1px; background: linear-gradient(to right, #29325618, #29325603);
+}
 .mu-card-grid {
-  --columns: 1; display: grid;
-  grid-template-columns: repeat(var(--columns), min(216px, calc((100% + 24px) / var(--columns) - 24px)));
-  gap: 24px; align-content: start; margin-bottom: 24px;
+  --card-width: 192px; display: grid; gap: 22px; margin-bottom: 30px;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
 }
-@container notes (width >= 408px) { .mu-card-grid { --columns: 2 } }
-@container notes (width >= 624px) { .mu-card-grid { --columns: 3 } }
-@container notes (width >= 840px) { .mu-card-grid { --columns: 4 } }
-@container notes (width >= 1056px) { .mu-card-grid { --columns: 5 } }
+.mu-card-grid:last-child { margin-bottom: 0 }
 .mu-card, .mu-new-note {
-  position: relative; width: 100%; max-width: 216px; aspect-ratio: 4 / 5; min-width: 0; overflow: hidden;
-  border: 1px solid var(--mu-line); border-radius: 12px; background: var(--mu-surface);
-  box-shadow: 0 2px 4px #18182b05, 0 1px 2px #18182b05;
+  position: relative; width: 100%; aspect-ratio: 4 / 5; min-width: 0; overflow: hidden;
+  border: 1px solid #21284513; border-radius: 16px; background: var(--mu-surface);
+  box-shadow: 0 7px 17px -9px #222b531a, 0 2px 4px #222b5307, 0 1px 1px #222b5305;
 }
 .mu-card { content-visibility: auto }
 .mu-library .mu-new-note {
-  background: color-mix(in srgb, var(--mu-surface) 25%, transparent);
-  border: 1px dashed var(--mu-border-strong); padding: 0; display: grid; place-items: center;
-  color: var(--mu-muted); box-shadow: none;
+  padding: 0; display: grid; place-items: center;
+  background: linear-gradient(150deg, #ffffff94, #ffffff26);
+  border: 1px dashed #aeb5ca; color: var(--mu-secondary); box-shadow: inset 0 1px #ffffffa6;
 }
-.mu-library .mu-new-note svg { width: 26px; height: 26px; stroke-width: 1.65 }
+.mu-library .mu-new-note svg {
+  width: 44px; height: 44px; padding: 10px; stroke-width: 1.7;
+  background: var(--mu-surface); border-radius: 50%; box-shadow: 0 2px 8px #28345c0d, 0 1px 2px #28345c12;
+}
 .mu-card-open {
-  display: flex; flex-direction: column; align-items: stretch; width: 100%; height: 100%; min-width: 0; min-height: 0;
-  padding: 13px 15px 0; background: none; border: 0; border-radius: inherit; text-align: start;
+  display: flex; flex-direction: column; align-items: stretch; width: 100%; height: 100%; min-height: 0;
+  padding: 16px 17px 0; background: none; border: 0; border-radius: inherit; text-align: start;
 }
-.mu-card-open > svg { width: 16px; height: 16px; color: var(--mu-muted); flex: none; margin: 2px 0 11px }
-.mu-card-more.mu-icon-button { position: absolute; top: 8px; right: 8px; opacity: 0; width: 28px; height: 28px }
+.mu-card-open > svg {
+  width: 28px; height: 28px; padding: 5px; flex: none; margin-bottom: 12px;
+  color: #535fa5; background: #eef0fc; border-radius: 8px; stroke-width: 1.7;
+}
+.mu-card-more.mu-icon-button { position: absolute; top: 12px; right: 12px; opacity: 0; width: 28px; height: 28px }
 .mu-card:is(:hover, :focus-within, :has([aria-expanded=true])) .mu-card-more { opacity: 1 }
 .mu-card-title {
-  flex: none; color: var(--mu-ink); font-size: 15px; font-weight: 600; line-height: 1.25; letter-spacing: -.015em;
+  flex: none; color: var(--mu-ink); font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -.015em;
   overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
 }
 .mu-card-stamp {
-  flex: none; margin-top: 3px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  flex: none; margin-top: 4px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
   color: var(--mu-muted); font-size: 11.5px; font-variant-numeric: tabular-nums;
 }
 .mu-preview {
-  display: block; flex: 1; min-height: 0; margin-top: 12px; overflow: hidden; font-size: 11.5px; line-height: 1.45;
-  overflow-wrap: anywhere; color: var(--mu-secondary); mask-image: linear-gradient(black 78%, transparent);
+  display: block; flex: 1; min-height: 0; margin-top: 14px; overflow: hidden; font-size: 12.5px; line-height: 1.55;
+  overflow-wrap: anywhere; color: var(--mu-secondary); mask-image: linear-gradient(black calc(100% - 34px), transparent);
 }
 .mu-preview :where(h4,p,blockquote,pre,ul,ol,table) { margin: 0 0 .65em }
 .mu-preview h4 { font-size: 1.1em; font-weight: 600; color: var(--mu-ink) }
 .mu-preview :where(ol,ul) { padding-inline-start: 1.5em }
+.mu-preview li > p { margin-bottom: 0 }
 .mu-preview li.mu-preview-task { position: relative; list-style: none }
 .mu-preview-check {
   position: absolute; top: .23em; left: -1.45em; width: 1em; height: 1em; border: 1.4px solid var(--mu-muted);
   border-radius: 3px; display: grid; place-items: center;
 }
-.mu-preview-check:has(svg) { background: var(--mu-action); border-color: var(--mu-action); color: var(--mu-action-text) }
+.mu-preview-check:has(svg) { background: var(--accent); border-color: var(--accent); color: var(--mu-action-text) }
 .mu-card .mu-preview-check svg { width: 8px; height: 8px; stroke-width: 3 }
 .mu-preview blockquote { padding-inline-start: .75em; border-inline-start: 2px solid var(--mu-border-strong) }
-.mu-preview pre { white-space: pre-wrap; background: var(--mu-soft); padding: .5em; font-size: .92em; border-radius: 5px }
+.mu-preview pre { white-space: pre-wrap; background: var(--mu-soft); padding: .7em; font: .9em/1.55 ui-monospace, monospace; border-radius: 8px }
 .mu-preview table { border-collapse: collapse; font-size: .95em; width: 100% }
 .mu-preview tr:first-child { background: var(--mu-soft); font-weight: 550 }
 .mu-preview td { border: 1px solid var(--mu-line); padding: 1px 4px }
 .mu-preview img { max-width: 100%; max-height: 80px; border-radius: 5px }
 
+@container notes (width < 620px) {
+  .mu-card-grid { --card-width: 156px; gap: 16px }
+  .mu-card-open { padding: 13px 13px 0 }
+  .mu-card-open > svg { width: 24px; height: 24px; margin-bottom: 9px; padding: 4px }
+  .mu-card-title { font-size: 15px }
+  .mu-preview { margin-top: 10px; font-size: 12px }
+}
 @container library (width < 620px) {
   .mu-library-body > * { --gutter: 16px }
 }
@@ -125,17 +160,27 @@
   .mu-card .mu-card-more { opacity: 1; top: 1px; right: 1px }
 }
 @media (hover: hover) {
-  .mu-card:is(:hover,:focus-within), .mu-library .mu-new-note:hover {
-    border-color: var(--mu-border-strong); box-shadow: 0 5px 14px #1921350b, 0 1px 3px #19213506;
+  .mu-card:hover, .mu-library .mu-new-note:hover {
+    border-color: #4658d637; box-shadow: var(--library-lift);
   }
-  .mu-library .mu-new-note:hover { background: var(--mu-surface); color: var(--mu-ink) }
+  .mu-card:hover .mu-card-open > svg, .mu-library .mu-new-note:hover svg {
+    background: var(--accent); color: white;
+  }
+  .mu-library .mu-new-note:hover { background: #ffffffbf; border-style: solid }
 }
+.mu-card:focus-within, .mu-library .mu-new-note:focus-visible { box-shadow: var(--library-lift) }
 @media (prefers-reduced-motion: no-preference) {
+  .mu-notes { animation: mu-library-in 250ms var(--mu-ease) }
+  @keyframes mu-library-in { from { transform: translateY(6px) } }
   .mu-card, .mu-search, .mu-library .mu-new-note {
-    transition: transform 160ms var(--mu-ease), box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
+    transition: transform 220ms var(--mu-ease), box-shadow 220ms var(--mu-ease), border-color 160ms ease, background-color 160ms ease;
+  }
+  .mu-card-open > svg, .mu-library .mu-new-note svg {
+    transition: color 180ms ease, background-color 180ms ease, transform 220ms var(--mu-ease);
   }
   @media (hover: hover) {
-    .mu-notes :is(.mu-card, .mu-new-note):hover { transform: translateY(-2px) }
-    .mu-notes :is(.mu-card, .mu-new-note):active { transform: scale(.99) }
+    .mu-notes :is(.mu-card, .mu-new-note):hover { transform: translateY(-3px) }
+    .mu-library .mu-new-note:hover svg { transform: scale(1.08) }
   }
+  .mu-notes :is(.mu-card, .mu-new-note):active { transform: scale(.985); transition-duration: 90ms }
 }

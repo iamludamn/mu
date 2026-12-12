@@ -86,9 +86,15 @@ async function checkLibrary(browser, origin) {
     await button('Back to library').tap();
     const sample = button('Build notes.md');
     await sample.locator('.mu-preview pre').waitFor();
-    const tile = await create.boundingBox(), card = await sample.boundingBox();
+    const sampleCard = page.locator('.mu-card').filter({has:sample});
+    const tile = await create.boundingBox(), card = await sampleCard.boundingBox();
     assert.ok(Math.abs(tile.width / tile.height - .8) < .01 && tile.width <= 216);
-    assert.ok(tile.y + tile.height < card.y && Math.abs(tile.x - card.x) < 2, 'First card follows the + tile');
+    assert.ok(tile.x + tile.width < card.x && tile.y === card.y && Math.abs(tile.width - card.width) < 1,
+      'The first note sits next to the + tile on a phone');
+    await page.setViewportSize({width:320, height:568});
+    const single = await create.boundingBox(), next = await sampleCard.boundingBox();
+    assert.ok(single.y + single.height < next.y && single.x === next.x &&
+      Math.abs(320 - single.width - 2 * single.x) < 1, 'A single column fills the narrowest screen evenly');
     await page.setViewportSize({width:1200, height:830});
     const wide = await page.locator('.mu-library').evaluate(root => {
       const rect = selector => root.querySelector(selector).getBoundingClientRect();
@@ -168,8 +174,30 @@ async function checkLibrary(browser, origin) {
     await note.locator('.mu-preview-check').waitFor();
     assert.equal(await page.locator('.mu-card-grid > :first-child.mu-new-note').count(), 1);
     assert.equal(await page.locator('.mu-library').evaluate(el => el.getAnimations({subtree:true}).length), 0);
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.setViewportSize({width:320, height:568});
+    const notes = page.locator('.mu-notes');
+    const checkEdges = async (top, bottom) => page.waitForFunction(([top, bottom]) => {
+      const frame = document.querySelector('.mu-notes');
+      return Number(getComputedStyle(frame, '::before').opacity) === top &&
+        Number(getComputedStyle(frame, '::after').opacity) === bottom;
+    }, [top, bottom]);
+    await notes.evaluate(el => el.scrollTop = 0);
+    await checkEdges(0, 1);
+    await notes.evaluate(el => el.scrollTop = 100);
+    await checkEdges(1, 1);
+    await notes.evaluate(el => el.scrollTop = el.scrollHeight);
+    await checkEdges(1, 0);
+    await page.setViewportSize({width:1200, height:830});
+    await checkEdges(0, 0);
+    await page.setViewportSize({width:390, height:460});
+    await checkEdges(0, 1);
+    await search.fill('Build notes');
+    await checkEdges(0, 0);
+    await search.press('Tab');
+    assert.ok(await button('Filter by folder').evaluate(el => el.matches(':focus-visible')));
     assert.deepEqual(errors, []);
-    console.log('PASS desktop and compact cards, legacy session migration, light theme, Markdown previews, folder filter, search, sort and reduced motion');
+    console.log('PASS responsive cards, legacy session migration, light theme, Markdown previews, folder filter, search, sort, focus, scroll edges and reduced motion');
   } finally {
     await context.close();
   }
@@ -243,6 +271,15 @@ async function runTest() {
     await page.keyboard.insertText('网页输入。');
     await buttons('Back to library').click();
     await buttons(filename).waitFor();
+    await buttons(filename).hover();
+    await page.waitForFunction(() => {
+      const style = getComputedStyle(document.querySelector('.mu-card'));
+      return style.transform !== 'none' && new DOMMatrix(style.transform).m42 < -2;
+    });
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.mu-card')).transform === 'none');
+    await page.mouse.move(0, 0);
+    await page.emulateMedia({reducedMotion:'no-preference'});
     await pressSync();
     const syncNative = () => run(path.join(temp, 'mu-sync'), ['-dir', folder, '-server', server], {env});
     await syncNative();

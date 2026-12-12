@@ -157,6 +157,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     updateCloud(model.cloud);
     const byDate = model.session.order === 1;
     const changedView = !previous || previous.folder !== model.folder || previous.byDate !== byDate;
+    const animateChange = previous && changedView;
     if (!changedView && previous.allEntries === model.allEntries && previous.query === model.query) return;
     if (changedView || previous.query !== model.query) { notes.scrollTop = 0; body.scrollTop = 0; }
     if (search.value !== model.query) search.value = model.query;
@@ -193,7 +194,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       content.append(grid);
     }
     notes.replaceChildren(content);
-    if (changedView && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (animateChange && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       notes.animate([{opacity:.55}, {opacity:1}], {duration:150, easing:"ease-out"});
     }
   }

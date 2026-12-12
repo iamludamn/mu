@@ -312,7 +312,7 @@ async function start() {
     }
     catch (error) {
       if (error.code === 'conflict' || error.code === 'missing') {
-        model.conflict = true; render();
+        model.conflict = error; render();
       }
       throw error;
     }

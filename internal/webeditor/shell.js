@@ -20,6 +20,7 @@ export function createShell(root, actions) {
   const message = node("span");
   banner.append(message, actionButton("Dismiss message", "close", clearError));
   function showError(error) {
+    if (model.conflict === error) return; // The save panel already explains this error.
     message.textContent = error?.message || String(error || "");
     banner.hidden = !message.textContent;
   }
@@ -88,7 +89,7 @@ export function createShell(root, actions) {
   nav.append(events, share);
   const conflict = node("section", "mu-save-conflict");
   conflict.setAttribute("aria-label", "Save conflict"); conflict.hidden = true;
-  const conflictText = node("p", "", "The note on disk has changed.");
+  const conflictText = node("p");
   conflictText.setAttribute("role", "alert");
   conflict.append(conflictText, actionButton("Save as", null, () => pathForm("saveCopy", model.current)),
     actionButton("Discard changes", null, confirmDiscard), actionButton("Retry", null, () => run("retry")));
@@ -572,6 +573,11 @@ export function createShell(root, actions) {
     if (home && banner.parentElement !== library) library.prepend(banner);
     if (!home && banner.parentElement !== sheet) nav.after(banner);
     conflict.hidden = !model.conflict;
+    if (model.conflict && old.conflict?.code !== model.conflict.code) {
+      conflictText.textContent = model.conflict.code === "missing"
+        ? "This note was moved or deleted. Save a copy to keep your edits."
+        : "This note changed elsewhere. Save a copy to keep both versions.";
+    }
     if (old.conflict && !model.conflict) clearError();
     const nextZoom = zoomFactors[Math.max(0, Math.min(8, (model.session.zoomStep || 0) + 3))];
     if (!root.style.getPropertyValue("--mu-zoom") || nextZoom !== zoom) {

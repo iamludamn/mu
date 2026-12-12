@@ -33,8 +33,10 @@ func (w *Workspace) EditContext(e webmodel.EditContext) {
 	}
 	w.leases[e.Client] = editLease{e, time.Now()}
 	if e.Dirty && w.cancelSync != nil {
+		// A PUT may already have committed. Let it finish and checkpoint
+		// the uploaded revision before syncing the next edit. Pulls check
+		// the active draft again after network I/O.
 		w.deferred = true
-		w.cancelSync()
 	}
 	if w.deferred && !w.dirtyLocked("") {
 		w.deferred = false

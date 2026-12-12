@@ -140,7 +140,7 @@ func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateF
 			}
 		}
 		pulledBefore := result.Pulled
-		body, copyName, err := c.reconcile(ctx, files, m, name, base, onDisk[name], state, &result)
+		body, copyName, err := c.reconcile(ctx, files, m, name, base, onDisk[name], state, &result, options.IsDirty)
 		if copyName != "" {
 			if timelines != nil {
 				if copyText, readErr := files.Read(copyName); readErr == nil {
@@ -158,6 +158,11 @@ func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateF
 			failures = append(failures, fmt.Errorf("%s: %w", name, err))
 			continue
 		}
+		// Content and events have independent revisions. Persist the
+		// acknowledged content before the next network round trip.
+		if err := state.save(name, base[name], body); err != nil {
+			return result, err
+		}
 		if timelines != nil {
 			if body == nil {
 				_ = timelines.DeleteBaseline(name)
@@ -172,15 +177,11 @@ func (c *Client) SyncWithOptions(ctx context.Context, files *store.Store, stateF
 				failures = append(failures, fmt.Errorf("%s events: %w", name, err))
 			}
 		}
-		err = state.save(name, base[name], body)
-		if err != nil {
-			return result, err
-		}
 	}
 	return result, errors.Join(failures...)
 }
 
-func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, name string, checkpoint map[string]string, onDisk bool, state syncCheckpoint, result *Result) (*string, string, error) {
+func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, name string, checkpoint map[string]string, onDisk bool, state syncCheckpoint, result *Result, isDirty func(string) bool) (*string, string, error) {
 	text, err := files.Read(name)
 	var local *string
 	localRev := ""
@@ -215,10 +216,22 @@ func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, 
 		}
 		next = &body
 	}
+	// Typing can resume during a download. Do not create a conflict
+	// copy or replace the file under an unsaved draft. ApplyNote also
+	// checks the original disk contents in case the draft already saved.
+	checkPull := func() error {
+		if isDirty != nil && isDirty(name) {
+			return errors.New("waiting for pending edits")
+		}
+		return ctx.Err()
+	}
 	var copyName string
 	if localRev != base && local != nil && next != nil {
 		merged, clean, err := state.merge(name, base, text, *next)
 		if err != nil {
+			return nil, "", err
+		}
+		if err := checkPull(); err != nil {
 			return nil, "", err
 		}
 		if clean {
@@ -236,7 +249,7 @@ func (c *Client) reconcile(ctx context.Context, files *store.Store, m Manifest, 
 			}
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := checkPull(); err != nil {
 		return nil, copyName, err
 	}
 	if err := files.ApplyNote(name, local, next); err != nil {

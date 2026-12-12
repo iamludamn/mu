@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Mu">
   <defs>
     <path id="base" d="M50 0C68 0 77 0 84 3C90 5.5 94.5 10 97 16C100 23 100 32 100 50C100 68 100 77 97 84C94.5 90 90 94.5 84 97C77 100 68 100 50 100C32 100 23 100 16 97C10 94.5 5.5 90 3 84C0 77 0 68 0 50C0 32 0 23 3 16C5.5 10 10 5.5 16 3C23 0 32 0 50 0Z"/>
-    <path id="bird" d="M0 36C22 39 35 35 46 21C53 12 60 7 71 7C81 7 89 13 92 21L100 26L90 30C86 63 68 87 35 87H2L21 71C44 71 65 55 65 33C58 52 42 61 23 62C12 56 4 47 0 36ZM72 22A4.6 4.6 0 1 0 81.2 22A4.6 4.6 0 1 0 72 22Z"/>
+    <path id="turtle" d="M4 54C5 31 18 15 38 15C58 15 69 30 70 54C59 48 48 48 38 54C28 48 15 48 4 54ZM0 62C12 55 26 54 38 62C48 55 61 55 69 60C74 55 72 44 74 36C76 28 81 24 88 24C95 24 100 29 100 36C100 44 94 49 86 49C84 58 79 64 73 68L79 78Q81 82 77 82H66Q62 82 59 79L54 74Q42 78 30 74L25 79Q22 82 18 82H7Q3 82 5 78L12 68Q4 66 0 62ZM84.8 34.5A3.55 3.55 0 1 0 91.9 34.5A3.55 3.55 0 1 0 84.8 34.5Z"/>
     <linearGradient id="ink" x2="0" y2="1">
       <stop stop-color="#343433"/>
       <stop offset=".55" stop-color="#20201f"/>
@@ -19,10 +19,10 @@
     <use href="#base" fill="#111" opacity=".27" transform="translate(0 2.2)" filter="url(#cast)"/>
     <use fill="url(#ink)" href="#base"/>
     <use href="#base" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".38" transform="translate(.55 .55) scale(.989)"/>
-    <g transform="translate(14 16.2) scale(.72)" fill-rule="evenodd">
-      <use fill="#000" opacity=".5" href="#bird" filter="url(#lift)" transform="translate(0 2.3)"/>
-      <use fill="#a5a39e" href="#bird" transform="translate(0 .93)"/>
+    <g transform="translate(12.5 11.5) scale(.79)" fill-rule="evenodd">
+      <use fill="#000" opacity=".5" href="#turtle" filter="url(#lift)" transform="translate(0 2.3)"/>
+      <use fill="#a5a39e" href="#turtle" transform="translate(0 .93)"/>
     </g>
-    <use fill="url(#paper)" fill-rule="evenodd" transform="translate(14 16.2) scale(.72)" href="#bird"/>
+    <use fill="url(#paper)" fill-rule="evenodd" transform="translate(12.5 11.5) scale(.79)" href="#turtle"/>
   </g>
 </svg>

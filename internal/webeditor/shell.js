@@ -44,14 +44,33 @@ export function createShell(root, actions) {
   const back = actionButton("Back to library", "back", () => run("home"));
   back.classList.add("mu-to-library");
   back.append(node("span", "", "Library"));
-  const copy = actionButton(actions.importMarkdown ? "Copy note link" : "Copy file path", "copy", async () => {
+  const copyLabel = actions.importMarkdown ? "Copy note link" : "Copy file path";
+  const share = actionButton("Share via Mu MCP", "export", async () => {
+    clearTimeout(copyTimer);
+    if (!model.conflict) clearError();
+    share.disabled = true;
+    share.setAttribute("aria-busy", "true");
+    setShare("cloud", "Syncing…");
     try {
-      await actions.copyPath();
-      copy.replaceChildren(icon("check"));
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => copy.replaceChildren(icon("copy")), 1500);
-    } catch (error) { showError(error); }
+      await actions.share();
+      setShare("check", "Copied");
+      copyTimer = setTimeout(resetShare, 1800);
+    } catch (error) {
+      resetShare();
+      showError(error);
+    } finally {
+      share.disabled = false;
+      share.removeAttribute("aria-busy");
+    }
   });
+  share.classList.add("mu-share");
+  share.setAttribute("aria-live", "polite");
+  function setShare(image, text) {
+    share.replaceChildren(icon(image), node("span", "", text));
+    share.title = text === "Share" ? "Copy instructions for an agent with Mu MCP" : text;
+  }
+  function resetShare() { setShare("export", "Share"); }
+  resetShare();
   const title = actionButton("Switch notes", null, e => picker(e.currentTarget));
   title.className = "mu-note-title";
   title.setAttribute("aria-haspopup", "menu");
@@ -64,7 +83,7 @@ export function createShell(root, actions) {
   commands.title += " (" + shortcut("K") + ")";
   const separator = node("span", "mu-note-separator", "/");
   separator.setAttribute("aria-hidden", "true");
-  nav.append(back, separator, title, node("span", "mu-spacer mu-drag"), done, commands, copy, events);
+  nav.append(back, separator, title, node("span", "mu-spacer mu-drag"), done, commands, events, share);
   const conflict = node("section", "mu-save-conflict");
   conflict.setAttribute("aria-label", "Save conflict"); conflict.hidden = true;
   const conflictText = node("p", "", "The note on disk has changed.");
@@ -452,6 +471,7 @@ export function createShell(root, actions) {
         if (actions.importMarkdown) add("Import Markdown…", "", () => importPicker.click(), "document", "导入");
         if (!model.home) {
           if (actions.exportMarkdown) add("Export Markdown", "", () => run("exportMarkdown", model.current), "document", "下载 导出");
+          add(copyLabel, "", () => run("copyPath"), "copy", "复制路径 链接");
           add("Insert table", "", () => run("insertTable"), "compose", "表格 插入表格");
           add("Back to library", shortcut("["), () => run("home"), "home");
           add("Toggle outline sidebar", shortcut("⇧O"), toggleOutline, "outline");
@@ -541,7 +561,10 @@ export function createShell(root, actions) {
     const old = model;
     model = next;
     const home = !!model.home;
-    if (old.home !== model.home || old.current !== model.current) closePopup();
+    if (old.home !== model.home || old.current !== model.current) {
+      closePopup();
+      if (!share.disabled) { clearTimeout(copyTimer); resetShare(); }
+    }
     library.hidden = !home; workspace.hidden = home;
     if (home && banner.parentElement !== library) library.prepend(banner);
     if (!home && banner.parentElement !== sheet) nav.after(banner);

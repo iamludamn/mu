@@ -174,3 +174,28 @@ func (c *Client) change(ctx context.Context, name, workspace, base string, text 
 	}
 	return resp.Body.Close()
 }
+
+// MCPHTTPClient limits the profile credential to this notebook's MCP endpoint.
+func (c *Client) MCPHTTPClient() *http.Client {
+	return &http.Client{Timeout: transport.Timeout, CheckRedirect: transport.CheckRedirect, Transport: mcpTransport{c}}
+}
+
+type mcpTransport struct{ client *Client }
+
+func (t mcpTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.String() != t.client.Endpoint+"/mcp" {
+		return nil, errors.New("unexpected Mu MCP endpoint")
+	}
+	req = req.Clone(req.Context())
+	req.Header.Set("Authorization", "Bearer "+t.client.token)
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+// NoteRevision checks the server's current content after a share-triggered sync.
+func (c *Client) NoteRevision(ctx context.Context, path string) (string, error) {
+	m, err := c.manifest(ctx)
+	if err != nil {
+		return "", err
+	}
+	return m.Notes[path], nil
+}

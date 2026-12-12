@@ -466,6 +466,11 @@ async function runTest() {
       assert.equal(message, '');
       await dialog.getByRole('button', {name:'Close'}).click();
     };
+    // Exercise the actual Share button without touching the user's clipboard.
+    await page.addInitScript(() => {
+      window.copies = [];
+      Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => window.copies.push(text)}});
+    });
     await page.goto(webOrigin);
     await openCloud();
     await dialog.getByLabel('Server URL').fill(server);
@@ -487,6 +492,16 @@ async function runTest() {
     await page.keyboard.insertText(title);
     await page.keyboard.press('Enter');
     await page.keyboard.insertText('网页输入。');
+    const share = buttons('Share via Mu MCP');
+    await share.click();
+    await page.waitForFunction(() => window.copies.length === 1);
+    const copied = await page.evaluate(() => window.copies[0]);
+    const shared = await tool('read_note', {path:filename});
+    assert.equal(shared.content, original);
+    assert.ok(copied.includes(JSON.stringify(filename)) && copied.includes(shared.revision));
+    assert.ok(copied.includes('read_note') && copied.includes('write_note'));
+    assert.ok(!copied.includes(token) && !copied.includes(server) && !copied.includes(original));
+    console.log('PASS Share saves and resolves the final note name before copying the verified MCP reference');
     await buttons('Back to library').click();
     await buttons(filename).waitFor();
     for (const selector of ['.mu-new-note', '.mu-card']) {
@@ -524,6 +539,10 @@ async function runTest() {
     await body.locator('.cm-line').last().click();
     await page.keyboard.press('End');
     await page.keyboard.insertText('离线续写。');
+    await share.click();
+    await page.locator('.mu-notice:visible').waitFor();
+    assert.equal(await page.evaluate(() => window.copies.length), 0);
+    await buttons('Dismiss message').click();
     await buttons('Back to library').click();
     await openNote();
     assert.ok((await documentLines()).includes('来自桌面。离线续写。'));

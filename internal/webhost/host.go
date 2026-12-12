@@ -95,7 +95,7 @@ func routes(ws *webworkspace.Workspace, host, prefix string, files fs.FS) http.H
 				http.Error(w, "invalid request", http.StatusBadRequest)
 				return
 			}
-			value, err := operation(ws, req)
+			value, err := operation(r.Context(), ws, req)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(struct {
 				Data  any
@@ -146,11 +146,17 @@ func routes(ws *webworkspace.Workspace, host, prefix string, files fs.FS) http.H
 	})
 }
 
-func operation(ws *webworkspace.Workspace, req webrpc.Request) (any, error) {
+func operation(ctx context.Context, ws *webworkspace.Workspace, req webrpc.Request) (any, error) {
 	if strings.HasPrefix(req.Op, "store.") {
 		value, err := webworkspace.StoreRPC(ws.Files, req.Op, req.Data)
 		if err == nil && (req.Op == "store.mkdir" || req.Op == "store.rename" || req.Op == "store.delete") {
 			ws.FilesChanged()
+		}
+		if err == nil {
+			switch req.Op {
+			case "store.save", "store.savePatch", "store.create", "store.rename", "store.delete", "store.finishTitle", "store.nameUntitled":
+				ws.NoteSaved()
+			}
 		}
 		return value, err
 	}
@@ -200,8 +206,16 @@ func operation(ws *webworkspace.Workspace, req webrpc.Request) (any, error) {
 	case "cloud.disconnect":
 		return nil, ws.Disconnect()
 	case "cloud.sync":
-		ws.RequestSync()
-		return nil, nil
+		return ws.SyncNow(ctx, "")
+	case "cloud.share":
+		var q struct{ Path string }
+		if err := json.Unmarshal(req.Data, &q); err != nil {
+			return nil, err
+		}
+		if err := store.ValidateNotePath(q.Path); err != nil {
+			return nil, err
+		}
+		return ws.SyncNow(ctx, q.Path)
 	}
 	return nil, fmt.Errorf("unknown workspace operation %q", req.Op)
 }

@@ -1,0 +1,75 @@
+package backend
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
+	n, err := Open(filepath.Join(t.TempDir(), "cloud.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.Close()
+	var offline atomic.Bool
+	offline.Store(true)
+	handler := n.Handler("test")
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if offline.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer host.Close()
+	profile, err := cloud.NewClient(host.URL, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	local, agent := mcp.NewInMemoryTransports()
+	done := make(chan error, 1)
+	go func() { done <- RunBridge(ctx, profile, local) }()
+	s, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, agent, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools, err := s.ListTools(ctx, nil)
+	if err != nil || len(tools.Tools) != 7 {
+		t.Fatalf("offline discovery: %v %v", tools, err)
+	}
+	call := func(name string, args any, fail bool) {
+		t.Helper()
+		result, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil || result.IsError != fail {
+			t.Fatalf("%s: %v %v", name, result, err)
+		}
+	}
+	const path = "project/设计.md"
+	call("list_notes", struct{}{}, true)
+	offline.Store(false)
+	call("write_note", writeInput{Path: path, Content: "A"}, false)
+	call("read_note", pathInput{Path: path}, false)
+	call("write_note", writeInput{Path: path, Revision: cloud.Revision("A"), Content: "B"}, false)
+	call("write_note", writeInput{Path: path, Revision: cloud.Revision("A"), Content: "stale"}, true)
+	offline.Store(true)
+	call("read_note", pathInput{Path: path}, true)
+	offline.Store(false)
+	call("read_note", pathInput{Path: path}, false)
+	if note, err := n.read(path); err != nil || note.Content != "B" {
+		t.Fatalf("remote note: %v %v", note, err)
+	}
+	s.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

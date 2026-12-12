@@ -135,7 +135,7 @@ Restart desktop Mu or bring the iPad app to the foreground. An iPad already conn
 
 For interactive setup, open **Cloud sync**, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps GUI-entered tokens in the system credential store when available. **Disconnect** stops syncing a saved connection and removes its token.
 
-The first sync combines the local and cloud notes. While Mu is running, it checks again every 30 seconds. Choose **Sync now** to save the current draft and sync immediately. Offline edits stay in the local folder. For a one-off CLI override, set `MU_SYNC_TOKEN_FILE` or `MU_SYNC_TOKEN` and pass the folder and server explicitly:
+The first sync combines the local and cloud notes. While Mu is running, it checks again every 30 seconds. The desktop editor also schedules a sync 1.5 seconds after saving. On macOS, closing a connected notebook window keeps Mu running in the background. Reopen it from the Dock or press ⌘Q to stop the app and local sync. Choose **Sync now** to save the current draft and sync immediately. Offline edits stay in the local folder. For a one-off CLI override, set `MU_SYNC_TOKEN_FILE` or `MU_SYNC_TOKEN` and pass the folder and server explicitly:
 
 ```sh
 ./bin/mu-sync -dir "$HOME/Documents/Notes" -server https://notes.example.com
@@ -147,6 +147,10 @@ The first sync combines the local and cloud notes. While Mu is running, it check
 - Each workspace keeps a private checkpoint outside the notes folder with SHA-256 revisions and the mergeable text of the last successful sync. The server checks expected revisions before applying writes. Successful changes are checkpointed individually so a later sync can resume after an error.
 
 ### Connect an MCP client
+
+For the self-hosted Go server, the desktop helper also provides a **stdio** entry point. On macOS, configure the agent's MCP server named `mu` with command `/Applications/Mu.app/Contents/Resources/bin/mu-workspace` and the single argument `-mcp`. It uses Mu's `sync.json` and `sync.token`. The helper advertises tools locally, then connects to the configured remote MCP server on demand. It does not open the editor or lock the notes folder. The remote server must be reachable to read and write.
+
+In the editor, click **Share** to save the note, sync it, and check the remote revision. Paste the copied instructions into an agent connected to the same notebook and describe the edit. The reference contains a relative path and a content revision. It carries no token and grants no access. The command palette still offers **Copy file path** on desktop and **Copy note link** in the browser.
 
 Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Set its `Authorization` header to `Bearer <your token>` using the client's secret settings. The note tools include the following.
 

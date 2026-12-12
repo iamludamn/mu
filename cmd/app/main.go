@@ -18,8 +18,11 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/iamludamn/mu/internal/backend"
+	"github.com/iamludamn/mu/internal/cloud"
 	"github.com/iamludamn/mu/internal/webhost"
 	"github.com/iamludamn/mu/internal/webworkspace"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type clientMode int
@@ -192,6 +195,7 @@ func main() {
 	}
 	dir := flag.String("dir", defaultDir, "local Markdown notes folder")
 	browserOnly := flag.Bool("web", false, "serve the client for a browser and print its private local URL")
+	bridge := flag.Bool("mcp", false, "serve the configured self-hosted Mu notebook over MCP stdio")
 	helper := flag.Bool("desktop-host", false, "serve the Electron workspace until its parent closes stdin")
 	listen := flag.String("web-listen", "127.0.0.1:0", "loopback IP address and port for the workspace")
 	flag.Usage = func() {
@@ -202,6 +206,12 @@ func main() {
 	if flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if *bridge {
+		if err := runBridge(); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	useProfileFolder := true
 	flag.Visit(func(f *flag.Flag) {
@@ -228,4 +238,24 @@ func main() {
 	if err := run(*dir, useProfileFolder, mode, *listen); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// The stdio process must not open or lock the editor's local workspace.
+func runBridge() error {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	profile, err := cloud.LoadConfig(filepath.Join(dir, "Mu"))
+	if err != nil {
+		return err
+	}
+	if profile == nil {
+		return errors.New("Mu MCP requires a self-hosted sync.json profile")
+	}
+	client, err := profile.Client()
+	if err != nil {
+		return err
+	}
+	return backend.RunBridge(context.Background(), client, &mcp.StdioTransport{})
 }

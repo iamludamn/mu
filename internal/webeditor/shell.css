@@ -78,6 +78,13 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 .mu-note-nav .mu-note-title { max-width: 50%; min-width: 0; height: 30px; padding: 0 7px 0 10px; font-size: 13px; font-weight: 550; gap: 7px; color: var(--mu-secondary) }
 .mu-to-library span, .mu-note-separator { display: none }
 .mu-note-separator { color: #aaa; font-size: 13px; margin-inline: 0 2px }
+.mu-note-nav .mu-share {
+  width: auto; padding-inline: 8px; gap: 5px; font-size: 13px; font-weight: 550; color: var(--mu-secondary);
+}
+.mu-note-nav .mu-share:disabled { color: var(--mu-muted); cursor: progress }
+@container sheet (width < 420px) {
+  .mu-share span { display: none }
+}
 .mu-note-nav .mu-icon-button svg { width: 16px; height: 16px }
 .mu-note-nav .mu-icon-button[aria-expanded="true"] { color: var(--accent); background: var(--mu-tint) }
 .mu-note-title:is(:hover,[aria-expanded="true"]) { background: var(--mu-hover); color: var(--mu-ink) }

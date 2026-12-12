@@ -216,3 +216,44 @@ func TestSyncErrorIsVisibleOnThePage(t *testing.T) {
 		return strings.Contains(c.Notice, "401") && c.Notice == c.Status
 	})
 }
+
+func TestShareWaitsForSavedRevisionAndRejectsPendingEdits(t *testing.T) {
+	w := openTestWorkspace(t, t.TempDir(), t.TempDir(), "", testSecrets{})
+	const path = "中文 空格.md"
+	if err := w.Files.Create(path, "draft"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.SyncNow(t.Context(), path); err == nil {
+		t.Fatal("shared while disconnected")
+	}
+	server := testServer(t)
+	if _, err := w.Connect(server, "test-token"); err != nil {
+		t.Fatal(err)
+	}
+	if rev, err := w.SyncNow(t.Context(), path); err != nil || rev != cloud.Revision("draft") {
+		t.Fatalf("initial share: %q %v", rev, err)
+	}
+	w.EditContext(webmodel.EditContext{Client: "editor", Seq: 1, Path: path, Dirty: true})
+	if _, err := w.SyncNow(t.Context(), path); err == nil {
+		t.Fatal("shared with dirty editor")
+	}
+	if _, err := w.Files.Save(path, "draft", "flushed"); err != nil {
+		t.Fatal(err)
+	}
+	w.EditContext(webmodel.EditContext{Client: "editor", Seq: 2, Path: path})
+	if rev, err := w.SyncNow(t.Context(), path); err != nil || rev != cloud.Revision("flushed") {
+		t.Fatalf("share after save: %q %v", rev, err)
+	}
+	if _, err := w.Files.Save(path, "flushed", "auto"); err != nil {
+		t.Fatal(err)
+	}
+	w.NoteSaved()
+	client, err := cloud.NewClient(server, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitWorkspace(t, func() bool {
+		rev, err := client.NoteRevision(t.Context(), path)
+		return err == nil && rev == cloud.Revision("auto")
+	})
+}

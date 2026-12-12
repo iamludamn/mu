@@ -36,7 +36,8 @@ type Workspace struct {
 	ctx                  context.Context
 	stop                 context.CancelFunc
 	workers              sync.WaitGroup
-	request              chan struct{}
+	request, edits       chan struct{}
+	manual               chan chan error
 
 	// configMu serializes endpoint changes across tabs and Files imports.
 	configMu   sync.Mutex
@@ -80,7 +81,10 @@ func openWorkspace(dir string, useProfileFolder bool, configDir, setupFile strin
 	if err != nil {
 		return nil, err
 	}
-	w := &Workspace{Files: files, setupFile: setupFile, secrets: secrets, request: make(chan struct{}, 1), leases: make(map[string]editLease)}
+	w := &Workspace{
+		Files: files, setupFile: setupFile, secrets: secrets, leases: make(map[string]editLease),
+		request: make(chan struct{}, 1), edits: make(chan struct{}, 1), manual: make(chan chan error),
+	}
 	w.ctx, w.stop = context.WithCancel(context.Background())
 	ready := false
 	defer func() {
@@ -333,6 +337,15 @@ func (w *Workspace) ImportSetup() {
 	}
 }
 
+// Editor writes already update the timeline baseline, so the external-file
+// watcher may not see them as new edits. Coalesce them before syncing.
+func (w *Workspace) NoteSaved() {
+	select {
+	case w.edits <- struct{}{}:
+	default:
+	}
+}
+
 func (w *Workspace) RequestSync() {
 	select {
 	case w.request <- struct{}{}:
@@ -340,33 +353,86 @@ func (w *Workspace) RequestSync() {
 	}
 }
 
+// SyncNow waits for a fresh pass on the same worker as automatic sync.
+// The current pass may have taken its snapshot before the editor flushed.
+func (w *Workspace) SyncNow(ctx context.Context, sharePath string) (string, error) {
+	if sharePath != "" {
+		if err := store.ValidateNotePath(sharePath); err != nil {
+			return "", err
+		}
+	}
+	w.mu.Lock()
+	client := w.client
+	w.mu.Unlock()
+	if client == nil {
+		return "", errors.New("Connect Cloud sync before sharing a note.")
+	}
+	done := make(chan error, 1)
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-w.ctx.Done():
+		return "", w.ctx.Err()
+	case w.manual <- done:
+	}
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case <-w.ctx.Done():
+		return "", w.ctx.Err()
+	case err := <-done:
+		if err != nil || sharePath == "" {
+			return "", err
+		}
+	}
+	revision, err := client.NoteRevision(ctx, sharePath)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.client != client {
+		return "", errors.New("Cloud connection changed. Share again.")
+	}
+	return revision, err
+}
+
 func (w *Workspace) syncWorker() {
 	defer w.workers.Done()
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
+	debounce := time.NewTimer(0)
+	debounce.Stop()
+	defer debounce.Stop()
 	for {
 		select {
 		case <-w.ctx.Done():
 			return
+		case <-w.edits:
+			debounce.Reset(1500 * time.Millisecond)
+			continue
+		case <-debounce.C:
+		case done := <-w.manual:
+			debounce.Stop()
+			done <- w.syncOnce()
+			continue
 		case <-w.request:
 		case <-tick.C:
 		}
+		debounce.Stop()
 		w.syncOnce()
 	}
 }
 
-func (w *Workspace) syncOnce() {
+func (w *Workspace) syncOnce() error {
 	w.mu.Lock()
 	c := w.client
 	if c == nil || w.ctx.Err() != nil {
 		w.mu.Unlock()
-		return
+		return errors.New("Cloud sync is not connected.")
 	}
 	if w.dirtyLocked("") {
 		w.deferred = true
 		w.state.Cloud.Status = "Waiting for pending edits."
 		w.mu.Unlock()
-		return
+		return errors.New("Waiting for pending edits. Try again after saving.")
 	}
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.cancelSync = cancel
@@ -392,11 +458,15 @@ func (w *Workspace) syncOnce() {
 		if err != nil || len(result.Copies) > 0 {
 			w.state.Cloud.Notice = w.state.Cloud.Status
 		}
-		if result.Pulled > 0 || len(result.Copies) > 0 {
-			w.state.Files++
-		}
+	} else {
+		err = errors.New("Sync interrupted by changes. Try again.")
+	}
+	// Some files may have been pulled before the cancellation.
+	if result.Pulled > 0 || len(result.Copies) > 0 {
+		w.state.Files++
 	}
 	w.cancelSync = nil
 	w.mu.Unlock()
 	cancel()
+	return err
 }

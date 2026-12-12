@@ -15,6 +15,7 @@ const macWindowOptions = {
 };
 let window;
 let workspace;
+let quitting = false;
 let stopping = false;
 let stopped = false;
 let hostLost = false;
@@ -108,10 +109,18 @@ async function closeEditor(win) {
   try {
     if (hostLost) throw new Error('The workspace service has stopped.');
     const result = await Promise.race([
-      win.webContents.executeJavaScript("window.muFinishWindow?.() || ''"),
+      win.webContents.executeJavaScript(`(async () => ({
+        error: await window.muFinishWindow?.(), connected: window.muCloudConnected?.()
+      }))()`),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The editor did not respond.')), 10000); }),
     ]);
-    if (result) throw new Error(String(result));
+    if (result.error) throw new Error(String(result.error));
+    // On macOS the close button dismisses the window. Keep the Go worker alive
+    // for synced notebooks so edits from MCP continue to reach disk.
+    if (mac && result.connected && !quitting && !win.isDestroyed()) {
+      win.hide();
+      return;
+    }
   } catch (error) {
     if (!win.isDestroyed()) {
       const { response } = await dialog.showMessageBox(win, {
@@ -119,7 +128,7 @@ async function closeEditor(win) {
         detail: safeDiagnostic(error.message),
         buttons: ['Keep Editing', 'Close Without Saving'], defaultId: 0, cancelId: 0,
       });
-      if (response === 0) return;
+      if (response === 0) { quitting = false; return; }
     }
   } finally {
     clearTimeout(timer);
@@ -188,15 +197,18 @@ function start() {
   app.setPath('userData', userData);
   app.setPath('sessionData', userData);
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
-  app.on('second-instance', () => {
-    if (window) {
+  function restoreWindow() {
+    if (window && !quitting) {
       if (window.isMinimized()) window.restore();
       window.show();
       window.focus();
     }
-  });
+  }
+  app.on('second-instance', restoreWindow);
+  if (mac) app.on('activate', restoreWindow);
   app.on('before-quit', event => {
     if (stopped) return;
+    quitting = true;
     event.preventDefault();
     if (window) window.close();
     else void finishApp();

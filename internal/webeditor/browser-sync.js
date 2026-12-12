@@ -204,6 +204,17 @@ export function createBrowserSync(localRPC) {
     disconnect() {
       return lock(async () => { await set('connection', null); statusText = notice = ''; });
     },
+    share(path) {
+      // Queue a fresh pass even if a background sync is already in progress.
+      return lock(async () => {
+        const config = await get('connection');
+        if (!config) throw Error('Connect Cloud sync before sharing a note.');
+        await perform(config);
+        const remote = await manifest(config);
+        if (remote.id !== config.Workspace) throw Error('The cloud notebook changed. Check Cloud sync.');
+        return remote.notes.get(path);
+      });
+    },
     sync() {
       if (!pending) pending = lock(async () => {
         const config = await get('connection');

@@ -14,6 +14,7 @@ async function openBrowserWorkspace() {
   return async (op, data) => {
     if (op === 'cloud.connect') return sync.connect(data);
     if (op === 'cloud.disconnect') return sync.disconnect();
+    if (op === 'cloud.share') return sync.share(data.path);
     if (op === 'cloud.sync') return sync.sync();
     const result = await browserRPC(op, data);
     if (['store.save', 'store.create', 'store.importMarkdown', 'store.delete', 'store.rename', 'store.finishTitle'].includes(op)) {

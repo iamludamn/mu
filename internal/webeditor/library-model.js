@@ -53,20 +53,24 @@ export function remapPins(pins, from, to) {
   });
 }
 
-// A folder's count matches its recursive note view, including nested folders.
-export function childFolders({folders, folder, allEntries}, pinned) {
+// Use the first note the user would see on opening each folder, including
+// pinned notes and descendants. The incoming notes are already sorted.
+export function childFolders({folders, folder}, pinned, entries) {
   const prefix = folder ? folder + "/" : "";
-  const counts = new Map();
-  for (const {Path} of allEntries) {
-    if (!Path.startsWith(prefix)) continue;
-    const index = Path.indexOf("/", prefix.length);
-    if (index < 0) continue;
-    const path = Path.slice(0, index);
-    counts.set(path, (counts.get(path) || 0) + 1);
+  const children = new Map();
+  for (const path of folders) {
+    if (parentFolder(path) === folder) children.set(path, {path, name:path.slice(prefix.length), count:0});
   }
-  return folders.filter(path => parentFolder(path) === folder)
-    .map(path => ({path, name:path.slice(prefix.length), count:counts.get(path) || 0}))
-    .sort((a, b) => Number(pinned.has(b.path)) - Number(pinned.has(a.path)));
+  if (!children.size) return [];
+  for (const entry of entries) {
+    const end = entry.Path.indexOf("/", prefix.length);
+    if (end < 0) continue;
+    const child = children.get(entry.Path.slice(0, end));
+    if (!child) continue;
+    child.count++;
+    if (!child.cover || (!pinned.has(child.cover.Path) && pinned.has(entry.Path))) child.cover = entry;
+  }
+  return [...children.values()].sort((a, b) => Number(pinned.has(b.path)) - Number(pinned.has(a.path)));
 }
 
 // Check both inline Markdown destinations and reference definitions.

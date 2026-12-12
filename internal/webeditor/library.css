@@ -51,35 +51,8 @@
 .mu-crumbs button:hover { background: var(--mu-hover) }
 .mu-crumbs [aria-current] { color: var(--mu-ink); font-weight: 600 }
 .mu-crumbs span { color: #aaa }
-.mu-folder-grid { margin-bottom: 28px }
-.mu-folder {
-  position: relative; display: flex; align-items: center; min-width: 0; border-radius: 11px;
-  background: #ffffffc9; border: 1px solid #00000012; box-shadow: 0 1px 2px #00000008, 0 3px 10px #00000006;
-}
-.mu-folder-open {
-  display: flex; flex: 1; min-width: 0; align-items: center; gap: 12px; text-align: start;
-  padding: 13px 0 13px 15px; background: none; border: none; border-radius: inherit;
-}
-.mu-folder-info { display: grid; gap: 2px; min-width: 0 }
-.mu-folder-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.mu-folder-info small { color: var(--mu-muted); font-size: 11px }
-.mu-folder-paper {
-  position: relative; flex: none; width: 31px; height: 21px; margin-top: 3px;
-  background: #c4c4c4; border-radius: 0 4px 4px 4px; box-shadow: 0 2px 3px #0001;
-}
-.mu-folder-paper::before {
-  content: ""; position: absolute; left: 0; bottom: 95%; width: 45%; height: 4px;
-  border-radius: 3px 4px 0 0; background: inherit;
-}
-.mu-folder-paper::after {
-  content: ""; position: absolute; inset: 4px 0 0; border-radius: 4px;
-  border: 1px solid #00000014; background: linear-gradient(#f6f6f6, #e5e5e5);
-  box-shadow: 0 -3px 0 -1px white, inset 0 1px #fff; transform-origin: bottom;
-}
-.mu-folder .mu-card-more { margin-inline: 2px 6px; opacity: 0 }
-.mu-folder:is(:hover, :focus-within, :has([aria-expanded=true])) .mu-card-more { opacity: 1 }
 .mu-library .mu-pin { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; stroke-width: 2; transform: rotate(32deg) }
-.mu-library .mu-drop { outline: 2px solid var(--mu-ink); outline-offset: -2px; background: var(--mu-surface) }
+.mu-crumbs button.mu-drop, .mu-drop .mu-folder-open { outline: 2px solid var(--mu-ink); outline-offset: -2px; background: var(--mu-surface) }
 
 /* Leave space for lifted cards without moving the grid away from the wordmark. */
 .mu-notes {
@@ -110,11 +83,11 @@
   font: 600 16px/1.4 "Mu Sans", system-ui, sans-serif; letter-spacing: -.02em;
 }
 .mu-card-grid + .mu-date-heading { margin-top: 36px }
-.mu-folder-grid, .mu-card-grid {
+.mu-card-grid {
   --card-width: 188px; display: grid; gap: 27px;
   grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
 }
-.mu-card, .mu-new-note {
+.mu-folder-open, .mu-card, .mu-new-note {
   position: relative; width: 100%; aspect-ratio: 4 / 5; min-width: 0; overflow: hidden;
   border: 1px solid #00000014; border-radius: 10px; background: var(--mu-surface);
   box-shadow: 0 1px 2px #0000000a, 0 4px 16px #0000000d;
@@ -146,10 +119,11 @@
 }
 .mu-card-open {
   display: flex; flex-direction: column; align-items: stretch; width: 100%; height: 100%; min-height: 0;
-  padding: 16px 16px 14px; background: none; border: 0; border-radius: inherit; text-align: start;
+  padding: 16px 16px 14px; text-align: start;
 }
+.mu-card > .mu-card-open { background: none; border: 0; border-radius: inherit }
 .mu-card-more.mu-icon-button { position: absolute; bottom: 8px; right: 10px; opacity: 0; width: 28px; height: 28px }
-.mu-card:is(:hover, :focus-within, :has([aria-expanded=true])) .mu-card-more { opacity: 1 }
+:is(.mu-card, .mu-folder):is(:hover, :focus-within, :has([aria-expanded=true])) .mu-card-more { opacity: 1 }
 .mu-card-title {
   flex: none; color: var(--mu-ink); font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: -.015em;
   overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
@@ -176,7 +150,7 @@
   border-radius: 3px; display: grid; place-items: center;
 }
 .mu-preview-check:has(svg) { background: var(--accent); border-color: var(--accent); color: var(--mu-action-text) }
-.mu-card .mu-preview-check svg { width: 8px; height: 8px; stroke-width: 3 }
+.mu-card-open .mu-preview-check svg { width: 8px; height: 8px; stroke-width: 3 }
 .mu-preview blockquote { padding-inline-start: .75em; border-inline-start: 2px solid var(--mu-border-strong) }
 .mu-preview pre { white-space: pre-wrap; color: var(--mu-prose); font: 11px/1.6 ui-monospace, monospace }
 .mu-preview table { border-collapse: collapse; font-size: .95em; width: 100% }
@@ -187,12 +161,25 @@
 .mu-preview hr { margin: 1em 0; border: 0; border-top: 1px solid var(--mu-line) }
 .mu-preview img { max-width: 100%; max-height: 96px; border-radius: 4px }
 
+/* Keep the two back pages out of the front page's clipping context. */
+.mu-card-grid:has(.mu-folder) { padding-top: 12px }
+.mu-folder {
+  position: relative; isolation: isolate; min-width: 0; aspect-ratio: 4 / 5;
+  --spread: 4.5deg; --open-spread: 6deg; --rise: -8px;
+}
+.mu-folder::before, .mu-folder::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: #fdfdfd; border: 1px solid #00000020; border-radius: 10px;
+  box-shadow: 0 1px 3px #0000000e, 0 4px 12px #0000000a;
+  transform: translateY(var(--rise)) rotate(var(--spread)) scale(.98);
+}
+.mu-folder::before { transform: translateY(calc(var(--rise) + 3px)) rotate(calc(-1 * var(--spread))) scale(.98) }
+.mu-cover-title {
+  display: block; margin-bottom: .5em; color: var(--mu-prose); font-size: 11px; font-weight: 600;
+}
 @container notes (width < 620px) {
-  .mu-folder-grid, .mu-card-grid { --card-width: 156px; gap: 16px }
-  .mu-folder-open { gap: 8px; padding-left: 10px }
-  .mu-folder-paper { width: 25px; height: 18px }
-  .mu-folder .mu-card-more { margin-inline: 0 }
-  .mu-folder-grid { margin-bottom: 20px }
+  .mu-card-grid { --card-width: 156px; gap: 16px }
+  .mu-folder { --spread: 3deg; --open-spread: 4deg; --rise: -6px }
   .mu-date-heading { font-size: 15px; margin-bottom: 10px }
   .mu-card-grid + .mu-date-heading { margin-top: 28px }
   .mu-card-open { padding: 14px 13px 12px }
@@ -222,31 +209,31 @@
   .mu-notes { flex: none; overflow: visible }
 }
 @media (pointer: coarse) {
-  .mu-folder .mu-card-more { opacity: 1 }
   .mu-crumbs button { min-height: 44px }
   .mu-search { height: 44px }
   .mu-library .mu-search input { font-size: 16px }
-  .mu-card .mu-card-more { opacity: 1; bottom: 0; right: 0 }
+  :is(.mu-card, .mu-folder) .mu-card-more { opacity: 1; bottom: 0; right: 0 }
   .mu-card-stamp { margin-right: 32px }
 }
 @media (hover: hover) {
-  .mu-folder:hover, .mu-card:hover, .mu-library .mu-new-note:hover {
+  .mu-folder:hover .mu-folder-open, .mu-card:hover, .mu-library .mu-new-note:hover {
     border-color: #00000024; box-shadow: var(--library-lift);
   }
   .mu-library .mu-new-note:hover { color: var(--mu-ink) }
 }
-.mu-card:focus-within, .mu-library .mu-new-note:focus-visible { box-shadow: var(--library-lift) }
+.mu-folder:focus-within .mu-folder-open, .mu-card:focus-within, .mu-library .mu-new-note:focus-visible { box-shadow: var(--library-lift) }
 @media (prefers-reduced-motion: no-preference) {
   .mu-notes { animation: mu-library-in 250ms var(--mu-ease) }
   @keyframes mu-library-in { from { transform: translateY(6px) } }
-  .mu-folder-paper::after { transition: transform 200ms var(--mu-ease) }
-  .mu-folder:is(:hover, .mu-drop) .mu-folder-paper::after { transform: perspective(50px) rotateX(-24deg) }
-  .mu-folder, .mu-card, .mu-search, .mu-library .mu-new-note {
+  .mu-folder::before, .mu-folder::after { transition: transform 260ms var(--mu-ease) }
+  .mu-folder:is(.mu-drop, :has(:focus-visible)) { --spread: var(--open-spread); --rise: -10px }
+  .mu-folder, .mu-folder-open, .mu-card, .mu-search, .mu-library .mu-new-note {
     transition: transform 220ms var(--mu-ease), box-shadow 220ms var(--mu-ease), border-color 160ms ease, background-color 160ms ease;
   }
   .mu-new-note::before { transition: filter 220ms var(--mu-ease) }
   .mu-library .mu-new-note svg { transition: color 180ms ease, transform 220ms var(--mu-ease) }
   @media (hover: hover) {
+    .mu-folder:hover { --spread: var(--open-spread); --rise: -10px }
     .mu-notes :is(.mu-folder, .mu-card, .mu-new-note):hover { transform: translateY(-3px) }
     .mu-library .mu-new-note:hover svg { transform: scale(1.08) }
   }

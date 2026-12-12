@@ -203,21 +203,26 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       element.querySelectorAll(".mu-drop").forEach(el => el.classList.remove("mu-drop"));
     });
     if (pinned.has(path)) {
-      button.setAttribute("aria-description", "Pinned");
+      const description = button.getAttribute("aria-description");
+      button.setAttribute("aria-description", description ? "Pinned, " + description : "Pinned");
       const pin = icon("pin");
       pin.classList.add("mu-pin");
-      button.querySelector(isFolder ? ".mu-folder-name" : ".mu-card-stamp").prepend(pin);
+      button.querySelector(".mu-card-stamp").prepend(pin);
     }
     card.append(button, extra);
   }
 
-  function folderCard({path, name, count}) {
+  function folderCard({path, name, count, cover}) {
     const card = node("article", "mu-folder");
     const button = actionButton(path, null, () => enter(path));
-    button.className = "mu-folder-open";
-    const info = node("span", "mu-folder-info");
-    info.append(node("strong", "mu-folder-name", name), node("small", "", count === 1 ? "1 note" : count + " notes"));
-    button.replaceChildren(node("span", "mu-folder-paper"), info);
+    button.className = "mu-card-open mu-folder-open";
+    const title = node("strong", "mu-card-title", name);
+    const stamp = node("span", "mu-card-stamp", count === 1 ? "1 note" : count + " notes");
+    const preview = notePreview(cover);
+    if (cover && noteTitle(cover) !== name) preview.prepend(node("strong", "mu-cover-title", noteTitle(cover)));
+    button.replaceChildren(title, preview, stamp);
+    button.title = path + " · " + stamp.textContent;
+    button.setAttribute("aria-description", stamp.textContent);
     attachActions(card, button, path, true);
     dropTarget(card, path);
     return card;
@@ -240,6 +245,15 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     }
   }, {root:notes, rootMargin:"160px"});
 
+  function notePreview(entry) {
+    const preview = node("span", "mu-preview");
+    if (entry?.Preview) {
+      pending.set(preview, entry);
+      observer.observe(preview);
+    } else preview.textContent = entry?.Excerpt || "";
+    return preview;
+  }
+
   function noteCard(entry, stamp, detail) {
     const card = node("article", "mu-card");
     const button = actionButton(entry.Path, null, () => run("open", entry.Path));
@@ -248,13 +262,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     const time = node("time", "mu-card-stamp", stamp + (detail ? " · " + detail : ""));
     time.dateTime = entry.Modified;
     time.title = "Updated " + time.textContent;
-    const preview = node("span", "mu-preview");
-    if (entry.Preview) {
-      pending.set(preview, entry);
-      observer.observe(preview);
-    } else preview.textContent = entry.Excerpt || "";
-    button.replaceChildren(title, preview, time);
-
+    button.replaceChildren(title, notePreview(entry), time);
     attachActions(card, button, entry.Path, false);
     return card;
   }
@@ -277,14 +285,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     observer.disconnect();
     dragged = null;
     const content = document.createDocumentFragment();
-    if (!model.query.trim()) {
-      const folders = childFolders(model, pinned);
-      if (folders.length) {
-        const grid = node("div", "mu-folder-grid");
-        for (const child of folders) grid.append(folderCard(child));
-        content.append(grid);
-      }
-    }
+    const folders = model.query.trim() ? [] : childFolders(model, pinned, entries);
     if (!entries.length && model.query.trim()) content.append(node("p", "mu-empty", "No matching notes"));
     const names = new Set(), duplicates = new Set();
     for (const entry of entries) {
@@ -292,11 +293,19 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       if (names.has(title)) duplicates.add(title);
       names.add(title);
     }
+    const groups = [...noteGroups(entries, byDate, new Date(), pinned)];
+    // Keep stacks outside date and pin headings, but let ungrouped notes
+    // flow alongside them. The create tile always occupies the first slot.
+    if (folders.length && groups[0][0]) groups.splice(0, entries.length ? 0 : 1, ["", []]);
     let first = true;
-    for (const [heading, members] of noteGroups(entries, byDate, new Date(), pinned)) {
+    for (const [heading, members] of groups) {
       if (heading || !first) content.append(node("h2", "mu-date-heading", heading || "Notes"));
       const grid = node("div", "mu-card-grid");
-      if (first) { grid.append(newNote); first = false; }
+      if (first) {
+        grid.append(newNote);
+        for (const child of folders) grid.append(folderCard(child));
+        first = false;
+      }
       for (const {entry, stamp} of members) {
         const parent = parentFolder(entry.Path);
         let detail = parent === model.folder ? "" : parent;

@@ -187,6 +187,21 @@ async function checkLibrary(browser, origin) {
     assert.ok(await note.isVisible() && !await sample.isVisible());
     await clear.tap();
     await sample.waitFor();
+    const stack = button('设计');
+    await stack.locator('.mu-preview-check').waitFor();
+    assert.equal(await stack.locator('.mu-card-title').innerText(), '设计');
+    assert.equal(await stack.locator('.mu-cover-title').innerText(), 'Review');
+    assert.equal(await stack.locator('.mu-card-stamp').innerText(), '1 note');
+    const cover = await stack.boundingBox(), paper = await page.locator('.mu-card').filter({has:note}).boundingBox();
+    assert.ok(Math.abs(cover.width - paper.width) < 1 && Math.abs(cover.height - paper.height) < 1,
+      'The folder cover and note use the same card dimensions');
+    assert.ok(await stack.evaluate(el => {
+      const stack = el.parentElement;
+      const layers = ['::before', '::after'].map(layer => getComputedStyle(stack, layer));
+      return getComputedStyle(stack).overflow === 'visible' &&
+        layers.every(style => style.content !== 'none' && style.pointerEvents === 'none') &&
+        layers[0].transform !== layers[1].transform;
+    }), 'Both back pages are distinct, unclipped and let the cover handle input');
     const pin = async (path, label = 'Pin') => {
       await button(path + ' actions').tap();
       await item(label).tap();
@@ -213,6 +228,8 @@ async function checkLibrary(browser, origin) {
     await item('Move to').tap();
     await item('Library root').tap();
     await button('Review.md').locator('.mu-pin').waitFor();
+    assert.equal(await button('设计组').locator('.mu-card-stamp').innerText(), '0 notes');
+    assert.equal(await button('设计组').locator('.mu-preview').innerText(), '');
     await button('Review.md actions').tap();
     await item('Move to').tap();
     await item('设计组').tap();

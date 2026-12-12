@@ -9,7 +9,7 @@ const { startWorkspace, workspaceDir } = require('./helper.cjs');
 
 // A hidden window still gets Chromium compositor frames for the CodeMirror editor.
 // The activation policy keeps the process out of the Dock and prevents focus.
-async function checkStartup(configureSession, macWindowOptions) {
+async function checkStartup(configureSession, macWindowOptions, closeEditor) {
   app.setActivationPolicy('prohibited');
   const home = process.env.MU_STARTUP_CHECK_HOME;
   if (!home || process.env.HOME !== home || process.env.CFFIXED_USER_HOME !== home ||
@@ -35,10 +35,11 @@ async function checkStartup(configureSession, macWindowOptions) {
       show: false, focusable: false, paintWhenInitiallyHidden: true,
       width: 900, height: 700,
       webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true,
-        ...macWindowOptions.webPreferences, backgroundThrottling: false },
+        ...macWindowOptions.webPreferences, preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: false },
     });
     const contents = win.webContents;
-    configureSession(contents, url);
+    const launches = [];
+    configureSession(contents, url, async target => { launches.push(target); });
     await win.loadURL(url);
     await waitFor(contents, '!!document.querySelector(\'.cm-content[contenteditable="true"] .cm-line:last-child\') && typeof window.muFinishWindow === "function"');
     if (app.commandLine.hasSwitch('mu-capture-toolbar')) {
@@ -49,11 +50,15 @@ async function checkStartup(configureSession, macWindowOptions) {
     try {
       await checkEditing(contents);
       await checkToolbar(win);
-      await checkNewNote(contents);
+      await checkLaunch(contents, launches, url + '#library');
+      await checkNewNote(contents, launches, url);
       await checkLibrary(contents);
     } finally {
       contents.debugger.detach();
     }
+    await closeEditor(win);
+    if (win.isDestroyed()) throw Error('Closing the window stopped the browser workspace.');
+    console.log('PASS packaged browser button, shortcut, note handoff and background workspace');
   } finally {
     await workspace.stop();
     if (win && !win.isDestroyed()) win.destroy();
@@ -234,12 +239,48 @@ async function checkToolbar(win) {
   await waitFor(contents, 'document.querySelector(\'input[type="search"]\')?.checkVisibility()');
 }
 
-async function checkNewNote(contents) {
+async function checkLaunch(contents, launches, expected, shortcut = false) {
+  if (shortcut) await key(contents, 'b', 66, 4 | 8);
+  else await contents.executeJavaScript(`[...document.querySelectorAll('[aria-label="Open in browser"]')]
+    .find(button => button.checkVisibility()).click()`);
+  const deadline = Date.now() + 3000;
+  while (!launches.length && Date.now() < deadline) await delay(30);
+  if (launches.length !== 1 || launches.shift() !== expected) throw Error('Unexpected browser destination.');
+}
+
+// Exercise the actual destination without launching the user's default browser.
+async function checkBrowser(target) {
+  const tab = new BrowserWindow({
+    show: false, focusable: false, width: 900, height: 700,
+    webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false },
+  });
+  try {
+    await tab.loadURL(target);
+    await waitFor(tab.webContents, `document.querySelector('.cm-content')?.innerText.includes('正文。')`);
+    const flat = await tab.webContents.executeJavaScript(`(() => {
+      const sheet = document.querySelector('.mu-sheet');
+      const {width, height} = sheet.getBoundingClientRect();
+      const style = getComputedStyle(sheet);
+      return width === innerWidth && height === innerHeight && style.boxShadow === 'none' &&
+        style.borderTopWidth === '0px' && style.borderRadius === '0px' &&
+        !document.querySelector('[aria-label="Open in browser"]');
+    })()`);
+    if (!flat) throw Error('Expected an edge-to-edge browser editor.');
+  } finally {
+    tab.destroy();
+  }
+}
+
+async function checkNewNote(contents, launches, url) {
   await key(contents, 'n', 78, 4);
   await waitFor(contents, 'document.activeElement?.matches(".cm-content") && document.activeElement.checkVisibility()');
   await contents.debugger.sendCommand('Input.insertText', { text: '根目录新笔记' });
   await key(contents, 'Enter', 13, 0, '\r');
   await contents.debugger.sendCommand('Input.insertText', { text: '正文。' });
+  const target = url + '#note=' + encodeURIComponent('根目录新笔记.md');
+  await checkLaunch(contents, launches, target);
+  await checkBrowser(target);
+  await checkLaunch(contents, launches, target, true);
   await key(contents, 's', 83, 4);
   // Finish the actual pending navigation/save (including the untitled rename)
   // before the outer test shuts the isolated workspace down.

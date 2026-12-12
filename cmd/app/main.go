@@ -75,16 +75,17 @@ func run(dir string, useProfileFolder bool, mode clientMode, listen string) erro
 		}
 		width, height := paperWindowSize(area)
 		waylandHint := runtime.GOOS == "linux" && os.Getenv("WAYLAND_DISPLAY") != ""
-		origin, _ := url.Parse(host.URL)
+		nativeURL := host.URL + "?native"
+		origin, _ := url.Parse(nativeURL)
 		window := mygo.NewWindow(mygo.WindowOptions{
 			TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 44, TrafficLightPosition: &mygo.Point{X: 16, Y: 18},
 			Page:  mygo.PageOptions{TrustedOrigins: []string{origin.Scheme + "://" + origin.Host}},
 			Title: "Mu", Width: width, Height: height, MinWidth: min(440, width), MinHeight: min(360, height),
 			DisableResize: waylandHint, AutoHideMenuBar: true,
-			BackgroundColor: "#F1F1F1", URL: host.URL,
+			BackgroundColor: "#F1F1F1", URL: nativeURL,
 		})
 		window.Page().OnWillNavigate(func(e *mygo.NavigateEvent) {
-			if strings.SplitN(e.URL, "#", 2)[0] != host.URL {
+			if strings.SplitN(e.URL, "#", 2)[0] != nativeURL {
 				e.PreventDefault()
 			}
 		})

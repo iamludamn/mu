@@ -367,6 +367,9 @@ async function checkLibrary(browser, origin) {
     assert.equal(await button('设计组/Links.md').count(), 0);
     await folder.tap();
     await button('设计组/Links.md').waitFor();
+    assert.equal(new URL(page.url()).hash, '#folder=' + encodeURIComponent('设计组'));
+    await page.reload();
+    await button('设计组/Links.md').waitFor();
     await page.keyboard.press('Control+Shift+n');
     await page.getByLabel('Relative path').fill('v2');
     await button('Create').tap();
@@ -394,6 +397,8 @@ async function checkLibrary(browser, origin) {
     const picker = page.getByRole('menu', {name:'Switch notes'});
     await switcher.tap();
     await picker.waitFor();
+    assert.equal(await button('Open in browser').count(), 0);
+    assert.deepEqual(await page.locator('.mu-sheet').boundingBox(), {x:0, y:0, width:1440, height:820});
     const paperColumn = await page.locator('.mu-editor-parent .cm-content').boundingBox();
     const popover = await picker.boundingBox();
     assert.ok(popover.x + popover.width < paperColumn.x, 'Wide picker leaves the writing column clear');

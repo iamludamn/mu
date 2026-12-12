@@ -1,6 +1,6 @@
 import {GFM, parser} from "@lezer/markdown";
 import wordmark from "../../assets/wordmark.svg";
-import {actionButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
+import {actionButton, browserButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
 import {childFolders, dateInfo, noteGroups, parentFolder, visibleNotes} from "./library-model.js";
 import {folderMotion} from "./library-motion.js";
 import "./library.css";
@@ -71,6 +71,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   const settings = actionButton("Settings", "settings", () => settingsMenu(settings));
   settings.setAttribute("aria-haspopup", "menu");
   const utilities = node("div", "mu-library-utilities");
+  if (actions.openBrowser) utilities.append(browserButton(run));
   if (actions.cloud) utilities.append(cloud);
   utilities.append(settings);
 

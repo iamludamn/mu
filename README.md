@@ -40,7 +40,9 @@ npm --prefix desktop start -- --dir "$HOME/Documents/Notes"
 
 ### Open a desktop notes folder in a browser
 
-Start the same workspace service and open the private local URL it prints. The URL is valid while that process is running. The editor, fonts and notes are available offline. Close any other Mu process that owns the same folder before starting a second service.
+Click **Open in browser** in the upper-right toolbar or press **⌘⇧B** on Mac (**Ctrl+Shift+B** on other desktop platforms). Mu saves the active note and opens it in your default browser. From the library, it opens the current folder. Both views edit the same files, even offline. On Mac you can close the window and keep editing in the browser. Quitting Mu with **⌘Q** stops the service. The private address grants access to this workspace and changes on restart. Do not share it.
+
+For command-line use, start the same workspace service and open the private local URL it prints. The URL is valid while that process is running. The editor, fonts and notes are available offline. Close any other Mu process that owns the same folder before starting a second service.
 
 ```sh
 python3 scripts/patch-mygo.py

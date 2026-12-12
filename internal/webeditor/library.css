@@ -4,6 +4,15 @@
   --library-lift: 0 2px 4px #0000000a, 0 10px 24px -4px #00000017;
   background: linear-gradient(var(--library-top), var(--library-bottom));
 }
+/* A single quiet field behind the browser grid. Keep depth for folders and hover. */
+:root[data-browser-view] .mu-library {
+  --library-top: var(--mu-canvas); --library-bottom: var(--mu-canvas);
+  --card-shadow: 0 1px 3px #00000008;
+  --library-lift: 0 2px 4px #00000008, 0 8px 18px -4px #00000012;
+}
+:root[data-browser-view] .mu-search:not(:hover, :focus-within) {
+  background: #00000009; border-color: transparent; box-shadow: none;
+}
 .mu-library-top { flex: none; height: max(28px, var(--mygo-titlebar-height, 0px)) }
 .mu-library-body {
   position: relative; container: library / size; display: flex; flex: 1; flex-direction: column;
@@ -103,7 +112,7 @@
 .mu-folder-page, .mu-card, .mu-new-note {
   position: relative; width: 100%; aspect-ratio: 4 / 5; min-width: 0; overflow: hidden;
   border: 1px solid #00000014; border-radius: 10px; background: var(--mu-surface);
-  box-shadow: 0 1px 2px #0000000a, 0 4px 16px #0000000d;
+  box-shadow: var(--card-shadow, 0 1px 2px #0000000a, 0 4px 16px #0000000d);
 }
 .mu-card { content-visibility: auto }
 .mu-library .mu-new-note {
@@ -209,6 +218,10 @@
   .mu-card-stamp { margin-top: 8px }
   .mu-card-more.mu-icon-button { bottom: 6px; right: 6px }
   .mu-preview { margin-top: 10px }
+}
+@container library (620px <= width < 740px) {
+  .mu-library-tools:has(.mu-open-browser) { gap: 6px }
+  .mu-library-tools:has(.mu-open-browser) .mu-icon-button { width: 30px }
 }
 @container library (width < 620px) {
   .mu-library-body > * { --gutter: 16px }

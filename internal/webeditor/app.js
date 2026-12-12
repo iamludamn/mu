@@ -15,7 +15,11 @@ async function start() {
   if (browserNotebook && !globalThis.isSecureContext) {
     throw Error('Open Mu over HTTPS or on localhost to use browser storage and cloud sync.');
   }
-  startupGeometry();
+  // A browser tab can use either IndexedDB or the desktop workspace service.
+  // Keep presentation and navigation independent of the storage backend.
+  const browserView = browserNotebook || (!window.muDesktop && location.search !== '?native');
+  document.documentElement.toggleAttribute('data-browser-view', browserView);
+  if (!browserView) startupGeometry();
   const boot = await rpc('workspace.open');
   const recovery = await createRecovery(boot.Directory, rpc, globalThis, {beacon:!browserNotebook});
   const recovered = await recovery.restore();
@@ -26,14 +30,20 @@ async function start() {
   const catalog = new Catalog();
   await catalog.refresh();
   const noteHash = path => path ? '#note=' + encodeURIComponent(path) : '#library';
-  const linkedPath = () => new URLSearchParams(location.hash.slice(1)).get('note');
-  if (browserNotebook && location.hash) {
-    const path = linkedPath();
-    if (path && !catalog.entries.has(path) && boot.State.Cloud.Connected) {
+  const linkedPath = key => new URLSearchParams(location.hash.slice(1)).get(key);
+  const linkedFolder = () => {
+    const folder = linkedPath('folder');
+    return catalog.entries.get(folder)?.Dir ? folder : '';
+  };
+  let initialFolder = '';
+  if (browserView && location.hash) {
+    const path = linkedPath('note');
+    if (browserNotebook && path && !catalog.entries.has(path) && boot.State.Cloud.Connected) {
       try { await rpc('cloud.sync'); await catalog.refresh(); }
       catch (error) { recovered.push(error.message); }
     }
     session.home = !path || !catalog.entries.has(path) || catalog.entries.get(path).Dir;
+    initialFolder = session.home ? linkedFolder() : parentFolder(path);
     if (!session.home) session.current = path;
     else if (path) recovered.push('Note not found in this browser notebook: ' + path);
   }
@@ -43,7 +53,7 @@ async function start() {
   }
   const initialText = !session.home && session.current && catalog.entries.has(session.current)
     ? await rpc('store.read', {path:session.current}) : undefined;
-  const model = {session, home: true, current: '', folder: '', query: '', collabOpen: false, reviewing: false,
+  const model = {session, home: true, current: '', folder: initialFolder, query: '', collabOpen: false, reviewing: false,
     unreadAgent: false, rootName: boot.Directory.split('/').filter(Boolean).at(-1) || '/', headings: []};
   let note, collab, timer, frozen = '', lastContext = '', seq = 0;
   let fileRevision = boot.State.Files, navigation = Promise.resolve(), busy = false;
@@ -63,7 +73,11 @@ async function start() {
       bind(entry.Path, '# ');
       await updateSession();
     }),
-    search(query, folder) { Object.assign(model, {query, folder}); render(); },
+    search(query, folder) {
+      Object.assign(model, {query, folder});
+      if (model.home) updateRoute('pushState');
+      render();
+    },
     async setSession(patch) {
       if (patch.sidebarOpen && model.collabOpen) collab.toggle(false);
       Object.assign(session, patch);
@@ -166,6 +180,14 @@ async function start() {
     }),
     retry: () => save(),
   };
+  if (window.muDesktop) {
+    actions.openBrowser = () => navigate(async () => {
+      if (model.home) return window.muDesktop.openBrowser('folder', model.folder);
+      await finish();
+      if (!note || model.conflict) throw Error('Save the note before opening it in a browser.');
+      await window.muDesktop.openBrowser('note', note.path);
+    });
+  }
   if (browserNotebook) {
     actions.importMarkdown = (files, folder) => navigate(async () => {
       await finish();
@@ -207,8 +229,10 @@ async function start() {
     return rpc('workspace.edit', {...edit, Client:client, Seq:++seq}).catch(() => { lastContext = ''; });
   }
   function updateRoute(method) {
-    if (!browserNotebook) return;
-    const hash = noteHash(model.home ? '' : model.current);
+    if (!browserView) return;
+    const hash = model.home && model.folder ? '#folder=' + encodeURIComponent(model.folder)
+      : noteHash(model.home ? '' : model.current);
+    document.title = model.home ? 'Mu' : model.current.split('/').pop().replace(/\.md$/i, '') + ' · Mu';
     if (location.hash !== hash) history[method](null, '', hash);
   }
   function navigate(operation, method = 'pushState') {
@@ -313,7 +337,7 @@ async function start() {
       session.pinned = remapPins(session.pinned, old, path);
       draft.path = path;
       if (note === draft) model.current = path;
-      if (browserNotebook && location.hash === noteHash(old)) updateRoute('replaceState');
+      if (browserView && location.hash === noteHash(old)) updateRoute('replaceState');
       await rpc('timeline.rename', {Path:old,To:path});
       await catalog.refresh(); collab.noteChanged(); render(); editContext();
       await updateSession();
@@ -371,11 +395,17 @@ async function start() {
   if (browserNotebook) {
     void rpc('cloud.sync').catch(() => {}); // Use cached notes while the cloud is offline.
     navigator.serviceWorker?.register('./sw.js').catch(() => {});
+  }
+  if (browserView) {
     updateRoute('replaceState');
     window.addEventListener('hashchange', () => {
-      const target = linkedPath();
+      const target = linkedPath('note');
       void navigate(async () => {
-        if (!target) return goHome();
+        if (!target) {
+          model.folder = linkedFolder();
+          model.query = '';
+          return goHome();
+        }
         await catalog.refresh();
         if (catalog.entries.has(target) && !catalog.entries.get(target).Dir) return openNote(target);
         await goHome();
@@ -416,6 +446,7 @@ async function start() {
         }
       }
     }
+    if (delta.Removed?.length) updateRoute('replaceState');
     fileRevision = state.Files;
     render();
   }
@@ -452,6 +483,10 @@ async function start() {
   });
   window.addEventListener('blur', () => void attempt(save));
   window.muMenuAction = action => {
+    if (action === 'browser' && actions.openBrowser) {
+      if (!document.querySelector('dialog[open]')) void attempt(actions.openBrowser);
+      return;
+    }
     if (action === 'new') { void attempt(() => actions.newNote()); return; }
     if (action === 'save') { void attempt(() => navigate(finish)); return; }
     if (note?.view.hasFocus && {undo,redo,selectAll}[action]) { ({undo,redo,selectAll})[action](note.view); return; }
@@ -461,10 +496,11 @@ async function start() {
     if (!(event.metaKey || event.ctrlKey) || event.altKey || event.isComposing) return;
     const key = event.key.toLowerCase();
     if (key === 'k' && !event.shiftKey) shell.openPalette();
+    else if (key === 'b' && event.shiftKey && actions.openBrowser) window.muMenuAction('browser');
     else if (key === 's' && !event.shiftKey) window.muMenuAction('save');
     else if (key === 'n' && event.shiftKey && model.home && !document.querySelector('dialog[open]')) shell.newFolder();
     else if (key === 'n' && !event.shiftKey) window.muMenuAction('new');
-    else if (key === '[' && !event.shiftKey && !browserNotebook) {
+    else if (key === '[' && !event.shiftKey && !browserView) {
       if (model.home) actions.search('', parentFolder(model.folder));
       else void attempt(actions.home);
     }

@@ -20,6 +20,7 @@ let stopping = false;
 let stopped = false;
 let hostLost = false;
 let checkingClose = false;
+let browserOpened = false;
 let exitCode = 0;
 
 function windowBounds(area) {
@@ -28,14 +29,28 @@ function windowBounds(area) {
   return { width, height, minWidth: Math.min(440, width), minHeight: Math.min(360, height) };
 }
 
-function configureSession(contents, url) {
+function configureSession(contents, url, openBrowser = target => shell.openExternal(target)) {
   // Tahoe rounds standard AppKit windows to 16pt. Let the inset paper share
-  // that center; full-screen and browser layouts use the notebook radius.
+  // that center; full-screen windows use the notebook radius.
   if (mac && Number.parseInt(process.getSystemVersion(), 10) >= 26) {
     contents.on('dom-ready', () => contents.insertCSS(':root { --mu-window-radius: 16px }').catch(() => {}));
   }
   const origin = new URL(url).origin;
   const isPage = raw => typeof raw === 'string' && raw.split('#', 1)[0] === url;
+  contents.ipc.handle('mu:open-browser', async (event, kind, path) => {
+    if (event.senderFrame !== contents.mainFrame || !isPage(contents.getURL()) ||
+        !['note', 'folder'].includes(kind) || typeof path !== 'string') {
+      throw Error('Invalid notebook location.');
+    }
+    // The host's per-launch capability must stay on this exact loopback URL.
+    const fragment = path ? kind + '=' + encodeURIComponent(path) : 'library';
+    try {
+      await openBrowser(url + '#' + fragment);
+      browserOpened = true;
+    } catch {
+      throw Error('Could not open Mu in the default browser.');
+    }
+  });
   const clipboard = (sender, permission) => sender === contents && isPage(sender.getURL()) &&
     ['clipboard-read', 'clipboard-sanitized-write', 'clipboard-write'].includes(permission);
   contents.session.setPermissionCheckHandler((sender, permission, requestingOrigin) =>
@@ -75,6 +90,7 @@ function setMenu() {
     label, accelerator, click: () => runInEditor('window.muAdjustZoom?.(' + step + ')'),
   });
   const file = [editorItem('New Note', 'CmdOrCtrl+N', 'new'), editorItem('Save', 'CmdOrCtrl+S', 'save'),
+    editorItem('Open in Browser', 'CmdOrCtrl+Shift+B', 'browser'),
     { type: 'separator' }, { role: 'close', accelerator: 'CmdOrCtrl+W' }];
   if (!mac) file.push({ role: 'quit', accelerator: 'Ctrl+Q' });
   const menu = [
@@ -115,9 +131,8 @@ async function closeEditor(win) {
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The editor did not respond.')), 10000); }),
     ]);
     if (result.error) throw new Error(String(result.error));
-    // On macOS the close button dismisses the window. Keep the Go worker alive
-    // for synced notebooks so edits from MCP continue to reach disk.
-    if (mac && result.connected && !quitting && !win.isDestroyed()) {
+    // Browser tabs and cloud sync both need the worker after the window closes.
+    if (mac && (result.connected || browserOpened) && !quitting && !win.isDestroyed()) {
       win.hide();
       return;
     }
@@ -150,7 +165,7 @@ async function openWorkspace(dir) {
     title: 'Mu', show: false, backgroundColor: '#ffffff', autoHideMenuBar: true,
     ...windowBounds(screen.getPrimaryDisplay().workAreaSize),
     ...(mac ? macWindowOptions : { icon }),
-    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
+    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.cjs') },
   });
   window = win;
   configureSession(win.webContents, url);
@@ -230,7 +245,7 @@ function failStartup(error) {
 }
 
 if (mac && app.commandLine.hasSwitch('mu-check-startup')) {
-  require('./check-startup.cjs').checkStartup(configureSession, macWindowOptions).then(
+  require('./check-startup.cjs').checkStartup(configureSession, macWindowOptions, closeEditor).then(
     () => app.exit(0),
     error => { console.error('Mu startup check:', safeDiagnostic(error.message)); app.exit(1); },
   );

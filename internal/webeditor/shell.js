@@ -1,5 +1,5 @@
 import "./shell.css";
-import {actionButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
+import {actionButton, browserButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
 import {dateInfo, parentFolder} from "./library-model.js";
 import {createLibrary} from "./library.js";
 
@@ -83,7 +83,9 @@ export function createShell(root, actions) {
   commands.title += " (" + shortcut("K") + ")";
   const separator = node("span", "mu-note-separator", "/");
   separator.setAttribute("aria-hidden", "true");
-  nav.append(back, separator, title, node("span", "mu-spacer mu-drag"), done, commands, events, share);
+  nav.append(back, separator, title, node("span", "mu-spacer mu-drag"), done, commands);
+  if (actions.openBrowser) nav.append(browserButton(run));
+  nav.append(events, share);
   const conflict = node("section", "mu-save-conflict");
   conflict.setAttribute("aria-label", "Save conflict"); conflict.hidden = true;
   const conflictText = node("p", "", "The note on disk has changed.");
@@ -479,6 +481,7 @@ export function createShell(root, actions) {
           add("Format CJK spacing", "", () => run("formatCJK"), "compose", "中英文空格 排版 格式化");
         }
         add("Keyboard sound", (model.session.keySound || "Off") + " ›", openSounds, "settings", "键盘声 音效");
+        if (actions.openBrowser) add("Open in browser", shortcut("⇧B"), () => run("openBrowser"), "browser", "浏览器打开");
         if (actions.cloud) add("Cloud sync", "", () => run("cloud"), "cloud", "settings");
       }
       if (soundPage || query) for (const name of sounds) {

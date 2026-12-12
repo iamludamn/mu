@@ -8,6 +8,7 @@ const marks = {
   copy: "M10 13a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-5.7-5.7l-1.7 1.7M14 11a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 5.7 5.7l1.7-1.7",
   down: "m6 10 6 6 6-6", close: "m6 6 12 12M6 18 18 6", check: "m4 12 5 5L20 6",
   timeline: "M5.5 5h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM14 5v14", search: "M15 15l5 5M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0",
+  browser: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM3 9h18M6 6.5h.1M9 6.5h.1",
   cloud: "M6.5 18a4.5 4.5 0 0 1-.2-9 6 6 0 0 1 11.6 1A4 4 0 0 1 18 18Z",
   sort: "M3 5h11M3 11h8M3 17h5M17.5 5v14M14 15.5l3.5 3.5 3.5-3.5",
   keyboard: "M4 3h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM6 7h.1M10 7h.1M14 7h.1M18 7h.1M8 11h8m-7 7 3 3 3-3",
@@ -44,6 +45,13 @@ export function actionButton(label, image, onClick) {
   if (onClick) button.addEventListener("click", onClick);
   return button;
 }
+export function browserButton(run) {
+  const button = actionButton("Open in browser", "browser", () => run("openBrowser"));
+  button.classList.add("mu-open-browser");
+  button.title += " (" + shortcut("⇧B") + ")";
+  return button;
+}
+
 export function noteTitle(entry) {
   return entry.Title || entry.IndexedTitle || entry.Path.split("/").at(-1).replace(/\.md$/i, "");
 }

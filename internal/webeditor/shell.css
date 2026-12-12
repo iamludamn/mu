@@ -257,6 +257,19 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
   background:var(--mu-soft); border-bottom:1px solid var(--mu-line);
 }
 .mu-notice span {min-width:0;flex:1}
+/* The browser already frames the document. Only divide open side panels. */
+:root[data-browser-view] .mu-workspace {
+  --sheet-inset:0px; --mu-shell:var(--mu-canvas); --nav-height:52px;
+  background:var(--mu-shell);
+}
+:root[data-browser-view] .mu-workspace::before { content:none }
+:root[data-browser-view] .mu-sheet { border:0; border-radius:0; box-shadow:none }
+:root[data-browser-view] .mu-note-nav {
+  min-height:var(--nav-height); padding-inline:clamp(8px,2vw,24px); border-bottom:0;
+}
+:root[data-browser-view] .mu-outline { border-inline-end:1px solid var(--mu-line) }
+:root[data-browser-view] .mu-timeline-parent { border-inline-start:1px solid var(--mu-line) }
+:root[data-browser-view] .mu-slide-over :is(.mu-timeline-parent,.mu-timeline-scrim) { top:var(--nav-height) }
 :root[data-window-controls] .mu-sheet {
   /* The 4pt paper inset shares the center of the native window corner. */
   top:4px;

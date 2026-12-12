@@ -283,7 +283,12 @@ func (s *Store) save(name, previous, text string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	if current != previous && current != text {
+	// Autosave, recovery and a page dismissal can deliver the same edit.
+	// A retry must not replace the file, move its date or fire write hooks.
+	if current == text {
+		return info.ModTime(), nil
+	}
+	if current != previous {
 		return time.Time{}, ErrConflict
 	}
 	if err := s.root.Rename(tmp, name); err != nil {

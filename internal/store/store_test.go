@@ -38,6 +38,29 @@ func read(t *testing.T, s *Store, name string) string {
 	return text
 }
 
+func TestSaveRetryKeepsOriginalFile(t *testing.T) {
+	s := workspace(t)
+	const path = "草稿.md"
+	must(t, s.Create(path, "old"))
+	stamp, err := s.Save(path, "old", "latest")
+	must(t, err)
+	before, err := s.entryInfo(path)
+	must(t, err)
+	s.SetChangeHooks(func(string, string) { t.Error("duplicate save notified observers") }, nil)
+	// A page dismissal beacon can repeat the last autosave before the
+	// editor has received its reply.
+	got, err := s.Save(path, "old", "latest")
+	must(t, err)
+	after, err := s.entryInfo(path)
+	must(t, err)
+	if !os.SameFile(before, after) || !stamp.Equal(got) || !before.ModTime().Equal(after.ModTime()) {
+		t.Fatal("duplicate save replaced the file or changed its timestamp")
+	}
+	if _, err := s.Save(path, "old", "different"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("stale save: %v", err)
+	}
+}
+
 func TestUntitledFilesAndFirstLineTitles(t *testing.T) {
 	s := workspace(t)
 	must(t, s.Mkdir("Drafts"))

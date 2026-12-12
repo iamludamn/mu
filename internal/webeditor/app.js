@@ -119,7 +119,7 @@ async function start() {
       await rpc('timeline.delete', {Path:path});
       await catalog.refresh(); render(); await updateSession();
     }),
-    async shareReference() {
+    async shareLink() {
       // Only make the editor inert for the local save and title rename.
       const draft = await navigate(async () => {
         await finish();
@@ -131,16 +131,16 @@ async function start() {
       const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(baseline));
       const revision = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
       const remote = await rpc('cloud.share', {path});
-      if (remote !== revision || note !== draft || draft.dirty || draft.path !== path ||
+      if (remote.revision !== revision || note !== draft || draft.dirty || draft.path !== path ||
           draft.baseline !== baseline || model.home || model.conflict) {
         await refreshWorkspace();
         throw Error('The note changed while syncing. Check the latest version and share again.');
       }
-      return [
-        '请通过 mu MCP 编辑这篇笔记，path = ' + JSON.stringify(path),
-        '先用 read_note 读取，核对分享版本 ' + revision + '。',
-        '用 write_note 写回完整 Markdown，带上读取到的 revision 和简短 summary。版本不一致时先核对差异，找不到时不要新建或改本地文件。',
-      ].join('\n');
+      // The fragment opens the live note. Keep titles readable while escaping
+      // separators, whitespace and punctuation that would break a pasted URL.
+      const name = path.replace(/[^\p{L}\p{N}._~/-]/gu, ch =>
+        encodeURIComponent(ch).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()));
+      return remote.endpoint + '/app/#note=' + name;
     },
     noteLocation: () => browserNotebook
       ? new URL(noteHash(note.path), location.href).href : rpc('store.notePath', {path:note.path}),

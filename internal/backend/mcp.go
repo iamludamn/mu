@@ -11,16 +11,16 @@ import (
 )
 
 type pathInput struct {
-	Path string `json:"path" jsonschema:"Workspace-relative Markdown path"`
+	Path string `json:"path" jsonschema:"Workspace-relative Markdown path or full Mu share URL"`
 }
 type writeInput struct {
 	Summary  string `json:"summary,omitempty" jsonschema:"Concise summary of this update (max 60 characters). Always provide when editing."`
-	Path     string `json:"path"`
+	Path     string `json:"path" jsonschema:"Workspace-relative Markdown path or full Mu share URL"`
 	Content  string `json:"content"`
 	Revision string `json:"revision,omitempty" jsonschema:"Omit to create. To edit supply the revision returned by read_note."`
 }
 type deleteInput struct {
-	Path     string `json:"path"`
+	Path     string `json:"path" jsonschema:"Workspace-relative Markdown path or full Mu share URL"`
 	Revision string `json:"revision" jsonschema:"Current revision from read_note"`
 }
 type revisionResult struct {
@@ -41,13 +41,14 @@ func addTool[In, Out any](s *mcp.Server, forward mcp.ToolHandler, tool *mcp.Tool
 	})
 }
 
-func (n *Notebook) toolServer(forward mcp.ToolHandler) *mcp.Server {
+func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, nil)
+	s.AddReceivingMiddleware(noteLinks(endpoint))
 	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()
 		return nil, m.Notes, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "read_note", Description: "Read a Markdown note and its revision."}, func(_ context.Context, _ *mcp.CallToolRequest, in pathInput) (*mcp.CallToolResult, Note, error) {
+	addTool(s, forward, &mcp.Tool{Name: "read_note", Description: "Read a Markdown note and its revision by path or Mu share URL."}, func(_ context.Context, _ *mcp.CallToolRequest, in pathInput) (*mcp.CallToolResult, Note, error) {
 		note, err := n.read(in.Path)
 		return nil, note, err
 	})
@@ -79,11 +80,21 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler) *mcp.Server {
 	return s
 }
 
-func (n *Notebook) mcpHandler(checkedHost bool) http.Handler {
-	s := n.toolServer(nil)
-	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
+func (n *Notebook) mcpHandler(endpoint string) http.Handler {
+	s := n.toolServer(nil, endpoint)
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 6*cloud.MaxNoteBytes + 65536,
-		DisableLocalhostProtection: checkedHost, // The outer handler checks Host on every request in this mode.
+		DisableLocalhostProtection: endpoint != "", // The outer handler checks Host on every request in this mode.
+	})
+	if endpoint != "" {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
+		}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), noteOriginKey{}, scheme+r.Host)))
 	})
 }
 

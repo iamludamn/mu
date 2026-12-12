@@ -353,45 +353,51 @@ func (w *Workspace) RequestSync() {
 	}
 }
 
+// SharedNote binds the revision to the exact server that confirmed it.
+type SharedNote struct {
+	Endpoint string `json:"endpoint"`
+	Revision string `json:"revision"`
+}
+
 // SyncNow waits for a fresh pass on the same worker as automatic sync.
 // The current pass may have taken its snapshot before the editor flushed.
-func (w *Workspace) SyncNow(ctx context.Context, sharePath string) (string, error) {
+func (w *Workspace) SyncNow(ctx context.Context, sharePath string) (SharedNote, error) {
 	if sharePath != "" {
 		if err := store.ValidateNotePath(sharePath); err != nil {
-			return "", err
+			return SharedNote{}, err
 		}
 	}
 	w.mu.Lock()
 	client := w.client
 	w.mu.Unlock()
 	if client == nil {
-		return "", errors.New("Connect Cloud sync before sharing a note.")
+		return SharedNote{}, errors.New("Connect Cloud sync before sharing a note.")
 	}
 	done := make(chan error, 1)
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return SharedNote{}, ctx.Err()
 	case <-w.ctx.Done():
-		return "", w.ctx.Err()
+		return SharedNote{}, w.ctx.Err()
 	case w.manual <- done:
 	}
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return SharedNote{}, ctx.Err()
 	case <-w.ctx.Done():
-		return "", w.ctx.Err()
+		return SharedNote{}, w.ctx.Err()
 	case err := <-done:
 		if err != nil || sharePath == "" {
-			return "", err
+			return SharedNote{}, err
 		}
 	}
 	revision, err := client.NoteRevision(ctx, sharePath)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.client != client {
-		return "", errors.New("Cloud connection changed. Share again.")
+		return SharedNote{}, errors.New("Cloud connection changed. Share again.")
 	}
-	return revision, err
+	return SharedNote{Endpoint: client.Endpoint, Revision: revision}, err
 }
 
 func (w *Workspace) syncWorker() {

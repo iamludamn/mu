@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 )
 
 func (n *Notebook) Handler(token string) http.Handler {
-	return n.handler(token, "", nil)
+	return n.handler(token, nil, nil)
 }
 
 // Only the notebook sync protocol supports cross-origin browser clients.
@@ -25,7 +26,11 @@ var browserSyncMethods = map[string]string{
 	"/v1/notes": "GET, HEAD", "/v1/note": "GET, PUT, DELETE", "/v1/rename": "POST",
 }
 
-func (n *Notebook) handler(token, publicHost string, web http.Handler) http.Handler {
+func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) http.Handler {
+	var publicHost, endpoint string
+	if publicURL != nil {
+		publicHost, endpoint = httpsAuthority(publicURL.Host), publicURL.String()
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/notes", func(w http.ResponseWriter, r *http.Request) {
 		m, err := n.manifest()
@@ -40,7 +45,7 @@ func (n *Notebook) handler(token, publicHost string, web http.Handler) http.Hand
 	mux.HandleFunc("/v1/events", n.eventsHTTP)
 	mux.HandleFunc("/v1/webhook", n.webhookHTTP)
 	mux.HandleFunc("POST /v1/rename", n.renameHTTP)
-	mux.Handle("/mcp", n.mcpHandler(publicHost != ""))
+	mux.Handle("/mcp", n.mcpHandler(endpoint))
 	protection := http.NewCrossOriginProtection()
 	for path := range browserSyncMethods {
 		protection.AddInsecureBypassPattern(path)

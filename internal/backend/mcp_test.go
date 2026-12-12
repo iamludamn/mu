@@ -38,7 +38,8 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 			t.Fatalf("%s: %v, %v", name, result, err)
 		}
 	}
-	const name = "plans/week.md"
+	const name = "plans/文 稿+%#&.md"
+	link := server.URL + "/app/#note=plans%2F文%20稿%2B%25%23%26.md"
 	call("write_note", writeInput{Path: name, Content: "monday"}, false)
 	note, err := n.read(name)
 	if err != nil || note.Content != "monday" {
@@ -46,7 +47,11 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	call("list_notes", struct{}{}, false)
 	call("read_note", pathInput{name}, false)
-	call("write_note", writeInput{Path: name, Content: "tuesday", Revision: note.Revision}, false)
+	call("read_note", pathInput{link}, false)
+	call("read_note", pathInput{link + "&note=another.md"}, true)
+	call("write_note", writeInput{Path: server.URL + "/app/#note=missing.md", Content: "unsafe"}, true)
+	call("write_note", writeInput{Path: link, Content: "tuesday", Revision: note.Revision}, false)
+	call("write_note", writeInput{Path: link, Content: "stale", Revision: note.Revision}, true)
 	call("delete_note", deleteInput{name, note.Revision}, true)
 	note, err = n.read(name)
 	if err != nil || note.Content != "tuesday" {

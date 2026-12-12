@@ -114,7 +114,7 @@ func TestTypingDuringSyncDoesNotConflictWithOwnSave(t *testing.T) {
 			if err != nil || body != latest || len(names) != 1 {
 				t.Fatalf("after typing: disk=%q, files=%v, err=%v", body, names, err)
 			}
-			if rev, err := w.SyncNow(t.Context(), name); err != nil || rev != cloud.Revision(latest) {
+			if rev, err := w.SyncNow(t.Context(), name); err != nil || rev.Revision != cloud.Revision(latest) {
 				t.Fatalf("cloud did not receive latest: %q %v", rev, err)
 			}
 			if pending, err := w.Timelines.PendingPush(name); err != nil || len(pending) > 0 {

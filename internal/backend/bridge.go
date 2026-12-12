@@ -45,5 +45,5 @@ func RunBridge(ctx context.Context, profile *cloud.Client, local mcp.Transport) 
 		}
 		return result, err
 	}
-	return (&Notebook{}).toolServer(forward).Run(ctx, local)
+	return (&Notebook{}).toolServer(forward, profile.Endpoint).Run(ctx, local)
 }

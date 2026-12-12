@@ -442,7 +442,7 @@ async function runTest() {
     const port = await bind(reservation);
     await new Promise(resolve => reservation.close(resolve));
     const server = 'http://127.0.0.1:' + port;
-    host = spawn(path.join(temp, 'mu-server'), ['-listen', '127.0.0.1:' + port, '-db', path.join(temp, 'test.db')],
+    host = spawn(path.join(temp, 'mu-server'), ['-listen', '127.0.0.1:' + port, '-db', path.join(temp, 'test.db'), '-web-dir', output],
       {env, stdio: ['ignore', 'ignore', 'inherit']});
     const headers = {Authorization:'Bearer ' + token};
     await waitUntil(async () => {
@@ -513,11 +513,23 @@ async function runTest() {
     await page.waitForFunction(() => window.copies.length === 1);
     assert.equal(await page.evaluate(() => window.startedOnClick), true);
     const copied = await page.evaluate(() => window.copies[0]);
-    const shared = await tool('read_note', {path:filename});
+    assert.equal(copied, server + '/app/#note=' + filename);
+    const shared = await tool('read_note', {path:copied});
     assert.equal(shared.content, original);
-    assert.ok(copied.includes(JSON.stringify(filename)) && copied.includes(shared.revision));
-    assert.ok(copied.includes('read_note') && copied.includes('write_note'));
-    assert.ok(!copied.includes(token) && !copied.includes(server) && !copied.includes(original));
+
+    // Open the exact clipboard text in a browser connected to this notebook.
+    const linked = await context.newPage();
+    await linked.goto(server + '/app/');
+    await linked.getByRole('button', {name:'Cloud sync', exact:true}).click();
+    const settings = linked.getByRole('dialog', {name:'Cloud sync'});
+    await settings.getByLabel('Server URL').fill(server);
+    await settings.getByLabel('Bearer token').fill(token);
+    await settings.getByRole('button', {name:'Connect', exact:true}).click();
+    await settings.getByRole('button', {name:'Sync now'}).waitFor();
+    await settings.getByRole('button', {name:'Close'}).click();
+    await linked.goto(copied);
+    await linked.getByLabel('Note body').getByText('网页输入。').waitFor();
+    await linked.close();
     await page.evaluate(() => { window.blockCopy = true; });
     await share.click();
     const manual = page.getByRole('dialog', {name:'Copy manually'});
@@ -530,7 +542,7 @@ async function runTest() {
     assert.equal(await page.locator('.mu-notice:visible').count(), 0);
     await manual.getByRole('button', {name:'Close'}).click();
     await page.evaluate(() => { window.blockCopy = false; });
-    console.log('PASS Share starts on click, copies the verified revision and offers manual copy on denial');
+    console.log('PASS Share copies one link for browser and MCP, with manual copy on denial');
     await buttons('Back to library').click();
     await buttons(filename).waitFor();
     for (const selector of ['.mu-new-note', '.mu-card']) {

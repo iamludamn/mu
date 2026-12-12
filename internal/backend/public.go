@@ -17,14 +17,14 @@ func (n *Notebook) PublicHandler(token, address string) (http.Handler, error) {
 // PublicHandlerWithWeb enables the optional browser client on the notebook origin.
 func (n *Notebook) PublicHandlerWithWeb(token, address string, web http.Handler) (http.Handler, error) {
 	if address == "" {
-		return n.handler(token, "", web), nil
+		return n.handler(token, nil, web), nil
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(u.Host, "*%") {
 		return nil, errors.New("public URL must be an HTTPS URL without credentials, query, fragment or wildcard")
 	}
-	return n.handler(token, httpsAuthority(u.Host), web), nil
+	return n.handler(token, u, web), nil
 }
 
 func httpsAuthority(host string) string {

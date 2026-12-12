@@ -53,7 +53,7 @@ export function createShell(root, actions) {
     share.setAttribute("aria-busy", "true");
     setShare("cloud", "Syncing…");
     try {
-      if (!await copyText(actions.shareReference())) { resetShare(); return; }
+      if (!await copyText(actions.shareLink())) { resetShare(); return; }
       setShare("check", "Copied");
       copyTimer = setTimeout(resetShare, 1800);
     } catch (error) {
@@ -68,7 +68,7 @@ export function createShell(root, actions) {
   share.setAttribute("aria-live", "polite");
   function setShare(image, text) {
     share.replaceChildren(icon(image), node("span", "", text));
-    share.title = text === "Share" ? "Copy instructions for an agent with Mu MCP" : text;
+    share.title = text === "Share" ? "Copy a link to this note for Mu MCP" : text;
   }
   function resetShare() { setShare("export", "Share"); }
   resetShare();

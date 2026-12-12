@@ -334,7 +334,7 @@ async function checkBackgroundCopy(win, copies, dir) {
       if (url === 'rpc' && JSON.parse(init.body).Op === 'cloud.share') {
         window.fetch = send;
         await new Promise(resolve => { window.releaseShare = resolve; });
-        return Response.json({Data:${JSON.stringify(revision)}});
+        return Response.json({Data:{endpoint:"https://notes.example.test",revision:${JSON.stringify(revision)}}});
       }
       return send(url, init);
     };
@@ -346,9 +346,8 @@ async function checkBackgroundCopy(win, copies, dir) {
   await contents.executeJavaScript('window.releaseShare()');
   await waitFor(contents, `!document.querySelector('.mu-share').disabled`);
   const status = await contents.executeJavaScript(`document.querySelector('.mu-share').textContent`);
-  if (status !== 'Copied' || copies.length !== 1 || !copies[0].includes(JSON.stringify(name)) ||
-      !copies[0].includes(revision) || copies[0].includes(dir)) {
-    throw Error('Background share did not copy the verified MCP reference.');
+  if (status !== 'Copied' || copies.length !== 1 || copies[0] !== 'https://notes.example.test/app/#note=' + name) {
+    throw Error('Background share did not copy just the note link.');
   }
   await key(contents, 'k', 75, 4);
   await waitFor(contents, `!!document.querySelector('.mu-palette-results [aria-label="Copy file path"]')`);

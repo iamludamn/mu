@@ -21,7 +21,11 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	defer n.Close()
 	var offline atomic.Bool
 	offline.Store(true)
-	handler := n.Handler("test")
+	// A different advertised URL ensures the bridge resolves links before forwarding.
+	handler, err := n.PublicHandler("test", "https://remote.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if offline.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -58,8 +62,10 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	call("list_notes", struct{}{}, true)
 	offline.Store(false)
 	call("write_note", writeInput{Path: path, Content: "A"}, false)
-	call("read_note", pathInput{Path: path}, false)
-	call("write_note", writeInput{Path: path, Revision: cloud.Revision("A"), Content: "B"}, false)
+	link := host.URL + "/app/#note=" + path
+	call("read_note", pathInput{Path: link}, false)
+	call("read_note", pathInput{Path: "https://other.test/app/#note=" + path}, true)
+	call("write_note", writeInput{Path: link, Revision: cloud.Revision("A"), Content: "B"}, false)
 	call("write_note", writeInput{Path: path, Revision: cloud.Revision("A"), Content: "stale"}, true)
 	offline.Store(true)
 	call("read_note", pathInput{Path: path}, true)

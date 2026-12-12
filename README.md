@@ -65,7 +65,7 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 - In a list, press **Shift+Enter** to add a detail under the current item. Press **Enter** on that line to start the next item. **Tab** nests the current item under the previous one, and **Shift+Tab** brings it back one level. Child items and their detail lines move together. You can also select several sibling items and move them together.
 - To turn a phrase into a link, copy an HTTP or HTTPS address, select the words on one line, and press **⌘V** / **Ctrl+V**. Undo restores the selected words.
 - The centered writing column reflows as you resize the window. Quotes center the prose while keeping lists, tables and code aligned. Mu bundles Inter and Source Han Sans for writing and uses the system font for controls.
-- Click the link icon in the toolbar to copy the absolute Markdown path on desktop or a link to the note in the standalone web app.
+- Click **Share** to copy a synced note link. The command palette also offers **Copy file path** on desktop and **Copy note link** in the standalone web app.
 - Link to another note by relative path or to a heading by its anchor. Place an image on its own line for a centered preview. Images can reference a workspace file or an HTTP(S) URL. Inline image references stay editable as Markdown text.
 - Right-click a note or open its **…** menu to rename, move, or delete it. Moving a note accepts a workspace-relative path. Deleting a folder that also contains attachments or hidden files asks you to move those items first.
 
@@ -153,7 +153,9 @@ The first sync combines the local and cloud notes. While Mu is running, it check
 
 For the self-hosted Go server, the desktop helper also provides a **stdio** entry point. On macOS, configure the agent's MCP server named `mu` with command `/Applications/Mu.app/Contents/Resources/bin/mu-workspace` and the single argument `-mcp`. It uses Mu's `sync.json` and `sync.token`. The helper advertises tools locally, then connects to the configured remote MCP server on demand. It does not open the editor or lock the notes folder. The remote server must be reachable to read and write.
 
-In the editor, click **Share** to save the note, sync it, and check the remote revision. Paste the copied instructions into an agent connected to the same notebook and describe the edit. The reference contains a relative path and a content revision. It carries no token and grants no access. The command palette still offers **Copy file path** on desktop and **Copy note link** in the browser.
+**Share** saves the note, syncs it, verifies the remote revision and copies a single link such as `https://notes.example.com/app/#note=projects/design.md`. Paste the link into an agent connected to the same notebook. Mu MCP accepts the link in `path` for both reading and editing. Writes still require the current revision from `read_note`.
+
+The link points to the current note at that path. It includes the notebook address and relative filename, carries no credentials and grants no access. To open it in a browser, [serve the web app at the notebook URL](docs/self-hosting.md#serve-the-browser-app-at-the-notebook-url) and connect the browser to the same notebook.
 
 Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Set its `Authorization` header to `Bearer <your token>` using the client's secret settings. The note tools include the following.
 

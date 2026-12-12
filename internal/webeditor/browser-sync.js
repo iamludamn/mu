@@ -230,7 +230,7 @@ export function createBrowserSync(localRPC) {
         await perform(config);
         const remote = await manifest(config);
         if (remote.id !== config.Workspace) throw Error('The cloud notebook changed. Check Cloud sync.');
-        return remote.notes.get(path);
+        return {endpoint:config.URL, revision:remote.notes.get(path)};
       });
     },
     sync() {

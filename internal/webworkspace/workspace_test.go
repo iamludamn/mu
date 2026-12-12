@@ -230,7 +230,7 @@ func TestShareWaitsForSavedRevisionAndRejectsPendingEdits(t *testing.T) {
 	if _, err := w.Connect(server, "test-token"); err != nil {
 		t.Fatal(err)
 	}
-	if rev, err := w.SyncNow(t.Context(), path); err != nil || rev != cloud.Revision("draft") {
+	if rev, err := w.SyncNow(t.Context(), path); err != nil || rev.Endpoint != server || rev.Revision != cloud.Revision("draft") {
 		t.Fatalf("initial share: %q %v", rev, err)
 	}
 	w.EditContext(webmodel.EditContext{Client: "editor", Seq: 1, Path: path, Dirty: true})
@@ -241,7 +241,7 @@ func TestShareWaitsForSavedRevisionAndRejectsPendingEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.EditContext(webmodel.EditContext{Client: "editor", Seq: 2, Path: path})
-	if rev, err := w.SyncNow(t.Context(), path); err != nil || rev != cloud.Revision("flushed") {
+	if rev, err := w.SyncNow(t.Context(), path); err != nil || rev.Endpoint != server || rev.Revision != cloud.Revision("flushed") {
 		t.Fatalf("share after save: %q %v", rev, err)
 	}
 	if _, err := w.Files.Save(path, "flushed", "auto"); err != nil {

@@ -112,6 +112,15 @@ async function checkLibrary(browser, origin) {
     assert.deepEqual(wide, {header:true, toolbar:true, grid:true, columns:5});
     await page.setViewportSize({width:390, height:844});
     assert.equal(await sample.locator('.mu-preview pre').innerText(), 'go test ./...');
+    assert.equal(await sample.evaluate(el => el.firstChild === el.querySelector(".mu-card-title")), true,
+      "The card starts with its title, without repeating the file name");
+    const title = await sample.locator('.mu-card-title').boundingBox();
+    const preview = await sample.locator('.mu-preview').boundingBox();
+    const stamp = await sample.locator('time').boundingBox();
+    const actions = await sampleCard.locator('.mu-card-more').boundingBox();
+    assert.ok(title.y + title.height < preview.y && preview.y + preview.height < stamp.y);
+    assert.ok(title.x === preview.x && title.x === stamp.x && stamp.x + stamp.width <= actions.x,
+      'Title, preview and date share a left edge and leave room for the actions button');
     // Simulate a saved notebook from the version with a list view and color preferences.
     const savedSession = patch => page.evaluate(changes => new Promise((resolve, reject) => {
       const open = indexedDB.open('mu-web-notebook:' + new URL('.', location.href).pathname);
@@ -130,7 +139,7 @@ async function checkLibrary(browser, origin) {
     assert.equal(await page.locator('.mu-date-heading').count(), 0);
     assert.equal(await page.locator('.mu-library button[aria-label="List"], .mu-library button[aria-label="Cards"]').count(), 0);
     await search.focus();
-    const colors = await sample.locator('svg').first().evaluate(el => {
+    const colors = await sample.locator('.mu-card-stamp').evaluate(el => {
       const style = getComputedStyle(el);
       return [style.color, style.backgroundColor, style.accentColor, getComputedStyle(document.querySelector('.mu-search')).borderTopColor];
     });

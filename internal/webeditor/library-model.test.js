@@ -6,15 +6,17 @@ function entry(Path, text) {
   return {Path, SearchText:text.toLowerCase(), Preview:text.slice(0, 2048)};
 }
 
-test('the first group holds the new note tile even for empty, older or future results', () => {
+test('only populated dates get a grid unless the library is empty', () => {
   const now = new Date(2026, 0, 5, 8, 0);
   const yesterday = {Modified:new Date(2026, 0, 4, 14, 30)};
   const today = {Modified:now};
   const future = {Modified:new Date(2026, 0, 6, 13, 0)};
   const groups = entries => noteGroups(entries, true, now);
   assert.deepEqual([...groups([])], [['Today', []]]);
-  assert.deepEqual([...groups([yesterday]).keys()], ['Today', 'Yesterday']);
-  assert.deepEqual([...groups([future, today]).keys()], ['', 'Future dates', 'Today']);
+  assert.deepEqual([...groups([yesterday]).keys()], ['Yesterday']);
+  assert.deepEqual([...groups([future, today]).keys()], ['Future dates', 'Today']);
+  assert.equal(groups([yesterday]).get('Yesterday')[0].stamp, '14:30');
+  assert.equal(noteGroups([yesterday], false, now).get('')[0].stamp, '01-04');
   assert.deepEqual(groups([today]).get('Today'), [{entry:today, stamp:'08:00'}]);
 });
 
@@ -31,7 +33,7 @@ test('time groups use local calendar dates across year boundaries', () => {
   const info = days => dateInfo(new Date(2026, 0, 1 - days, 23, 59), now);
   assert.equal(info(0).group, 'Today');
   assert.equal(info(1).group, 'Yesterday');
-  assert.equal(info(1).stamp, 'Yesterday 23:59');
+  assert.equal(info(1).stamp, '23:59');
   assert.equal(info(1).menuStamp, '2025-12-31');
   assert.equal(info(7).group, 'Previous 7 days');
   assert.equal(info(30).group, 'Previous 30 days');

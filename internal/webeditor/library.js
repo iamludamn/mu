@@ -129,14 +129,15 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     const button = actionButton(entry.Path, null, () => run("open", entry.Path));
     button.className = "mu-card-open";
     const title = node("strong", "mu-card-title", noteTitle(entry));
-    const time = node("time", "mu-card-stamp", "Updated " + stamp + (detail ? " · " + detail : ""));
+    const time = node("time", "mu-card-stamp", stamp + (detail ? " · " + detail : ""));
     time.dateTime = entry.Modified;
+    time.title = "Updated " + time.textContent;
     const preview = node("span", "mu-preview");
     if (entry.Preview) {
       pending.set(preview, entry);
       observer.observe(preview);
     } else preview.textContent = entry.Excerpt || "";
-    button.replaceChildren(icon("file"), title, time, preview);
+    button.replaceChildren(title, preview, time);
 
     function showActions(position) {
       const rows = [["Rename", () => pathForm("rename", entry.Path), undefined, "", "compose"]];

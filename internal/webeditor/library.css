@@ -64,17 +64,14 @@
   }
 }
 .mu-date-heading {
-  display: flex; align-items: center; gap: 14px; margin: 0 0 14px;
-  color: var(--mu-ink); font: 600 18px/1.25 "Mu Sans", system-ui, sans-serif; letter-spacing: -.035em;
+  margin: 0 0 12px; color: var(--mu-secondary);
+  font: 600 16px/1.4 "Mu Sans", system-ui, sans-serif; letter-spacing: -.02em;
 }
-.mu-date-heading::after {
-  content: ""; flex: 1; height: 1px; background: linear-gradient(to right, #00000018, #00000003);
-}
+.mu-card-grid + .mu-date-heading { margin-top: 36px }
 .mu-card-grid {
-  --card-width: 192px; display: grid; gap: 22px; margin-bottom: 30px;
+  --card-width: 192px; display: grid; gap: 22px;
   grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
 }
-.mu-card-grid:last-child { margin-bottom: 0 }
 .mu-card, .mu-new-note {
   position: relative; width: 100%; aspect-ratio: 4 / 5; min-width: 0; overflow: hidden;
   border: 1px solid #00000013; border-radius: 16px; background: var(--mu-surface);
@@ -92,28 +89,24 @@
 }
 .mu-card-open {
   display: flex; flex-direction: column; align-items: stretch; width: 100%; height: 100%; min-height: 0;
-  padding: 16px 17px 0; background: none; border: 0; border-radius: inherit; text-align: start;
+  padding: 18px 17px 14px; background: none; border: 0; border-radius: inherit; text-align: start;
 }
-.mu-card-open > svg {
-  width: 28px; height: 28px; padding: 5px; flex: none; margin-bottom: 12px;
-  color: var(--mu-secondary); background: var(--mu-soft); border-radius: 8px; stroke-width: 1.7;
-}
-.mu-card-more.mu-icon-button { position: absolute; top: 12px; right: 12px; opacity: 0; width: 28px; height: 28px }
+.mu-card-more.mu-icon-button { position: absolute; bottom: 8px; right: 10px; opacity: 0; width: 28px; height: 28px }
 .mu-card:is(:hover, :focus-within, :has([aria-expanded=true])) .mu-card-more { opacity: 1 }
 .mu-card-title {
-  flex: none; color: var(--mu-ink); font-size: 16px; font-weight: 600; line-height: 1.3; letter-spacing: -.015em;
+  flex: none; color: var(--mu-ink); font-size: 17px; font-weight: 600; line-height: 1.35; letter-spacing: -.015em;
   overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere;
 }
 .mu-card-stamp {
-  flex: none; margin-top: 4px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  flex: none; margin: 10px 26px 0 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
   color: var(--mu-muted); font-size: 11.5px; font-variant-numeric: tabular-nums;
 }
 .mu-preview {
-  display: block; flex: 1; min-height: 0; margin-top: 14px; overflow: hidden; font-size: 12.5px; line-height: 1.55;
-  overflow-wrap: anywhere; color: var(--mu-secondary); mask-image: linear-gradient(black calc(100% - 34px), transparent);
+  display: block; flex: 1; min-height: 0; margin-top: 12px; overflow: hidden; font-size: 13px; line-height: 1.6;
+  overflow-wrap: anywhere; color: var(--mu-secondary); mask-image: linear-gradient(black calc(100% - 20px), transparent);
 }
 .mu-preview :where(h4,p,blockquote,pre,ul,ol,table) { margin: 0 0 .65em }
-.mu-preview h4 { font-size: 1.1em; font-weight: 600; color: var(--mu-ink) }
+.mu-preview h4 { margin-bottom: .35em; font-size: 1em; font-weight: 600; color: var(--mu-ink) }
 .mu-preview :where(ol,ul) { padding-inline-start: 1.5em }
 .mu-preview li > p { margin-bottom: 0 }
 .mu-preview li.mu-preview-task { position: relative; list-style: none }
@@ -124,7 +117,7 @@
 .mu-preview-check:has(svg) { background: var(--accent); border-color: var(--accent); color: var(--mu-action-text) }
 .mu-card .mu-preview-check svg { width: 8px; height: 8px; stroke-width: 3 }
 .mu-preview blockquote { padding-inline-start: .75em; border-inline-start: 2px solid var(--mu-border-strong) }
-.mu-preview pre { white-space: pre-wrap; background: var(--mu-soft); padding: .7em; font: .9em/1.55 ui-monospace, monospace; border-radius: 8px }
+.mu-preview pre { white-space: pre-wrap; background: var(--mu-soft); padding: .6em .45em; font: 11px/1.6 ui-monospace, monospace; border-radius: 8px }
 .mu-preview table { border-collapse: collapse; font-size: .95em; width: 100% }
 .mu-preview tr:first-child { background: var(--mu-soft); font-weight: 550 }
 .mu-preview td { border: 1px solid var(--mu-line); padding: 1px 4px }
@@ -132,8 +125,11 @@
 
 @container notes (width < 620px) {
   .mu-card-grid { --card-width: 156px; gap: 16px }
-  .mu-card-open { padding: 13px 13px 0 }
-  .mu-card-open > svg { width: 24px; height: 24px; margin-bottom: 9px; padding: 4px }
+  .mu-date-heading { font-size: 15px; margin-bottom: 10px }
+  .mu-card-grid + .mu-date-heading { margin-top: 28px }
+  .mu-card-open { padding: 14px 13px 12px }
+  .mu-card-stamp { margin-top: 8px }
+  .mu-card-more.mu-icon-button { bottom: 6px; right: 6px }
   .mu-card-title { font-size: 15px }
   .mu-preview { margin-top: 10px; font-size: 12px }
 }
@@ -157,13 +153,14 @@
 @media (pointer: coarse) {
   .mu-search { height: 44px }
   .mu-library .mu-search input { font-size: 16px }
-  .mu-card .mu-card-more { opacity: 1; top: 1px; right: 1px }
+  .mu-card .mu-card-more { opacity: 1; bottom: 0; right: 0 }
+  .mu-card-stamp { margin-right: 32px }
 }
 @media (hover: hover) {
   .mu-card:hover, .mu-library .mu-new-note:hover {
     border-color: #00000033; box-shadow: var(--library-lift);
   }
-  .mu-card:hover .mu-card-open > svg, .mu-library .mu-new-note:hover svg {
+  .mu-library .mu-new-note:hover svg {
     background: var(--accent); color: var(--mu-action-text);
   }
   .mu-library .mu-new-note:hover { background: #ffffffbf; border-style: solid }
@@ -175,7 +172,7 @@
   .mu-card, .mu-search, .mu-library .mu-new-note {
     transition: transform 220ms var(--mu-ease), box-shadow 220ms var(--mu-ease), border-color 160ms ease, background-color 160ms ease;
   }
-  .mu-card-open > svg, .mu-library .mu-new-note svg {
+  .mu-library .mu-new-note svg {
     transition: color 180ms ease, background-color 180ms ease, transform 220ms var(--mu-ease);
   }
   @media (hover: hover) {

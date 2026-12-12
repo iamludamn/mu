@@ -7,17 +7,57 @@ import {LineEndings, browserNotebook, imageURL, rpc} from './workspace.js';
 import {listenForKeySounds, playSound} from './sound.js';
 import {pastedParts, savePastedImages} from './pictures.js';
 
-// MyGo paints the selected text on each line, including a small mark for an
-// empty line. Use CodeMirror's bidi/viewport geometry so the same selection
-// also stays visible while the comment field owns keyboard focus.
+// CodeMirror fills wrapped selections out to the content box, including our
+// gutters. Measure the selected runs after justification, even if a comment
+// field owns the browser selection. Only ordinary paragraphs have uniform rows.
+function proseSelection(view, from, to, origin) {
+  const start = view.domAtPos(from), end = view.domAtPos(to);
+  const range = view.dom.ownerDocument.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  const node = range.commonAncestorContainer;
+  const line = (node.nodeType === 1 ? node : node.parentElement)?.closest('.mu-prose-line:not(.mu-image-row)');
+  if (!line) return null;
+
+  const box = line.getBoundingClientRect();
+  const height = view.defaultLineHeight;
+  const runs = [];
+  for (const rect of range.getClientRects()) {
+    if (!rect.width || !rect.height) continue;
+    const row = Math.floor((rect.top + rect.height / 2 - box.top) / height);
+    runs.push({row, left: rect.left, right: rect.right});
+  }
+  // Nested inline marks can give overlapping rectangles. Merge touching
+  // fragments on one row without filling gaps in bidirectional text.
+  runs.sort((a, b) => a.row - b.row || a.left - b.left);
+  const merged = [];
+  for (const run of runs) {
+    const prev = merged.at(-1);
+    if (prev?.row === run.row && run.left <= prev.right + 0.5) {
+      prev.right = Math.max(prev.right, run.right);
+    } else merged.push(run);
+  }
+  return merged.map(({row, left, right}) => new RectangleMarker('mu-selected-text',
+    left - origin.left, box.top + row * height - origin.top, right - left, height));
+}
+
 const textSelection = layer({
   above: false,
   class: 'mu-text-selection',
   markers(view) {
     const markers = [];
     const {doc} = view.state;
+    let origin;
     for (const range of view.state.selection.ranges) {
       if (range.empty) continue;
+      if (!origin) {
+        // Match CodeMirror's document coordinates even before the first marker is drawn.
+        const scroller = view.scrollDOM, bounds = scroller.getBoundingClientRect();
+        origin = {
+          left: bounds.left - scroller.scrollLeft * view.scaleX,
+          top: bounds.top - scroller.scrollTop * view.scaleY,
+        };
+      }
       for (const visible of view.visibleRanges) {
         const start = Math.max(range.from, visible.from), end = Math.min(range.to, visible.to);
         if (start > end) continue;
@@ -25,6 +65,13 @@ const textSelection = layer({
         for (let n = doc.lineAt(start).number; n <= last; n++) {
           const line = doc.line(n), from = Math.max(start, line.from), to = Math.min(end, line.to);
           if (from === to && to === range.to) continue;
+          if (from < to) {
+            const rows = proseSelection(view, from, to, origin);
+            if (rows) {
+              for (const row of rows) markers.push(row);
+              continue;
+            }
+          }
           const pieces = RectangleMarker.forRange(view, 'mu-selected-text', EditorSelection.range(from, to));
           for (const piece of pieces) {
             markers.push(piece.width == null ? new RectangleMarker(piece.className, piece.left, piece.top, 3, piece.height) : piece);

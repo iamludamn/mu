@@ -23,6 +23,11 @@
   caret-color: var(--mu-focus);
   tab-size: 4;
 }
+/* Let the typesetter distribute space only across soft wraps in Chinese prose. */
+.cm-line.mu-justify:not(.mu-image-row) {
+  text-align: justify;
+  text-align-last: start;
+}
 .cm-editor .cm-cursor {
   border-left: 2px solid var(--mu-focus);
   margin-left: -1px;

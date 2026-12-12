@@ -157,9 +157,32 @@ async function checkEditing(contents) {
   if (await contents.executeJavaScript('window.getSelection().toString()') !== wrap) {
     throw Error('Shift-click did not select the wrapped text exactly.');
   }
+  await checkProseSelection(contents);
+  await contents.executeJavaScript('window.muAdjustZoom(2)');
+  await checkProseSelection(contents);
+  await contents.executeJavaScript('window.muAdjustZoom(0)');
+  console.log('PASS justified paragraphs and per-row selection at default and 125% zoom');
   await key(contents, 'Backspace', 8);
   const error = await contents.executeJavaScript('window.muFinishWindow()');
   if (error) throw Error(String(error));
+}
+
+async function checkProseSelection(contents) {
+  // Use the browser's actual selected text, not the editor's content box.
+  await waitFor(contents, `(() => {
+    const line = document.querySelector('.cm-line:last-child');
+    const box = line.getBoundingClientRect();
+    const rows = [...window.getSelection().getRangeAt(0).getClientRects()].filter(r => r.width);
+    const marks = [...document.querySelectorAll('.mu-selected-text')].map(m => m.getBoundingClientRect());
+    const near = (a, b) => Math.abs(a - b) < 1;
+    if (rows.length < 3 || marks.length !== rows.length || rows[0].left <= box.left ||
+        rows.at(-1).right >= box.right - 1 || !near(marks[0].top, box.top) ||
+        !near(marks.at(-1).bottom, box.bottom)) return false;
+    return rows.every((r, i) =>
+      (i === rows.length - 1 || near(r.right, box.right)) &&
+      near(marks[i].left, r.left) && near(marks[i].right, r.right) &&
+      near(marks[i].height, marks[0].height) && (!i || near(marks[i - 1].bottom, marks[i].top)));
+  })()`);
 }
 
 async function checkWrapBoundary(contents) {

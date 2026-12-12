@@ -254,7 +254,12 @@ function presentation(options) {
               lineStyle(n, 'mu-md-h' + heading[1])
             if (setext && !touches(end.from, end.to)) lineStyle(end.number, 'mu-heading-fold')
           }
-          if (name === 'Blockquote') {
+          if (name === 'Paragraph' && node.parent?.name === 'Document') {
+            for (let n = Math.max(start.number, first); n <= Math.min(end.number, last); n++) {
+              const chinese = /\p{Script=Han}/u.test(state.doc.line(n).text)
+              lineStyle(n, chinese ? 'mu-prose-line mu-justify' : 'mu-prose-line')
+            }
+          } else if (name === 'Blockquote') {
             for (let n = Math.max(start.number, first); n <= Math.min(end.number, last); n++)
               lineStyle(n, 'mu-md-quote')
             if (node.parent?.name !== 'Blockquote') blockEdges(start, end, 'quote')

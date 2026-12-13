@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -19,6 +20,11 @@ const (
 	tableLeading = 22.0 / tableSize
 	tablePadY    = 8
 )
+
+type tableLayout struct {
+	source string
+	widths []float32
+}
 
 type tableCell struct {
 	start, end int
@@ -71,10 +77,26 @@ func (t *typesetter) table(i int) int {
 			// An unconstrained layout still breaks at explicit newlines.
 			w, _ := ui.ShapeRichText(spans, row.font, 0).Size()
 			col := len(row.cells)
-			widths[col] = max(widths[col], float32(math.Ceil(float64(w)))+inset)
+			widths[col] = max(widths[col], float32(math.Ceil(float64(w))))
 			row.cells = append(row.cells, tableCell{start: t.doc.Block(j).Start, end: t.doc.Block(j).End, label: inlineText(in), spans: spans, width: w})
 		}
 		rows = append(rows, row)
+	}
+	// Fit the original content widths to the current viewport. Editing a
+	// cell should wrap its text without moving every adjacent column.
+	header := rows[0].line
+	source := t.doc.Source()[block.Start:block.End]
+	previous := t.page.tableLayouts[header]
+	field := t.page.cell
+	if len(previous.widths) == len(widths) && (previous.source == source || field != nil && field.header == header) {
+		copy(widths, previous.widths)
+	}
+	if t.tableLayouts == nil {
+		t.tableLayouts = make(map[int]tableLayout)
+	}
+	t.tableLayouts[header] = tableLayout{source, slices.Clone(widths)}
+	for j := range widths {
+		widths[j] += inset
 	}
 	fitTableColumns(widths, room, inset)
 	// Snap shared column boundaries cumulatively so fractional widths do not

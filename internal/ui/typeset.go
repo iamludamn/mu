@@ -36,6 +36,7 @@ type typesetter struct {
 	gutters       map[int]string
 	paint         documentPaint
 	listLines     map[int]bool
+	tableLayouts  map[int]tableLayout
 	quotePrefixes map[int]editor.Replacement
 	quoteMarks    []editor.Replacement
 	quoteStyles   []editor.LineStyle
@@ -220,6 +221,7 @@ func (p *page) typeset(key pageLayout, scheme theme.Scheme, follow func(string, 
 	t.paint.ink, t.paint.border = scheme.UI.Text, scheme.UI.Border
 	t.paint.quoteColor, t.paint.codeColor = scheme.UI.Text.Alpha(.05), scheme.UI.SurfaceHover
 	t.paint.markerInk = scheme.UI.TextMuted
+	p.tableLayouts = t.tableLayouts
 	p.decoration = t.paint
 }
 
@@ -264,8 +266,7 @@ func (t *typesetter) quote(b *parser.Block, first, last int) {
 		if start < 0 {
 			continue
 		}
-		s := t.key.caret
-		if !t.key.focused || s.Start() >= at+end || s.End() < at+start {
+		if !t.editingPrefix(at+start, at+end) {
 			pad := float32(inlineCodePad)
 			if depth > 1 {
 				pad = 12
@@ -316,7 +317,14 @@ func closingFence(open, close string) bool {
 }
 
 func (t *typesetter) editingLine(line int) bool {
-	return t.key.focused && t.caretFirst <= line && line <= t.caretLast
+	return t.key.focused && (line == t.caretFirst || line == t.caretLast)
+}
+
+// Only selection endpoints need editable source. Expanding an entire link,
+// table or image in the middle of a selection moves the rows below it.
+func (t *typesetter) editingRange(a, z int) bool {
+	s := t.key.caret
+	return t.key.focused && ((a <= s.Head && s.Head <= z) || (a <= s.Anchor && s.Anchor <= z))
 }
 
 func (t *typesetter) hide(a, z int) {
@@ -324,7 +332,7 @@ func (t *typesetter) hide(a, z int) {
 		return
 	}
 	s := t.key.caret
-	if t.key.focused && s.End() > a && s.Start() < z {
+	if t.editingRange(a, z) && s.End() > a && s.Start() < z {
 		return
 	}
 	t.marks = append(t.marks, editor.Replacement{Start: a, End: z})
@@ -339,8 +347,7 @@ func (t *typesetter) delimiter(a, z int) {
 }
 
 func (t *typesetter) editingPrefix(a, z int) bool {
-	s := t.key.caret
-	return t.key.focused && s.End() >= a && s.Start() < z
+	return t.editingRange(a, z-1)
 }
 
 // Use actual spaces so MyGo carries the gutter into every soft-wrapped row.
@@ -639,7 +646,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 				t.literalEscapes(raw, v.Start)
 			}
 		case parser.FootnoteRef:
-			if def, ok := t.doc.Footnote(v.Text); ok && !(t.key.focused && t.key.caret.End() >= v.Start && t.key.caret.Start() <= v.End) {
+			if def, ok := t.doc.Footnote(v.Text); ok && !t.editingRange(v.Start, v.End) {
 				pos := t.doc.Block(def).Start
 				p := t.page
 				w, _ := ui.ShapeText(v.Text, ui.Font{Family: theme.Mono, Size: 11}, 0).Size()
@@ -695,6 +702,9 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 				t.paint.codeBackgrounds = append(t.paint.codeBackgrounds, codeBackground{
 					start: v.Start + run, end: v.End - run, height: height,
 				})
+				if t.padEditedCode(v, font, run) {
+					continue
+				}
 			}
 			if v.End-v.Start >= 2*run {
 				t.hide(v.Start, v.Start+run)
@@ -707,8 +717,7 @@ func (t *typesetter) inlines(in []parser.Inline, font ui.Font) {
 			if v.Next <= k+1 {
 				continue
 			}
-			s := t.key.caret
-			if t.key.focused && s.End() >= v.Start && s.Start() <= v.End {
+			if t.editingRange(v.Start, v.End) {
 				continue
 			}
 			label := inlineText(in[k+1 : v.Next])
@@ -754,7 +763,7 @@ func (t *typesetter) literalEscapes(raw string, at int) {
 		}
 		entity := raw[i : i+n+1]
 		if value := html.UnescapeString(entity); value != entity {
-			if !t.key.focused || t.key.caret.Start() > at+i+n+1 || t.key.caret.End() < at+i {
+			if !t.editingRange(at+i, at+i+n+1) {
 				t.marks = append(t.marks, editor.Replacement{Start: at + i, End: at + i + n + 1, Text: value})
 			}
 			i += n
@@ -788,9 +797,35 @@ func (p *page) measureCode(text string, font ui.Font) float32 {
 	return w
 }
 
+// Editing uses the line font. Reserve the rest of the preview width on
+// the two delimiters so nearby words keep their positions. Never compress
+// wider source or obscure a selection that includes the backticks.
+func (t *typesetter) padEditedCode(v parser.Inline, font ui.Font, run int) bool {
+	s := t.key.caret
+	if run == 0 || v.Start+2*run >= v.End || s.Start() < v.Start+run || s.End() > v.End-run {
+		return false
+	}
+	width := t.page.measureCode(v.Text, inlineCodeFont(font)) + 2*inlineCodePad
+	if width > t.key.width-26 {
+		return false
+	}
+	raw := t.text.Slice(v.Start+run, v.End-run)
+	padding := (width - t.page.measureCode(raw, font)) / 2
+	if padding <= 0 {
+		return false
+	}
+	for _, offset := range []int{v.Start, v.End - run} {
+		t.marks = append(t.marks, editor.Replacement{
+			Start: offset, End: offset + run, Width: padding,
+			Content: func(*ui.Context, ui.Element, editor.Replacement) {},
+		})
+	}
+	return true
+}
+
 func (t *typesetter) codeSpan(v parser.Inline, font ui.Font, run int) bool {
 	s := t.key.caret
-	if t.key.focused && s.End() >= v.Start && s.Start() <= v.End &&
+	if t.editingRange(v.Start, v.End) &&
 		(!s.Empty() || v.Start < s.Head && s.Head < v.End) {
 		return false
 	}

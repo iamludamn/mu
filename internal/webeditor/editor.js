@@ -168,10 +168,6 @@ export class NoteEditor {
         EditorView.contentAttributes.of({'aria-label': 'Note body', spellcheck: 'false'}),
         EditorView.lineWrapping, history(), drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
         windowCaret, textSelection, placeholder('Write your first line…'),
-        EditorView.scrollMargins.of(view => {
-          const margin = Math.max(0, Math.min(84, (view.scrollDOM.clientHeight - 28) / 2));
-          return {top: margin, bottom: margin};
-        }),
         markdownExtensions({
           openLink: hooks.openLink, resolveImage: ref => imageURL(this.path, ref),
           openImage: hooks.openImage,

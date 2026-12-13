@@ -28,7 +28,7 @@ func (t *typesetter) picture(v parser.Inline, children []parser.Inline) {
 		return
 	}
 	start, end := t.text.LineStart(line), t.text.LineEnd(line)
-	if t.key.focused && t.key.caret.End() >= start && t.key.caret.Start() <= end {
+	if t.editingRange(start, end) {
 		return
 	}
 	u, err := url.Parse(v.Dest)

@@ -61,6 +61,92 @@ function textPoint(locator, offset) {
   }, offset);
 }
 
+async function checkEditingGeometry(browser, origin) {
+  const page = await browser.newPage({viewport:{width:540, height:1100}});
+  try {
+    await page.goto(origin);
+    await page.getByRole('button', {name:'New note', exact:true}).click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    const url = 'https://example.org/' + 'abcdef/'.repeat(17);
+    await page.keyboard.insertText('Geometry\n\n## 标题\n\n- Item\n- [ ] Task\n\n> Quote\n\n' +
+      '| 左 | 中 | 右 |\n| --- | :---: | ---: |\n| 测试甲 | 测试乙 | 测试丙 |\n\n' +
+      '```js\nlet x = 1\n```\n\n前文 `inline` **后文**\n\n参考 [链接](' + url + ') end\n\n---\n\n结束');
+    const body = page.locator('.cm-content');
+    const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const rows = async () => {
+      await frame();
+      return page.locator('.cm-line').evaluateAll(lines => lines.map(l => l.getBoundingClientRect().top));
+    };
+    const cells = page.locator('.mu-table-cell');
+    await cells.nth(5).waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const cdp = await page.context().newCDPSession(page);
+    for (const scale of [1, 1.25]) {
+      await page.locator('.mu-editor-parent').evaluate((el, zoom) => el.style.zoom = zoom, scale);
+      await page.locator('.cm-line:last-child').click();
+      await frame();
+      const base = await rows();
+      await page.keyboard.press('ControlOrMeta+a');
+      assert.deepEqual(await rows(), base, 'selecting across a link must not expand the URL');
+      await page.locator('.cm-line:last-child').click();
+      const code = page.locator('.mu-md-inline-code');
+      const point = await textPoint(code, 3);
+      await page.mouse.click(...point);
+      await frame();
+      assert.deepEqual(await textPoint(code, 3), point, 'inline code keeps its padding');
+      for (let i = 3; i < 6; i++) {
+        const cell = cells.nth(i);
+        const [x,y] = await textPoint(cell, 1);
+        await page.mouse.click(x, y);
+        await frame();
+        const [editedX, editedY] = await textPoint(cell, 2); // Includes the Markdown space.
+        assert.ok(Math.abs(editedX - x) < 1 && Math.abs(editedY - y) < 1, 'cell label stays aligned');
+      }
+      const widths = () => cells.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().width));
+      const before = await widths();
+      await cdp.send('Input.imeSetComposition', {text:'zh', selectionStart:2, selectionEnd:2});
+      await frame();
+      assert.deepEqual(await widths(), before);
+      await cdp.send('Input.insertText', {text:'中'});
+      assert.deepEqual(await rows(), base);
+      assert.deepEqual(await widths(), before);
+      assert.match(await cells.nth(5).innerText(), /中/);
+      await page.keyboard.press('ControlOrMeta+z');
+      await frame();
+      await page.locator('.cm-line').filter({hasText:'参考'}).click();
+      await page.keyboard.press('End');
+      for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowLeft');
+      await page.locator('.mu-md-url').waitFor();
+      const source = await rows();
+      await body.blur();
+      assert.deepEqual(await rows(), source);
+      await body.focus();
+      assert.deepEqual(await rows(), source);
+    }
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('Long\n\n' + 'Paragraph 中文 mixed text\n'.repeat(180));
+    const scroller = page.locator('.cm-scroller');
+    await scroller.evaluate(s => s.scrollTop = s.scrollHeight / 2);
+    await frame();
+    const [x,y] = await scroller.evaluate(s => {
+      const top = s.getBoundingClientRect().top;
+      const r = [...s.querySelectorAll('.mu-prose-line')].map(l => l.getBoundingClientRect()).find(r => r.top > top + 8);
+      return [r.left + 30, r.top + r.height / 2];
+    });
+    await page.mouse.click(x,y);
+    const scroll = () => scroller.evaluate(s => s.scrollTop);
+    const before = await scroll();
+    await page.keyboard.type('x');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await frame();
+    assert.equal(await scroll(), before, 'typing and moving between visible rows must not recenter the page');
+    console.log('PASS editing geometry, table IME, source focus, selection and long-document scrolling');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkTextSelection(browser, origin) {
   const page = await browser.newPage({viewport:{width:800, height:800}});
   try {
@@ -771,6 +857,7 @@ async function runTest() {
     }, 'the authenticated notebook');
     const webOrigin = 'http://127.0.0.1:' + await bind(web);
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
+    await checkEditingGeometry(browser, webOrigin);
     await checkTableComments(browser, webOrigin);
     await checkTextSelection(browser, webOrigin);
     await checkComments(browser, webOrigin);

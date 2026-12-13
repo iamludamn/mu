@@ -425,3 +425,21 @@ func TestTableCellPasteLink(t *testing.T) {
 		})
 	}
 }
+
+func TestCellTypingKeepsColumnsStable(t *testing.T) {
+	const source = "# Log\n\n| A | B |\n| --- | --- |\n| Example | Value |\n\nAfter"
+	_, tt := writingTest(t, source)
+	before, ok := tt.Find("B")
+	if !ok {
+		t.Fatal("missing header")
+	}
+	if err := tt.Click("Example"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnd)
+	tt.Type("123")
+	tt.Frame()
+	if after, ok := tt.Find("B"); !ok || after != before {
+		t.Fatalf("typing moved adjacent column from %+v to %+v", before, after)
+	}
+}

@@ -142,3 +142,58 @@ func TestFenceAndBlankRowNavigationKeepsLayoutFixed(t *testing.T) {
 		check(line)
 	}
 }
+
+func TestSelectionKeepsInteriorBlocksLaidOut(t *testing.T) {
+	src := "Before\n\n## 标题\n\n- [ ] Task\n\n> 引用\n\n| Header | Value |\n| --- | --- |\n| Example | 结果 |\n\n" +
+		"```go\nvar x = 1\n```\n\n---\n\n[Label](https://example.org/" +
+		strings.Repeat("a", 96) + ")\n\nAfter"
+	a, tt := writingTest(t, src)
+	st := &a.page.state
+	st.Select(0, 0)
+	tt.Frame()
+	last := st.Buffer.Pos(len(src)).Line
+	y := make([]float64, last+1)
+	for i := range y {
+		y[i] = st.LineTop(i)
+	}
+	st.Select(0, len(src))
+	tt.Frame()
+	for i, want := range y {
+		if got := st.LineTop(i); got != want {
+			t.Errorf("selected line %d moved by %.1f", i, got-want)
+		}
+	}
+}
+
+func TestInputNearVisibleEdgeKeepsScroll(t *testing.T) {
+	src := strings.Repeat("Text near viewport edge\n", 120)
+	a, tt := writingTest(t, src)
+	st := &a.page.state
+	at := strings.Index(src, "near") + len(src)/2
+	st.Select(at, at)
+	tt.Frame()
+	st.SetScrollY(st.LineTop(st.Buffer.Pos(at).Line) - 12)
+	tt.Frame()
+	before := st.ScrollY()
+	tt.Type("x")
+	tt.Frame()
+	if got := st.ScrollY(); got != before {
+		t.Fatalf("typing on visible row moved scroll by %.1f", got-before)
+	}
+}
+
+func TestInlineCodeEditingKeepsFollowingTextFixed(t *testing.T) {
+	const src = "前文 `inline` 后文"
+	a, tt := writingTest(t, src)
+	st := &a.page.state
+	after := strings.Index(src, "后文")
+	st.Select(after, after)
+	tt.Frame()
+	want := caretRect(t, st, after)
+	at := strings.Index(src, "inline") + 2
+	st.Select(at, at)
+	tt.Frame()
+	if got := caretRect(t, st, after); got != want {
+		t.Fatalf("entering code moved adjacent text from %+v to %+v", want, got)
+	}
+}

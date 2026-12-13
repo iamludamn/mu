@@ -268,10 +268,11 @@ class Cell extends WidgetType {
   }
 }
 
-function measureTable(state, node, ctx) {
+function measureTable(state, node, ctx, prior) {
   const {rows, widths} = grid(state, node)
   const align = rows[1].cells.map(c => /^:.*:$/.test(c.value) ? 'center' : /:$/.test(c.value) ? 'end' : 'start')
-  const measured = Array(widths.length).fill(0)
+  const reuse = prior?.length === widths.length
+  const measured = reuse ? prior : Array(widths.length).fill(0)
   const runs = new Map()
   const docRows = [node.getChild('TableHeader'), ...node.getChildren('TableRow')]
   for (let i = 0; i < docRows.length; i++) {
@@ -282,6 +283,7 @@ function measureTable(state, node, ctx) {
       if (j < 0) continue
       const content = richCell(state, cellNode, row.cells[j].from)
       runs.set(row.cells[j].from, content)
+      if (reuse) continue
       let lineWidth = 0
       for (const {text, classes} of content) {
         const mono = classes.includes('mu-md-inline-code')
@@ -295,14 +297,22 @@ function measureTable(state, node, ctx) {
       measured[j] = Math.max(measured[j], Math.ceil(lineWidth))
     }
   }
-  return {rows, align, measured, runs}
+  const spaces = [700, 400].map(weight => {
+    ctx.font = weight + ' 14px "Mu Sans", "Mu Han", sans-serif'
+    return ctx.measureText(' ').width
+  })
+  return {rows, align, measured, runs, spaces}
 }
 
 export function decorateTable(view, node, add, visibleFrom, visibleTo, cache) {
   if (cache.doc !== view.state.doc) { cache.doc = view.state.doc; cache.tables = new Map() }
   cache.context ??= view.dom.ownerDocument.createElement('canvas').getContext('2d')
-  if (!cache.tables.has(node.from)) cache.tables.set(node.from, measureTable(view.state, node, cache.context))
-  const {rows, align, measured, runs} = cache.tables.get(node.from)
+  if (!cache.tables.has(node.from)) {
+    const table = measureTable(view.state, node, cache.context, cache.widths.get(node.from))
+    cache.widths.set(node.from, table.measured)
+    cache.tables.set(node.from, table)
+  }
+  const {rows, align, measured, runs, spaces} = cache.tables.get(node.from)
   if (!measured.length) return
   const selection = view.state.selection.main
   const room = Math.max(1, view.contentDOM.clientWidth - 25)
@@ -327,12 +337,21 @@ export function decorateTable(view, node, add, visibleFrom, visibleTo, cache) {
       const editing = active && selection.from >= cell.from && selection.to <= cell.to &&
         (selection.empty || (cache.editing >= cell.from && cache.editing <= cell.to))
       if (cell.to > cell.from) {
-        const d = editing
-          ? Decoration.mark({
-              class: 'mu-table-cell mu-cell-editing',
-              attributes: {style},
-            })
-          : Decoration.replace({ widget: new Cell(runs.get(cell.from) || [], style, i === 0) })
+        let d
+        if (editing) {
+          // Keep the source spaces editable in the inset. Otherwise the
+          // leading space shifts left-aligned text and the trailing space
+          // shifts right-aligned text on entry.
+          const space = spaces[i === 0 ? 0 : 1]
+          const before = Math.min(pad, (cell.start - cell.from) * space)
+          const after = align[j] === 'start' ? 0 : Math.min(pad, (cell.to - cell.end) * space)
+          d = Decoration.mark({
+            class: 'mu-table-cell mu-cell-editing',
+            attributes: {style: style + ';text-indent:-' + before + 'px;padding-inline-end:' + (pad - after) + 'px'},
+          })
+        } else {
+          d = Decoration.replace({ widget: new Cell(runs.get(cell.from) || [], style, i === 0) })
+        }
         add(d, cell.from, cell.to)
       }
       end = cell.to

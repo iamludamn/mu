@@ -1,4 +1,4 @@
-import { StateEffect } from '@codemirror/state'
+import { MapMode, StateEffect } from '@codemirror/state'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { javascriptLanguage, typescriptLanguage, jsxLanguage, tsxLanguage } from '@codemirror/lang-javascript'
@@ -206,7 +206,8 @@ const fontsChanged = StateEffect.define()
 const imageFailed = StateEffect.define()
 
 function presentation(options) {
-  const tableCache = {}, missingImages = new Set()
+  const tableCache = {widths: new Map()}, missingImages = new Set()
+  let editingSelection
   function render(view) {
     const { state } = view,
       tree = syntaxTree(state),
@@ -224,9 +225,16 @@ function presentation(options) {
         add(Decoration.line({ class: cls, attributes }), at)
       }
     }
-    const editing = view.hasFocus || view.dom.ownerDocument.activeElement === view.contentDOM
-    const touches = (from, to) => editing && state.selection.ranges.some(r => r.to >= from && r.from <= to)
-    const inside = (from, to) => editing && state.selection.ranges.some(r => r.to > from && r.from < to)
+    // A palette, comment field or window switch can take focus without
+    // moving the source caret. Keep the same layout until selection changes.
+    if (view.hasFocus || view.dom.ownerDocument.activeElement === view.contentDOM) editingSelection = state.selection
+    const editing = editingSelection === state.selection
+    // Selecting across a block must not expand all the markup between the
+    // endpoints. Only expose source where the user can actually edit it.
+    const touches = (from, to) => editing && state.selection.ranges.some(r =>
+      (r.head >= from && r.head <= to) || (r.anchor >= from && r.anchor <= to))
+    const inside = (from, to) => editing && state.selection.ranges.some(r =>
+      (r.head > from && r.head < to) || (r.anchor > from && r.anchor < to))
     const hide = (from, to) => { if (from < to) add(Decoration.replace({}), from, to) }
     function blockEdges(start, end, type) {
       lineStyle(start.number, 'mu-' + type + '-first')
@@ -298,7 +306,7 @@ function presentation(options) {
               if (task) {
                 const done = /x/i.test(state.sliceDoc(task.from, task.to))
                 add(Decoration.replace({widget:new TaskBox(done, task.from - prefix)}), prefix, stop)
-              } else if (editing && state.selection.ranges.some(r => r.to >= prefix && r.from < stop)) {
+              } else if (touches(prefix, stop - 1)) {
                 mark('mu-list-source', prefix, stop)
               } else {
                 add(Decoration.replace({widget:new TextWidget(labels.get(node.from), 'mu-list-label')}), prefix, stop)
@@ -321,8 +329,7 @@ function presentation(options) {
           } else if (name === 'InlineCode') {
             const firstMark = node.firstChild, lastMark = node.lastChild
             if (firstMark && lastMark && firstMark !== lastMark) {
-              const face = touches(node.from, node.to) ? 'mu-md-inline-code' : 'mu-md-inline-code mu-md-code-pill'
-              mark(face, firstMark.to, lastMark.from)
+              mark('mu-md-inline-code mu-md-code-pill', firstMark.to, lastMark.from)
             }
           } else if (name === 'HeaderMark' || name === 'QuoteMark') {
             if (node.parent?.name.startsWith('Setext')) return
@@ -331,7 +338,7 @@ function presentation(options) {
             if (headingPrefix && stop === node.to) return
             const show = headingPrefix
               ? state.selection.ranges.some(r => r.empty && r.head === node.from)
-              : state.selection.ranges.some(r => r.to >= node.from && r.from < stop)
+              : touches(node.from, stop - 1)
             if (editing && show && state.doc.length !== 2) mark('mu-md-marker', node.from, node.to)
             else hide(node.from, stop)
           } else if (name === 'EmphasisMark' || name === 'StrikethroughMark' ||
@@ -400,7 +407,7 @@ function presentation(options) {
             const url = node.getChild('URL')
             if (url && options.openLink) {
               const href = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '')
-              if (!touches(node.from, node.to) && start.number === end.number) {
+              if (!inside(node.from, node.to) && start.number === end.number) {
                 const brackets = node.getChildren('LinkMark')
                 const label =
                   name === 'Autolink'
@@ -435,6 +442,7 @@ function presentation(options) {
         this.fonts = view.dom.ownerDocument.fonts
         this.fontsLoaded = () => {
           tableCache.doc = null
+          tableCache.widths.clear()
           view.dispatch({effects: fontsChanged.of(null)})
         }
         this.fonts.addEventListener('loadingdone', this.fontsLoaded)
@@ -442,6 +450,16 @@ function presentation(options) {
         this.decorations = render(view)
       }
       update(update) {
+        if (update.docChanged && tableCache.widths.size) {
+          // Carry column measurements with the table when earlier lines move.
+          // A replaced table or changed column count gets a fresh layout.
+          const widths = new Map()
+          for (const [pos, measured] of tableCache.widths) {
+            const mapped = update.changes.mapPos(pos, 1, MapMode.TrackAfter)
+            if (mapped != null) widths.set(mapped, measured)
+          }
+          tableCache.widths = widths
+        }
         // Keyboard navigation opens the source. Dragging across preview cells
         // keeps their formatted layout stable, including hard line breaks.
         const selection = update.state.selection.main

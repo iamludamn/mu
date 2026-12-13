@@ -18,8 +18,6 @@ import (
 	"github.com/iamludamn/mu/internal/theme"
 )
 
-const writingScrollMargin = 3
-
 type page struct {
 	pastTitle              bool
 	pathCopiedUntil        time.Time
@@ -28,6 +26,7 @@ type page struct {
 	commentPulseStart      int
 	commentPulseByte       int
 	cell                   *cellInput
+	tableLayouts           map[int]tableLayout
 	slash                  slashMenu
 	cue                    styleCue
 	refocusBody            bool
@@ -72,7 +71,7 @@ func newPage(body string) *page {
 		Buffer: buffer, Label: "Note body", Placeholder: "Write your first line…", SoftWrap: true,
 		LineNumbers: editor.LineNumbersOff, Whitespace: editor.WhitespaceNone, LineHeight: theme.Leading,
 		NoActiveLine: true, NoAutoClose: true, NoFolding: true, NoIndentGuides: true,
-		NoScrollbars: true, NoScrollPastEnd: true, ScrollMargin: writingScrollMargin, NoDefinitionClick: true, NoPointerHover: true,
+		NoScrollbars: true, NoScrollPastEnd: true, ScrollMargin: -1, NoDefinitionClick: true, NoPointerHover: true,
 	}}
 	p.inputMethod = &textInput{state: &p.state, stored: buffer, writeKey: p.writeKey, inCode: p.inCode}
 	p.markdown.Set(buffer.String())

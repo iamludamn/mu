@@ -573,13 +573,12 @@ func (in *textInput) prepareGeometry() {
 	if !changed {
 		return
 	}
-	// Match the editor's reveal margin when an input callback moves the
-	// caret onto a new row, before the view has a chance to scroll to it.
+	// Match the editor's zero margin during IME geometry queries. A fully
+	// visible row should stay put even when it is near the viewport edge.
 	st := in.state
 	h := st.ViewportHeight()
 	if caret, ok := st.Rect(st.Cursor()); ok && h > 0 {
-		margin := min(writingScrollMargin*float64(st.Font.Size*st.LineHeight), max(0, (h-float64(caret.H))/2))
-		top, bottom := float64(caret.Y)-margin, float64(caret.Y+caret.H)+margin
+		top, bottom := float64(caret.Y), float64(caret.Y+caret.H)
 		if top < 0 {
 			st.SetScrollY(st.ScrollY() + top)
 		} else if bottom > h {

@@ -15,7 +15,7 @@ Use the existing typography, fine gray rules, generous margins and transparent s
 
 ## Review before delivery
 
-Check the source for valid top-level fences, supported tags, factual consistency, label units and matching values. Give each block a desktop height and, when wrapping or stacking changes it, a separate narrow height. With a Mu preview, inspect both wide and narrow frames for clipped labels, nested scrollbars, collisions, missing lines and excess blank space. Adjust the content or the height, then check again. Without a renderer, use the guide’s estimates and disclose that appearance is unverified.
+Check the source for valid top-level fences, supported tags, factual consistency, label units and matching values. Use a closed top-level `mu-html height=106 narrow=102` fence. Omit `narrow` when both sizes are equal. Give each block a desktop height and, when wrapping or stacking changes it, a separate narrow height. With a Mu preview, inspect both wide and narrow frames for clipped labels, nested scrollbars, collisions, missing lines and excess blank space. Adjust the content or the height, then check again. Without a renderer, use the guide’s estimates and disclose that appearance is unverified.
 
 For a local draft with Mu’s built standalone site, Chromium and `playwright-core` available, run this read-only check from the skill directory. It uses fresh offline browser storage and the local build. It never writes to the file or connects to a notebook.
 

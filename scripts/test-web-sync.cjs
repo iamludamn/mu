@@ -74,7 +74,12 @@ async function checkDocumentBlocks(browser, origin) {
       }
       const numbers = frames.nth(0).contentFrame();
       assert.equal(await numbers.locator('.bars progress').evaluate(el => el.position), .7);
-      assert.equal(await numbers.locator('.metrics').evaluate(el => getComputedStyle(el).display), 'grid');
+      const metrics = await numbers.locator('.metrics').evaluate(el => ({
+        display:getComputedStyle(el).display,
+        height:el.offsetHeight,
+        note:getComputedStyle(el.querySelector('small')).lineHeight,
+      }));
+      assert.deepEqual(metrics, {display:'grid', height:width > 480 ? 102 : 98, note:'22px'});
       const events = frames.nth(1).contentFrame();
       assert.equal(await events.locator('.trace li').evaluate(el => getComputedStyle(el).display), 'grid');
       const columns = frames.nth(2).contentFrame().locator('.columns');

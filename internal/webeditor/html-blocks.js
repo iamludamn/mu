@@ -27,13 +27,14 @@ export const blockTheme = `
   .metrics > div + div { border-left: 1px solid var(--border) }
   .metrics > div:first-child { padding-left: 0 }
   .metrics > div:last-child { padding-right: 0 }
-  .metrics dt, .metrics small { display: block; font-size: 13px; color: var(--muted-foreground) }
+  .metrics dt, .metrics small { display: block; font: 400 13px/22px system-ui; color: var(--muted-foreground) }
   .metrics dd { font-size: 22px; line-height: 32px; color: var(--ink); font-weight: 600 }
   .bars > div {
     display: grid; grid-template-columns: var(--key, 25%) 1fr var(--value, 5em);
     align-items: center; gap: 12px; padding-block: 6px;
   }
   .bars dd { text-align: right }
+  .bars dd:has(progress) { display: flex; align-items: center }
   .bars progress { height: 6px; min-width: 0 }
   .entries > li, .sources > li { padding: 8px 0; border-bottom: 1px solid var(--border) }
   .entries header { display: flex; gap: 4px 12px; flex-wrap: wrap; justify-content: space-between; align-items: baseline }

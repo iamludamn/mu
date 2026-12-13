@@ -24,17 +24,18 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 		handler.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	client := skillClient(t)
 	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: server.URL + "/mcp"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer session.Close()
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 7 {
+	if err != nil || len(tools.Tools) != 8 {
 		t.Fatalf("list tools: %v, %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
+	checkHTMLSkill(t, session, tools.Tools)
 	for _, tool := range tools.Tools {
 		if tool.Name == "bind_webhook" {
 			t.Fatal("comment webhook still advertised")

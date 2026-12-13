@@ -3,6 +3,7 @@ import {WebStandardStreamableHTTPServerTransport} from '@modelcontextprotocol/sd
 import {CfWorkerJsonSchemaValidator} from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
 import {createTwoFilesPatch} from 'diff';
 import {z} from 'zod';
+import guide from './guide.generated.js';
 import {editMarkdown, sectionRange} from './markdown.js';
 
 const filePath = z.string().min(1).describe('Workspace-relative Markdown path');
@@ -22,6 +23,27 @@ function register(server, name, description, inputSchema, hints, fn) {
   });
 }
 
+const skillHint = ' For Mu HTML components, reports, timelines or UML, call read_mu_html_guide before writing. Skip for ordinary Markdown.';
+
+// This Worker SDK supports the pre-Skills protocol. Publish standard resources
+// and a read-only fallback within the existing authenticated notes:read scope.
+function registerGuide(server) {
+  const types = {md:'text/markdown', yaml:'application/yaml', cjs:'text/javascript'};
+  for (const [file, text] of guide) {
+    const uri = 'skill://mu-html/' + file;
+    const mimeType = types[file.split('.').at(-1)];
+    const main = file === 'SKILL.md';
+    server.registerResource(main ? 'mu-html' : file, uri, {
+      mimeType, description:main ? 'Mu HTML authoring guide for reports, timelines and UML' : file,
+    }, () => ({contents:[{uri, mimeType, text}]}));
+  }
+  server.registerTool('read_mu_html_guide', {
+    description:'Read one built-in mu-html file for static Mu reports, comparisons, timelines and UML. Start with no arguments.',
+    inputSchema:{file:z.enum([...guide.keys()]).optional().describe('Default SKILL.md. For layouts use references/blocks.md. For UML use references/mail-delivery.md.')},
+    annotations:annotations(true),
+  }, ({file = 'SKILL.md'}) => ({content:[{type:'text', text:guide.get(file)}]}));
+}
+
 function toolsFor(book, scopes, origin) {
   const prefix = origin + '/app/#note=';
   function resolve(value) {
@@ -33,6 +55,7 @@ function toolsFor(book, scopes, origin) {
     return decodeURIComponent(encoded.replaceAll('+', ' '));
   }
   const server = new McpServer({name: 'mu', version: '1.0.0'}, {jsonSchemaValidator: new CfWorkerJsonSchemaValidator()});
+  registerGuide(server);
   register(server, 'list_notes', 'List a page of Markdown paths and revisions.', page, annotations(true),
     ({prefix = '', cursor = '', limit = 50}) => book.listNotes(prefix, cursor, limit));
   register(server, 'search_notes', 'Search note paths and content for literal text. Returns snippets, revisions, and a cursor.',
@@ -54,10 +77,10 @@ function toolsFor(book, scopes, origin) {
     });
 
   if (!scopes.includes('notes:write')) return server;
-  register(server, 'create_note', 'Create a new Markdown note. Fails if the path already exists.',
+  register(server, 'create_note', 'Create a new Markdown note. Fails if the path already exists.' + skillHint,
     {path:filePath, content: z.string()}, annotations(false), async ({path, content}) =>
       ({revision: await book.changeNote(path, '', content)}));
-  register(server, 'edit_note', 'Append verbatim, replace unique text, or replace a named ATX heading’s body. Preview returns a unified diff without writing.',
+  register(server, 'edit_note', 'Append verbatim, replace unique text, or replace a named ATX heading’s body. Preview returns a unified diff without writing.' + skillHint,
     {path, revision, operation: z.enum(['append', 'replace_text', 'replace_section']), content: z.string(),
       find: z.string().min(1).optional(), section: z.string().min(1).optional(), preview: z.boolean().optional()},
     annotations(false, true), async edit => {
@@ -75,7 +98,7 @@ function toolsFor(book, scopes, origin) {
     });
 
   if (scopes.includes('notes:legacy')) {
-    register(server, 'write_note', 'Create or replace a whole note. Replacement requires its exact current revision.',
+    register(server, 'write_note', 'Create or replace a whole note. Replacement requires its exact current revision.' + skillHint,
       {path, content: z.string(), revision: revision.optional()}, annotations(false, true),
       async ({path, content, revision = ''}) => {
         if (!revision && path.includes('://')) throw new Error('Read the linked note first and supply its current revision.');

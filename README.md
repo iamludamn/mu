@@ -93,7 +93,7 @@ The default theme uses Mu’s prose and table sizes, thin rules and unfilled con
 
 Each closed, top-level `mu-html` fence gets its own sandboxed frame. CSS in `<style>` or `style` attributes applies only to that frame. Use static headings, text, sections, lists, tables, progress bars and meters. Mu strips unsupported elements with their contents, including links, scripts, images, forms, SVG and embedded pages, and blocks external resources. Use plain Markdown outside the block for navigation and attachments. Previews scroll internally and default to 200 px. Set `height` to 64–800 px. Optionally append `narrow=324` to reserve a different height at frame widths up to 480 px, for example when `.uml.stack` turns a horizontal row into a column. Both heights are explicit and independent of content. Regular UML rows reserve at least 300 px on narrow screens and sequences reserve 100 px per participant. In smaller spaces, scroll horizontally within the diagram. Blocks larger than 65,536 UTF-16 units including fences stay in source form. Library cards and other Markdown readers do not run the preview.
 
-To style a component with an agent, [connect Mu MCP](#connect-an-mcp-client) with write access and install the [mu-html skill](skills/mu-html/SKILL.md). For Codex, copy the entire `skills/mu-html` directory into `~/.codex/skills/` and start a new session. Try “Use $mu-html to add a sequence diagram for mail delivery to Design.md. Keep all existing text.” The skill reads the note and updates its CSS through revision-checked `edit_note` (Cloudflare) or `write_note` (Go). The resulting Markdown syncs like any other edit.
+[Connect Mu MCP](#connect-an-mcp-client) and ask “Use the Mu HTML guide to add a sequence diagram for mail delivery to Design.md. Keep all existing text.” The agent can load the [mu-html skill](skills/mu-html/SKILL.md) on demand through [MCP discovery or the guide tool](docs/mcp-skills.md). Grant write access to save changes. The resulting Markdown syncs like any other edit.
 
 ### Take a note to another Markdown editor
 
@@ -194,6 +194,7 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
+| `read_mu_html_guide` | Optional `file` | Reads the bundled Mu HTML guide or one reference without accessing notes |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |

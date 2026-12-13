@@ -42,7 +42,11 @@ func addTool[In, Out any](s *mcp.Server, forward mcp.ToolHandler, tool *mcp.Tool
 }
 
 func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, &mcp.ServerOptions{
+		Instructions: skillHint,
+		Capabilities: &mcp.ServerCapabilities{Extensions: map[string]any{skillsExtension: struct{}{}}},
+	})
+	addHTMLSkill(s)
 	s.AddReceivingMiddleware(noteLinks(endpoint))
 	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()
@@ -52,7 +56,7 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		note, err := n.read(in.Path)
 		return nil, note, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "write_note", Description: "Create a note or replace the Markdown of a specific revision."}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
+	addTool(s, forward, &mcp.Tool{Name: "write_note", Description: "Create a note or replace the Markdown of a specific revision. " + skillHint}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
 		rev, id, err := n.changeWithEvent(in.Path, in.Revision, &in.Content, &in.Summary)
 		return nil, revisionResult{Revision: rev, EventID: id}, err
 	})

@@ -14,7 +14,7 @@ npx wrangler deploy --name "$WORKER_NAME" \
   --secrets-file "$PRIVATE_SECRETS_FILE"
 ```
 
-Connect Mu to the HTTPS origin. Connect MCP clients to its `/mcp` path using OAuth. Read access exposes list, search and read. Owners can grant edit access for create and targeted edits, and separately enable the legacy whole-note write and delete tools. Read the current revision before editing. A stale revision fails so the client can retrieve the latest note.
+Connect Mu to the HTTPS origin. Connect MCP clients to its `/mcp` path using OAuth. Read access exposes list, search, read and the [Mu HTML guide](mcp-skills.md) through resources and a read-only tool. Wrangler bundles the guide from the repository during the build. Owners can grant edit access for create and targeted edits, and separately enable the legacy whole-note write and delete tools. Read the current revision before editing. A stale revision fails so the client can retrieve the latest note.
 
 ## Cut over an existing notebook
 

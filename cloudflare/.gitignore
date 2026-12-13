@@ -1,4 +1,5 @@
 node_modules/
+src/guide.generated.js
 .wrangler/
 .dev.vars*
 .env*

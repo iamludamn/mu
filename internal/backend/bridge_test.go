@@ -44,15 +44,16 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	local, agent := mcp.NewInMemoryTransports()
 	done := make(chan error, 1)
 	go func() { done <- RunBridge(ctx, profile, local) }()
-	s, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, agent, nil)
+	s, err := skillClient(t).Connect(ctx, agent, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 7 {
+	if err != nil || len(tools.Tools) != 8 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
+	checkHTMLSkill(t, s, tools.Tools)
 	for _, tool := range tools.Tools {
 		if tool.Name == "bind_webhook" {
 			t.Fatal("comment webhook still advertised")

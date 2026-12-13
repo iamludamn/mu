@@ -71,23 +71,6 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 
 Mu saves 500 ms after the last edit, and immediately when you switch notes, leave the editor, or close the window. If another program changes the file, you can save a separate copy, retry, or discard your draft and reload. Each workspace remembers the last note, sort order, and zoom.
 
-### Render HTML components in notes
-
-Paste this block into the desktop or web editor. Move the caret outside the block to see the card. Choose **Edit HTML** to change its Markdown source. Ordinary `html` and `css` fences stay code examples.
-
-```mu-html height=120
-<style>
-.release { --accent: #106756; border-left: 4px solid var(--accent);
-  padding: 16px; background: #edf7f3; color: #183430; }
-.release strong { color: var(--accent); }
-</style>
-<section class="release"><strong>Ready</strong><div>All checks passed</div></section>
-```
-
-Each closed, top-level `mu-html` fence gets its own sandboxed frame. CSS in `<style>` or `style` attributes applies only to that frame. Use static headings, text, sections, lists, tables, progress bars and meters. Mu strips unsupported elements with their contents, including links, scripts, images, forms, SVG and embedded pages, and blocks external resources. Use plain Markdown outside the block for navigation and attachments. Previews scroll internally and default to 200 px. Set `height` to 64–800 px. Blocks larger than 65,536 UTF-16 units including fences stay in source form. Library cards and other Markdown readers do not run the preview.
-
-To style a component with an agent, [connect Mu MCP](#connect-an-mcp-client) with write access and install the [mu-html skill](skills/mu-html/SKILL.md). For Codex, copy the entire `skills/mu-html` directory into `~/.codex/skills/` and start a new session. Try “Use $mu-html to change the release card accent in Release.md to #aa3300. Keep its text and layout.” The skill reads the note and updates its CSS through revision-checked `edit_note` (Cloudflare) or `write_note` (Go). The resulting Markdown syncs like any other edit.
-
 ## Cloud sync and MCP
 
 For managed hosting, deploy the [Cloudflare Worker](docs/cloudflare.md). It serves the same sync protocol and provides an OAuth-protected MCP endpoint. The Linux self-hosted backend is described below.

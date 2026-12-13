@@ -789,50 +789,6 @@ async function runTest() {
     assert.equal(await fs.readFile(path.join(folder, pathOnServer), 'utf8'), content);
     assert.deepEqual(errors, []);
     console.log('PASS MCP write → Markdown preview and editor → native file');
-    const probe = webOrigin + '/blocked/';
-    const requests = [];
-    web.on('request', request => {
-      if (request.url.startsWith('/blocked/')) requests.push(request.url);
-    });
-    const component = [
-      content, '', '```mu-html height=120',
-      '<style>body{background:url(https://blocked.invalid/bg)} .status{color:#123456}</style>',
-      '<div class="status" onclick="alert(1)">Ready</div>',
-      '<script>document.body.remove()</script><img src="https://blocked.invalid/image">',
-      '<meta http-equiv="refresh" content="0;url=https://blocked.invalid/">',
-      '<a href="https://blocked.invalid/">Navigate</a><iframe></iframe>',
-      '```', '', '```html', '<b>Example</b>', '```', '', 'After',
-    ].join('\n').replaceAll('https://blocked.invalid/', probe);
-    await tool('write_note', {path:pathOnServer, revision:saved.revision, content:component});
-    await pressSync();
-    await buttons(pathOnServer).click();
-    const frame = body.locator('.mu-html-preview iframe');
-    const status = frame.contentFrame().locator('.status');
-    await status.waitFor();
-    assert.equal(await frame.getAttribute('sandbox'), '');
-    assert.equal(await frame.evaluate(el => el.clientHeight), 120);
-    assert.equal(await status.evaluate(el => getComputedStyle(el).color), 'rgb(18, 52, 86)');
-    assert.equal(await frame.contentFrame().locator('script, img, meta[content^="0"], a, iframe, [onclick]').count(), 0);
-    assert.equal(await body.locator('.status').count(), 0);
-    assert.ok((await body.innerText()).includes('<b>Example</b>'));
-    await buttons('Edit HTML').click();
-    await frame.waitFor({state:'detached'});
-    await page.keyboard.insertText('<span>Local</span>');
-    await body.getByText('After', {exact:true}).click();
-    await frame.contentFrame().getByText('Local').waitFor();
-    await buttons('Back to library').click();
-    await pressSync();
-    const edited = await tool('read_note', {path:pathOnServer});
-    assert.equal(edited.content, component.replace('<style>', '<span>Local</span><style>'));
-    const styled = edited.content.replace('#123456', '#aa3300');
-    await tool('write_note', {path:pathOnServer, revision:edited.revision, content:styled});
-    await pressSync();
-    await buttons(pathOnServer).click();
-    await status.waitFor();
-    assert.equal(await status.evaluate(el => getComputedStyle(el).color), 'rgb(170, 51, 0)');
-    assert.deepEqual(requests, []);
-    assert.deepEqual(errors, []);
-    console.log('PASS isolated HTML, source editing, ordinary code and revisioned MCP restyling');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

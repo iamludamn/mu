@@ -12,7 +12,6 @@ import { rust } from '@codemirror/legacy-modes/mode/rust'
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { decorateTable, tableCommands, tableMenu } from './markdown-table.js'
-import { htmlPreviews } from './markdown-html.js'
 import { writingExtensions } from './markdown-writing.js'
 import './markdown.css'
 
@@ -31,7 +30,6 @@ const fencedLanguages = new Map(
     typescript: typescriptLanguage,
     tsx: tsxLanguage,
     html: htmlLanguage,
-    'mu-html': htmlLanguage,
     css: cssLanguage,
     py: StreamLanguage.define(python),
     go: StreamLanguage.define(go),
@@ -502,7 +500,6 @@ export function markdownExtensions(options = {}) {
     tableCommands,
     tableMenu,
     writingExtensions,
-    htmlPreviews,
     presentation(options),
   ]
 }

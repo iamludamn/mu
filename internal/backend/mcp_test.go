@@ -1,11 +1,14 @@
 package backend
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -31,6 +34,7 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	if err != nil || len(tools.Tools) != 6 {
 		t.Fatalf("list tools: %v, %v", tools, err)
 	}
+	checkPlainReplyTool(t, tools.Tools)
 	for _, tool := range tools.Tools {
 		if tool.Name == "bind_webhook" {
 			t.Fatal("comment webhook still advertised")
@@ -64,4 +68,66 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	call("delete_note", deleteInput{name, note.Revision}, false)
 	call("read_note", pathInput{name}, true)
+}
+
+func checkPlainReplyTool(t *testing.T, tools []*mcp.Tool) {
+	t.Helper()
+	for _, tool := range tools {
+		if tool.Name != "post_comment" {
+			continue
+		}
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var input struct {
+			Properties map[string]struct{ Description string }
+		}
+		if err := json.Unmarshal(schema, &input); err != nil {
+			t.Fatal(err)
+		}
+		body := input.Properties["body"].Description
+		if !strings.Contains(tool.Description, "plain text") || !strings.Contains(body, "plain text") || !strings.Contains(body, "line breaks") {
+			t.Fatalf("missing plain text instructions: %s, %s", tool.Description, body)
+		}
+		return
+	}
+	t.Fatal("missing post_comment")
+}
+
+func TestAgentRepliesArePlainText(t *testing.T) {
+	n, client, session := collabServer(t)
+	const path = "draft.md"
+	const content = "# **文档**\n\n`abc`"
+	callCollab[revisionResult](t, session, "write_note", writeInput{Path: path, Content: content})
+	user := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorUser, Body: "**原样**", Quote: "`abc`"})
+	legacy := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: "**历史**\n`code`"})
+	if _, err := client.PostEvents(t.Context(), n.id, path, []collab.Event{user, legacy}); err != nil {
+		t.Fatal(err)
+	}
+	result := callCollab[commentResult](t, session, "post_comment", commentInput{Path: path, Body: "**已改**\n`**literal**` [文档](https://example.org/x)", ReplyTo: user.ID})
+	const want = "已改\n**literal** 文档 (https://example.org/x)"
+	if result.Event.Body != want || !result.Event.PlainText || result.Event.ReplyTo != user.ID {
+		t.Fatalf("response: %+v", result)
+	}
+	timeline := callCollab[timelineResult](t, session, "get_timeline", timelineInput{Path: path})
+	if timeline.Content != content {
+		t.Fatalf("changed Markdown: %q", timeline.Content)
+	}
+	check := func(events []collab.Event, history string) {
+		t.Helper()
+		byID := map[string]collab.Event{}
+		for _, ev := range events {
+			byID[ev.ID] = ev
+		}
+		if byID[legacy.ID].Body != history || byID[result.Event.ID].Body != want || byID[user.ID].Body != user.Body || byID[user.ID].Quote != user.Quote || !byID[user.ID].Addressed {
+			t.Fatalf("events: %+v", events)
+		}
+	}
+	check(timeline.Events, "历史\ncode")
+	raw, err := client.GetEvents(t.Context(), n.id, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(raw, legacy.Body)
 }

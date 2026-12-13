@@ -560,3 +560,19 @@ func TestReopenSelectedComment(t *testing.T) {
 		t.Fatalf("after read: %+v", a.events)
 	}
 }
+
+func TestHistoricalAgentCommentDisplay(t *testing.T) {
+	a, tt, timelines := collaborationTest(t, "**note**", true)
+	legacy := collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: "**历史**\n`a_b`"}
+	if _, err := timelines.Append(a.current, legacy); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(commandKey(), ui.KeyBackslash)
+	if _, ok := tt.Find("历史\na_b"); !ok {
+		t.Fatalf("missing plain text reply: %+v", a.events)
+	}
+	raw, err := timelines.Events(a.current)
+	if err != nil || len(raw) != 1 || raw[0].Body != legacy.Body {
+		t.Fatalf("history was rewritten: %+v %v", raw, err)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/iamludamn/mu/internal/webmodel"
 	"github.com/iamludamn/mu/internal/webrpc"
@@ -168,7 +169,9 @@ func operation(ctx context.Context, ws *webworkspace.Workspace, req webrpc.Reque
 		t := ws.Timelines
 		switch req.Op {
 		case "timeline.events":
-			return t.Events(q.Path)
+			events, err := t.Events(q.Path)
+			collab.FormatReplies(events)
+			return events, err
 		case "timeline.comment":
 			return t.SaveComment(q.Path, q.Event)
 		case "timeline.append":

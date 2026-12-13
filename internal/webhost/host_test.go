@@ -4,9 +4,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/iamludamn/mu/internal/collab"
+	"github.com/iamludamn/mu/internal/webrpc"
+	"github.com/iamludamn/mu/internal/webworkspace"
 )
 
 func TestWorkspaceLaunchBoundary(t *testing.T) {
@@ -70,5 +75,41 @@ func TestSVGIsDeliveredAsAnImageOnlyToImageElements(t *testing.T) {
 			h.Get("Content-Security-Policy") != "sandbox; default-src 'none'" {
 			t.Errorf("unexpected response for %q: %v", tc.destination, h)
 		}
+	}
+}
+
+func TestDesktopTimelineShowsPlainAgentReplies(t *testing.T) {
+	timelines, err := collab.Open(filepath.Join(t.TempDir(), "events.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer timelines.Close()
+	ws := &webworkspace.Workspace{Timelines: timelines}
+	const raw = "**完成**\n`foo_bar`"
+	for _, author := range []collab.Author{collab.AuthorAgent, collab.AuthorUser} {
+		if _, err := timelines.Append("draft.md", collab.Event{Kind: collab.KindComment, Author: author, Body: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	value, err := operation(t.Context(), ws, webrpc.Request{Op: "timeline.events", Data: []byte(`{"Path":"draft.md"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := value.([]collab.Event)
+	if len(events) != 2 {
+		t.Fatalf("events: %+v", events)
+	}
+	for _, ev := range events {
+		want := raw
+		if ev.Author == collab.AuthorAgent {
+			want = "完成\nfoo_bar"
+		}
+		if ev.Body != want {
+			t.Fatalf("display: %+v", ev)
+		}
+	}
+	pending, err := timelines.PendingPush("draft.md")
+	if err != nil || len(pending) != 2 || pending[0].Body != raw || pending[1].Body != raw {
+		t.Fatalf("changed sync data: %+v %v", pending, err)
 	}
 }

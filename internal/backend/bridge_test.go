@@ -51,6 +51,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	if err != nil || len(tools.Tools) != 6 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
+	checkPlainReplyTool(t, tools.Tools)
 	for _, tool := range tools.Tools {
 		if tool.Name == "bind_webhook" {
 			t.Fatal("comment webhook still advertised")
@@ -78,6 +79,10 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	call("read_note", pathInput{Path: path}, false)
 	if note, err := n.read(path); err != nil || note.Content != "B" {
 		t.Fatalf("remote note: %v %v", note, err)
+	}
+	reply := callCollab[commentResult](t, s, "post_comment", commentInput{Path: link, Body: "**完成**\n`a_b`"})
+	if reply.Event.Body != "完成\na_b" {
+		t.Fatalf("bridge reply: %+v", reply)
 	}
 	s.Close()
 	if err := <-done; err != nil {

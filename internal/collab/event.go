@@ -31,6 +31,7 @@ type Event struct {
 	Author    Author    `json:"author"`
 	Quote     string    `json:"quote,omitempty"`
 	Body      string    `json:"body,omitempty"`
+	PlainText bool      `json:"plainText,omitempty"`
 	Summary   string    `json:"summary,omitempty"`
 	Before    string    `json:"before,omitempty"`
 	After     string    `json:"after,omitempty"`

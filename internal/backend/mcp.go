@@ -62,10 +62,11 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 	})
 	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
 		result, err := n.timeline(in.Path, in.SinceID)
+		collab.FormatReplies(result.Events)
 		return nil, result, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "post_comment", Description: "Post an agent comment. Set reply_to to the specific user comment ID being answered."}, func(_ context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, commentResult, error) {
-		ev := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: strings.TrimSpace(in.Body), ReplyTo: in.ReplyTo})
+	addTool(s, forward, &mcp.Tool{Name: "post_comment", Description: "Post a plain text reply with real line breaks. Do not use Markdown formatting, backticks or Markdown links. Set reply_to to the specific user comment ID being answered."}, func(_ context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, commentResult, error) {
+		ev := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: strings.TrimSpace(in.Body), ReplyTo: in.ReplyTo}).PlainReply()
 		_, err := n.addEvents(in.Path, []collab.Event{ev})
 		return nil, commentResult{ev}, err
 	})
@@ -97,7 +98,7 @@ type timelineInput struct {
 
 type commentInput struct {
 	Path    string `json:"path"`
-	Body    string `json:"body"`
+	Body    string `json:"body" jsonschema:"Multiline plain text only. Use real line breaks and bare URLs. Avoid Markdown formatting such as **bold** or backticks or [label](url)."`
 	ReplyTo string `json:"reply_to,omitempty" jsonschema:"User comment ID being answered"`
 }
 

@@ -166,7 +166,7 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
 | `get_timeline` | `path`, optional `since_id` | Current note, revision and events. Marks only returned user comments as read |
-| `post_comment` | `path`, `body`, optional `reply_to` | Replies to the specified user comment ID, or posts a general comment |
+| `post_comment` | `path`, `body`, optional `reply_to` | Posts a multiline plain text reply. Use bare URLs and line breaks. Set `reply_to` to answer a specific user comment ID |
 
 Select text and choose **评论**. Press Enter for a new line, then ⌘Enter or Ctrl+Enter to send. Select the same passage again to edit your comment until an agent reads it or replies to it. Escape cancels the draft. Older comments without positions reopen only when the quoted text is unique.
 

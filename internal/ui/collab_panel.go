@@ -52,6 +52,7 @@ func (a *App) refreshEvents() {
 			a.report(err)
 			return
 		}
+		collab.FormatReplies(events)
 		events = slices.DeleteFunc(events, func(ev collab.Event) bool {
 			return !(ev.Kind == collab.KindComment && (ev.Author == collab.AuthorUser || ev.Author == collab.AuthorAgent) ||
 				ev.Kind == collab.KindUpdate && ev.Author == collab.AuthorAgent)

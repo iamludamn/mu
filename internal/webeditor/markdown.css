@@ -256,3 +256,17 @@
 }
 @property --mu-prose-digit { syntax: '<length>'; inherits: true; initial-value: 10px }
 .cm-content { --mu-prose-digit: 1ch }
+
+.mu-html-preview { padding-block: 4px; line-height: 24px }
+.mu-html-preview iframe { display: block; width: 100%; border: 0 }
+.mu-html-preview button {
+  display: block;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--mu-muted);
+  font: 12px/24px system-ui;
+  cursor: pointer;
+}
+.mu-html-preview button:is(:hover, :focus-visible) { color: var(--mu-focus); text-decoration: underline }

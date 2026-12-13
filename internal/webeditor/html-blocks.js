@@ -18,6 +18,11 @@ export const blockTheme = `
     display: grid; grid-template-columns: var(--key, 24%) minmax(0, 1fr);
     gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border);
   }
+  .facts dd { text-wrap: pretty }
+  .identifier {
+    display: block; font: 13px/21px ui-monospace, Menlo, monospace;
+    white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: balance;
+  }
   .facts dt, .trace time, .conversation > li > b { color: var(--muted-foreground); font-weight: 400 }
   .metrics {
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);

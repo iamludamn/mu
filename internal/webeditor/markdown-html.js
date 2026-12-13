@@ -10,7 +10,7 @@ import { actionButton } from './controls.js'
 // cross into srcdoc. In particular, sandbox alone doesn't prevent self-navigation
 // (links, meta refresh) or resource requests.
 const tags = new Set(('style article section header footer main aside div span p h1 h2 h3 h4 h5 h6 ' +
-  'strong em b i u s small sub sup mark br hr blockquote pre code kbd samp time abbr ' +
+  'strong em b i u s small sub sup mark br wbr hr blockquote pre code kbd samp time abbr ' +
   'ul ol li dl dt dd figure figcaption table caption thead tbody tfoot tr th td ' +
   'progress meter').split(' '))
 const attributes = new Set('class id style title lang dir role aria-label aria-hidden colspan rowspan scope start value min max low high optimum'.split(' '))

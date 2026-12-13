@@ -31,10 +31,13 @@ Steps show order, a timeline shows when, a trace records observed tool outcomes,
 <ul class="entries"><li><header><strong>附录</strong><span class="badge">校对中</span></header><small>核对页码</small></li></ul>
 <ol class="sources"><li>资料名称<small>作者、日期和页码</small></li></ol>
 <ul class="tree"><li>档案<ul><li>底稿</li><li>定稿</li></ul></li></ul>
+<code class="identifier">archive.<wbr>recording.<wbr>transcript.<wbr>source_revision</code>
 <aside class="callout"><header>例外</header>假日顺延一天。</aside>
 <div class="columns"><section>甲方案</section><section>乙方案</section></div>
 ```
 
 Entries and numbered sources take 39 per single line item + 22 per additional line. Do not fabricate citations. A tree uses 26 per row. A callout is a short exception or decision, 24 per line + 4. Put longer prose in Markdown.
+
+Use `code.identifier` for a long literal path or key. Place `<wbr>` after a dot or slash to prefer natural breaks without inserting spaces into the copyable text. Verify the joined text against the original key. Allow 21 px per line. In a change list, the built-in plus, minus and strike-through already identify old and new. Avoid doubling these marks with colored borders. Set a value and unit on the same short line, and move long billing conditions into the note below.
 
 Use `.flow` for vertical groups or `.columns` for two related alternatives. Both use `--gap:16px`. Columns stack at 480 px, so desktop height is the taller column and narrow height is their sum plus the gap. Set `--key` on a facts, trace, conversation or bars list for label width and `--value` on bars for the printed value. Use `--accent` for a purposeful emphasis. Prefer unboxed groups. Use one `.card` only when the content needs an outer boundary. Plain HTML and local CSS may extend the patterns.

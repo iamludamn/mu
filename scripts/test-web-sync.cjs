@@ -83,6 +83,10 @@ async function checkDocumentBlocks(browser, origin) {
       assert.equal(await numbers.locator('.facts dd > small').evaluate(el => getComputedStyle(el).display), 'block');
       const events = frames.nth(1).contentFrame();
       assert.equal(await events.locator('.trace li').evaluate(el => getComputedStyle(el).display), 'grid');
+      const key = frames.nth(2).contentFrame().locator('.identifier');
+      assert.equal(await key.locator('wbr').count(), 3);
+      assert.ok(await key.evaluate(el => getComputedStyle(el).overflowWrap === 'anywhere' &&
+        el.scrollWidth <= el.clientWidth && el.textContent === 'archive.recording.transcript.source_revision'));
       const columns = frames.nth(2).contentFrame().locator('.columns');
       assert.equal(await columns.evaluate(el => el.firstElementChild.offsetTop === el.lastElementChild.offsetTop), width > 480);
     }

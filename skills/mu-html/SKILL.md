@@ -11,7 +11,7 @@ For requested local files or drafts, work directly on the Markdown and skip remo
 
 Keep the argument, headings, links and long paragraphs in Markdown. Use HTML where arrangement adds meaning. Read [the pattern guide](references/blocks.md) for markup, measurements and choices among metrics, comparisons, steps, timelines, tool records, sources and other common components. For UML use the section below.
 
-Use the existing typography, fine gray rules, generous margins and transparent surfaces. Prefer one clear relationship per block. Avoid a dashboard of repeated cards, colored category labels and nonfunctional controls. Keep important distinctions readable without color. Use ordinary HTML or local CSS for domain-specific layouts.
+Use the existing typography, fine gray rules, generous margins and transparent surfaces. Prefer one clear relationship per block. Avoid a dashboard of repeated cards, colored category labels and nonfunctional controls. Keep important distinctions readable without color. Print zeros and signed values explicitly. Preserve paths and translation keys verbatim with `code.identifier`. Check that secondary captions do not run into their values. Use ordinary HTML or local CSS for domain-specific layouts.
 
 ## Review before delivery
 

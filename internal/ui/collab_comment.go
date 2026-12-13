@@ -22,7 +22,7 @@ type selectionComment struct {
 }
 
 func (a *App) canComment() bool {
-	return a.cloud.timelines != nil && a.page != nil && a.diffEventID == "" &&
+	return a.editing == nil && a.cloud.timelines != nil && a.page != nil && a.diffEventID == "" &&
 		a.page.inputMethod.marked == nil && a.page.cell == nil && !a.page.state.Selection().Empty()
 }
 
@@ -193,15 +193,21 @@ func (a *App) commentOverlay(c *ui.Context, writing ui.Element) {
 
 func (a *App) locateComment(ev collab.Event) {
 	quote := ev.Quote
-	a.closeDiff()
 	p := a.page
-	p.inputMethod.UnmarkText()
-	at := ev.QuoteOffset(p.inputMethod.text())
-	if at < 0 {
+	text := p.inputMethod.text()
+	at := ev.QuoteOffset(text)
+	if at < 0 || ev.QuoteStart > 0 && collab.QuoteStart(text[:at]) != ev.QuoteStart {
+		a.notice = "找不到对应原文"
 		return
 	}
+	a.closeDiff()
+	if a.layout.slideOver() && a.editing == nil {
+		a.setCollabOpen(false)
+	}
+	p.inputMethod.UnmarkText()
+	p.commentPulseByte = at
 	p.commentPulseStart = ev.QuoteStart
-	p.commentPulse, p.commentPulseUntil = quote, time.Now().Add(950*time.Millisecond)
+	p.commentPulse, p.commentPulseUntil = quote, time.Now().Add(1800*time.Millisecond)
 	p.scrollTo(p.state.Buffer.Pos(at).Line)
 }
 
@@ -220,8 +226,12 @@ func (a *App) commentHighlights(c *ui.Context) {
 		}
 		seen[key] = true
 		end := start + len(quote)
+		color := commentHighlightColor
+		if ev.OpenComment() && p.commentPulse == quote && p.commentPulseByte == start && time.Now().Before(p.commentPulseUntil) {
+			color = ui.RGBA(255, 206, 66, 165)
+		}
 		if len(p.inputMethod.quotePads) == 0 {
-			backgrounds = append(backgrounds, editor.TextBackground{Start: start, End: end, Color: commentHighlightColor})
+			backgrounds = append(backgrounds, editor.TextBackground{Start: start, End: end, Color: color})
 			return
 		}
 		snapshot := p.state.Buffer.Snapshot()
@@ -231,7 +241,7 @@ func (a *App) commentHighlights(c *ui.Context) {
 			if a >= z {
 				continue
 			}
-			bg := editor.TextBackground{Start: a, End: z, Color: commentHighlightColor}
+			bg := editor.TextBackground{Start: a, End: z, Color: color}
 			if len(p.inputMethod.quotePads[line]) != 0 {
 				// MyGo fills a continuous display range, including interior inlays.
 				// Centered rows need separate fills on either side of their padding.

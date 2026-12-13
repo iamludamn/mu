@@ -168,7 +168,9 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | `get_timeline` | `path`, optional `since_id` | Current note, revision and events. Marks only returned user comments as read |
 | `post_comment` | `path`, `body`, optional `reply_to` | Posts a multiline plain text reply. Use bare URLs and line breaks. Set `reply_to` to answer a specific user comment ID |
 
-Select text and choose **评论**. Press Enter for a new line, then ⌘Enter or Ctrl+Enter to send. Select the same passage again to edit your comment until an agent reads it or replies to it. Escape cancels the draft. Older comments without positions reopen only when the quoted text is unique.
+Select text and choose **评论**. Press Enter for a new line, then ⌘Enter or Ctrl+Enter to send. Select the same passage again to edit your comment until an agent reads it or replies to it. You can also choose **编辑** beside an unread, unanswered comment in the timeline. Save with **保存**, ⌘Enter or Ctrl+Enter. Escape cancels the draft.
+
+Click a comment or its linked reply to highlight the passage. Drag across a comment to select and copy its text. Comments without a source position can still be edited. Older comments without positions reopen only when the quoted text is unique.
 
 Upgrade the server and connected clients together for comment editing. Sync and ordinary note reads leave comments editable. If an agent reads a comment or another device changes it before an offline edit reaches the server, Mu keeps the original server version and queues the local text as a separate comment. Standalone browser comments stay in that browser.
 

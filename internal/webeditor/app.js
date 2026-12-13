@@ -510,7 +510,7 @@ async function start() {
     event.preventDefault(); event.stopPropagation();
   }, true);
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229 || event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (model.collabOpen) collab.toggle(false);
     else if (model.home && model.folder && !model.query && !event.target.matches('input')) actions.search('', parentFolder(model.folder));
     else if (!model.home && session.sidebarOpen) void attempt(() => actions.setSession({sidebarOpen:false}));

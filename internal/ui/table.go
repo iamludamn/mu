@@ -5,6 +5,7 @@ import (
 	"math"
 	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
@@ -20,9 +21,10 @@ const (
 )
 
 type tableCell struct {
-	label string
-	spans []ui.Span
-	width float32
+	start, end int
+	label      string
+	spans      []ui.Span
+	width      float32
 }
 
 type tableRow struct {
@@ -70,7 +72,7 @@ func (t *typesetter) table(i int) int {
 			w, _ := ui.ShapeRichText(spans, row.font, 0).Size()
 			col := len(row.cells)
 			widths[col] = max(widths[col], float32(math.Ceil(float64(w)))+inset)
-			row.cells = append(row.cells, tableCell{inlineText(in), spans, w})
+			row.cells = append(row.cells, tableCell{start: t.doc.Block(j).Start, end: t.doc.Block(j).End, label: inlineText(in), spans: spans, width: w})
 		}
 		rows = append(rows, row)
 	}
@@ -239,6 +241,9 @@ func (t *typesetter) table(i int) int {
 						btn := ui.ButtonBase(c).KeepFocus().Column().AlignItems(ui.Stretch).Justify(ui.Start).
 							Width(widths[j]).MinWidth(0).Padding(tablePadY, padX).BorderWidth(0, 1, 0, 0).BorderColor(rule).
 							Clip().Role(ui.RoleCell).Label(label).Cursor(ui.CursorText)
+						if time.Now().Before(p.commentPulseUntil) && cell.start < p.commentPulseByte+len(p.commentPulse) && cell.end > p.commentPulseByte {
+							btn.Background(commentHighlightColor)
+						}
 						if n == 0 {
 							btn.Role(ui.RoleColumnHeader)
 						}

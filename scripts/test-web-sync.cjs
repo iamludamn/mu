@@ -228,6 +228,17 @@ async function checkTableComments(browser, origin) {
     const prose = page.getByText('普通段落测试内容', {exact:true});
     await drag(await textPoint(prose, 2), await textPoint(prose, 6), 6);
     assert.ok((await page.locator('.mu-timeline').textContent()).includes('「段落测试」'));
+    await page.keyboard.press('Control+Backslash');
+    const row = page.locator('.mu-timeline article').nth(1);
+    await row.locator('p').click();
+    const located = page.locator('.mu-comment-located');
+    await located.nth(1).waitFor();
+    assert.equal(await located.count(), 2, 'multi-cell navigation highlights both cells');
+    await row.getByRole('button', {name:'编辑',exact:true}).click();
+    await row.locator('textarea').fill('跨单元格补充');
+    await row.getByRole('button',{name:'保存',exact:true}).click();
+    await row.getByText('跨单元格补充',{exact:true}).waitFor();
+    assert.equal(await page.locator('.mu-timeline article').count(), 5);
     console.log('PASS comment highlights in headers, across cells, in formatted cells, preview links and subsequent prose');
   } finally {
     await page.close();
@@ -282,6 +293,45 @@ async function checkComments(browser, origin) {
     await page.locator('.mu-timeline article').nth(1).waitFor();
     assert.deepEqual(await page.locator('.mu-timeline article p').allInnerTexts(), ['更新\n补充', '另一处']);
     assert.equal(await page.locator('.mu-comment-highlight').count(), 2);
+    const first = page.locator('.mu-timeline article').first();
+    const comment = first.locator('p');
+    const edit = first.getByRole('button', {name:'编辑', exact:true});
+    const editor = first.getByRole('textbox', {name:'编辑评论'});
+    // Dragging the body selects copyable text without activating navigation.
+    await comment.hover(); // Wait for the panel slide to settle before measuring.
+    await page.mouse.move(...await textPoint(comment, 0));
+    await page.mouse.down();
+    await page.mouse.move(...await textPoint(comment, 2), {steps:5});
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => getSelection().toString()), '更新');
+    assert.equal(await page.locator('.mu-comment-located').count(), 0);
+    await comment.click();
+    const located = page.locator('.mu-comment-located');
+    await located.waitFor();
+    const secondQuote = await textPoint(page.locator('.cm-content'), 6);
+    assert.ok(Math.abs((await located.boundingBox()).x - secondQuote[0]) < 2, 'locate the second copy');
+    await edit.click();
+    assert.equal(await editor.inputValue(), '更新\n补充');
+    await editor.fill('不要保存');
+    await editor.press('Escape');
+    assert.equal(await comment.innerText(), '更新\n补充');
+    await edit.click();
+    await editor.fill('修改');
+    await editor.press('Enter');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', {text:'zhong',selectionStart:5,selectionEnd:5});
+    await editor.dispatchEvent('keydown', {key:'Enter',ctrlKey:true,isComposing:true});
+    await cdp.send('Input.insertText', {text:'中'});
+    assert.equal(await editor.inputValue(), '修改\n中');
+    await editor.press('Control+Enter');
+    await editor.waitFor({state:'detached'});
+    assert.deepEqual(await page.locator('.mu-timeline article p').allInnerTexts(), ['修改\n中', '另一处']);
+    await edit.click();
+    await editor.fill('  ');
+    assert.equal(await first.getByRole('button', {name:'保存'}).isDisabled(), true);
+    await first.getByRole('button', {name:'取消'}).click();
+    assert.equal(await comment.innerText(), '修改\n中');
+    console.log('PASS sidebar text selection, duplicate anchor, multiline editing, cancel and IME');
     console.log('PASS multiline comments, IME guard, shortcuts, cancel, edit and distinct repeated quotes');
   } finally {
     await context.close();

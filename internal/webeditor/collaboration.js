@@ -14,6 +14,7 @@ export const commentRanges = StateField.define({
   },
 })
 const highlight = Decoration.mark({})
+const located = Decoration.mark({located:true})
 
 function quoteOffset(text, event) {
   if (!event.quote) return -1
@@ -39,6 +40,21 @@ function button(label, run) {
   return node
 }
 
+// Let the IME own preedit keys. Plain Enter always belongs to the textarea.
+function commentKeys(field, form) {
+  let composing = false
+  field.oncompositionstart = () => { composing = true }
+  field.oncompositionend = () => { composing = false }
+  field.onkeydown = e => {
+    if (e.isComposing || composing || e.keyCode === 229) return
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      if (!e.repeat) form.requestSubmit()
+    }
+  }
+  return () => composing
+}
+
 function dialog(parent, label) {
   const el = tag('dialog', null, 'mu-collab-dialog')
   el.setAttribute('aria-label', label)
@@ -57,9 +73,9 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   trigger.hidden = true
   trigger.onpointerdown = event => event.preventDefault()
   root.append(trigger)
-  let events = [], revision, generation = 0, cloud = {}
+  let events = [], commentsByID = new Map(), revision, generation = 0, cloud = {}
   const seenAgents = new Map()
-  let commentBox, review, cloudBox, cloudStatus, dismissed, pulse, pulseTimer, scrollToNewest = false
+  let editing, commentBox, review, cloudBox, cloudStatus, dismissed, pulse, pulseTimer, scrollToNewest = false
 
   const attempt = fn => async () => {
     try { await fn() } catch (error) { report(error) }
@@ -98,7 +114,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     if (commentBox) { positionComment(commentBox); return }
     const view = editor()
     if (dismissed && !view?.state.selection.main.eq(dismissed)) dismissed = undefined
-    trigger.hidden = !view || !view.hasFocus || view.state.selection.main.empty || view.composing ||
+    trigger.hidden = !!editing || !view || !view.hasFocus || view.state.selection.main.empty || view.composing ||
       (dismissed && view.state.selection.main.eq(dismissed)) ||
       !!document.querySelector('dialog[open], .mu-menu') || !selection().trim()
     if (!trigger.hidden) trigger.hidden = !positionComment(trigger)
@@ -113,13 +129,16 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     const ranges = []
     const text = view.state.doc.toString()
     const seen = new Set()
-    for (const event of pulse ? [...events, pulse] : events) {
-      if (event !== pulse && !openComment(event)) continue
+    for (const event of events) {
+      if (!openComment(event)) continue
       const at = quoteOffset(text, event)
       const key = at + ':' + event.quote?.length
       if (at < 0 || seen.has(key)) continue
       seen.add(key)
       ranges.push(highlight.range(at, at + event.quote.length))
+    }
+    if (pulse && text.startsWith(pulse.quote, pulse.at)) {
+      ranges.push(located.range(pulse.at, pulse.at + pulse.quote.length))
     }
     if (!view.state.field(commentRanges, false)) {
       if (!ranges.length) return
@@ -128,24 +147,145 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     view.dispatch({ effects: setMarks.of(Decoration.set(ranges, true)) })
   }
 
-  function locate(event) {
+  function locate(target, item) {
     const view = editor()
-    if (!view) return
-    const at = quoteOffset(view.state.doc.toString(), event)
-    if (at === -1) return
+    if (!view || !target?.quote) return
+    const text = view.state.doc.toString()
+    const at = quoteOffset(text, target)
+    // Never redirect an obsolete position to another occurrence of the same text.
+    if (at < 0 || target.quoteStart && target.quoteStart !== at + 1) {
+      if (!item.querySelector(':scope > [role=status]')) {
+        const status = tag('small', '找不到对应原文')
+        status.setAttribute('role', 'status')
+        item.append(status)
+      }
+      return
+    }
+    item.querySelector(':scope > [role=status]')?.remove()
     closeReview()
-    pulse = event
+    if (root.classList.contains('mu-slide-over') && !editing) toggle(false)
+    pulse = {at, quote:target.quote}
     markQuotes()
     clearTimeout(pulseTimer)
-    pulseTimer = setTimeout(() => { pulse = ''; markQuotes() }, 950)
-    view.dispatch({effects: EditorView.scrollIntoView(at, {y:'start'})})
+    pulseTimer = setTimeout(() => { pulse = undefined; markQuotes() }, 1800)
+    view.dispatch({effects:EditorView.scrollIntoView(at, {y:'center'})})
+  }
+
+  function renderComment(item, event, time) {
+    const target = event.author === 'user' ? event : commentsByID.get(event.replyTo)
+    const head = tag('header')
+    head.append(time)
+    item.append(head)
+    item.classList.toggle('author-user', event.author === 'user')
+    if (openComment(event)) {
+      const edit = button('编辑', () => editComment(event, item))
+      edit.disabled = !!editing
+      head.append(edit)
+    }
+    const body = tag('p', event.body)
+    if (target?.quote) {
+      const jump = () => locate(target, item)
+      const quote = button('「' + target.quote + '」', jump)
+      quote.title = '定位原文'
+      item.append(quote)
+      body.title = '定位原文'
+      body.className = 'mu-comment-link'
+      // Chromium can retain the previous selection until after click.
+      // A drag should copy text, but a subsequent stationary click still jumps.
+      let start
+      body.onpointerdown = e => { start = [e.clientX, e.clientY] }
+      body.onclick = e => {
+        if (e.detail > 1 || start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 3) return
+        jump()
+      }
+    }
+    item.append(body)
+  }
+
+  function editComment(event, item) {
+    if (editing || !openComment(event)) return
+    closeComment()
+    const form = tag('form', null, 'mu-timeline-edit')
+    const field = tag('textarea')
+    field.setAttribute('aria-label', '编辑评论')
+    field.value = event.body
+    field.rows = 2
+    const actions = tag('footer')
+    const cancel = button('取消', () => draft.cancel())
+    const save = tag('button', '保存')
+    save.type = 'submit'
+    save.title = '⌘ / Ctrl + Enter'
+    const status = tag('small')
+    status.setAttribute('role', 'status')
+    const draft = {
+      event, item, composing:commentKeys(field, form), saving:false,
+      update(current) {
+        const stale = !openComment(current) || (current.version || 0) !== (event.version || 0)
+        status.textContent = stale ? '评论已更新或已读，请复制草稿后取消。' : ''
+        field.readOnly = stale || draft.saving
+        save.disabled = field.readOnly || !field.value.trim()
+        cancel.disabled = draft.saving
+      },
+      cancel() {
+        if (draft.saving || editing !== draft) return
+        editing = undefined
+        renderEvents()
+        const row = [...panel.children].find(el => el.dataset.id === event.id)
+        row?.querySelector('header button')?.focus({preventScroll:true})
+      },
+    }
+    editing = draft
+    field.oninput = () => {
+      save.disabled = field.readOnly || !field.value.trim()
+      field.style.height = 'auto'
+      field.style.height = field.scrollHeight + 2 + 'px'
+    }
+    form.onsubmit = async e => {
+      e.preventDefault()
+      if (editing !== draft || draft.composing() || draft.saving || save.disabled) return
+      draft.saving = true
+      draft.update(event)
+      try {
+        await rpc('timeline.comment', {Path:path(), Event:{
+          id:event.id, version:event.version, quote:event.quote, body:field.value.trim(),
+        }})
+        if (editing === draft) editing = undefined
+        await refresh()
+        await rpc('cloud.sync')
+      } catch (error) {
+        draft.saving = false
+        draft.update(event)
+        report(error)
+        void attempt(refresh)()
+      }
+    }
+    actions.append(cancel, save)
+    form.append(field, status, actions)
+    item.querySelector('header button').remove()
+    item.querySelector('p').replaceWith(form)
+    renderEvents()
+    field.oninput()
+    field.focus({preventScroll:true})
+    field.setSelectionRange(field.value.length, field.value.length)
+    form.scrollIntoView({block:'nearest'})
   }
 
   function renderEvents() {
-    const list = document.createDocumentFragment()
+    const scroll = panel.scrollTop
+    // Keep the live textarea attached during sync, including IME preedit,
+    // caret position and the exact version on which this draft was based.
+    const before = document.createDocumentFragment(), after = document.createDocumentFragment()
+    let list = before
+    if (editing && !events.some(e => e.id === editing.event.id)) editing = undefined
     if (!events.length) list.append(tag('p', '划词即可添加评论', 'mu-timeline-empty'))
     for (const event of events) {
+      if (event.id === editing?.event.id) {
+        editing.update(event)
+        list = after
+        continue
+      }
       const item = tag('article')
+      item.dataset.id = event.id
       const active = event.id === review?.id
       item.classList.toggle('muted', !!review && !active)
       item.classList.toggle('active', active)
@@ -158,14 +298,16 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
         open.append(time, tag('span', event.summary || '查看改动'))
         item.append(open)
       } else {
-        item.append(time)
-        item.classList.toggle('author-user', event.author === 'user')
-        if (event.quote && event.author === 'user') item.append(button('「' + event.quote + '」', () => locate(event)))
-        item.append(tag('p', event.body))
+        renderComment(item, event, time)
       }
       list.append(item)
     }
-    panel.replaceChildren(list)
+    if (editing) {
+      for (const child of [...panel.children]) if (child !== editing.item) child.remove()
+      panel.prepend(before)
+      panel.append(after)
+    } else panel.replaceChildren(before)
+    panel.scrollTop = scroll
   }
 
   async function refresh() {
@@ -178,12 +320,17 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     const previous = events.length
     events = (result || []).filter(e => e.author === 'agent' && e.kind === 'update' ||
       e.kind === 'comment' && (e.author === 'agent' || e.author === 'user'))
+    commentsByID = new Map(events.filter(e => e.author === 'user').map(e => [e.id, e]))
+    for (const reply of events) {
+      const parent = reply.author === 'agent' && commentsByID.get(reply.replyTo)
+      if (parent) parent.addressed = true
+    }
     const agents = events.filter(e => e.author === 'agent').map(e => e.id)
     if (!seenAgents.has(current) || !panel.hidden) seenAgents.set(current, new Set(agents))
     onUnread(agents.some(id => !seenAgents.get(current).has(id)))
     markQuotes()
     renderEvents()
-    if (!panel.hidden && (scrollToNewest || previous < events.length && atBottom)) {
+    if (!editing && !panel.hidden && (scrollToNewest || previous < events.length && atBottom)) {
       panel.scrollTop = panel.scrollHeight
       scrollToNewest = false
     }
@@ -192,7 +339,10 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   function toggle(open = panel.hidden) {
     if (open !== panel.hidden) return open
     if (open) { closeComment(); scrollToNewest = true }
-    else closeReview()
+    else {
+      if (editing) { editing = undefined; renderEvents() }
+      closeReview()
+    }
     panel.hidden = !open
     onToggle?.(open)
     if (open) void attempt(refresh)()
@@ -218,7 +368,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   }, true)
 
   function comment() {
-    if (commentBox || review) return
+    if (commentBox || review || editing) return
     const quote = selection(), note = path()
     if (!note || !quote.trim()) return
     const form = tag('form', null, 'mu-comment-box')
@@ -233,27 +383,19 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     body.setAttribute('aria-label', '写下评论')
     const send = tag('button', original ? '保存' : '发送')
     send.type = 'submit'
-    let composing = false, saving = false
-    body.oncompositionstart = () => { composing = true }
-    body.oncompositionend = () => { composing = false }
+    let saving = false
+    const composing = commentKeys(body, form)
     body.oninput = () => {
       send.disabled = saving || !body.value.trim()
       body.style.height = 'auto'
       body.style.height = body.scrollHeight + 'px'
       positionComment(form)
     }
-    body.onkeydown = e => {
-      if (e.isComposing || composing || e.keyCode === 229) return
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault()
-        if (!e.repeat) form.requestSubmit()
-      }
-    }
     form.append(body, send)
     form.onsubmit = async event => {
       event.preventDefault()
       const text = body.value.trim()
-      if (!text || composing || saving || send.disabled || editor() !== view) return
+      if (!text || composing() || saving || send.disabled || editor() !== view) return
       saving = body.readOnly = true
       send.disabled = true
       try {
@@ -376,7 +518,10 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   document.addEventListener('keydown', e => {
     if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey ||
         document.querySelector('dialog[open], .mu-menu') || e.defaultPrevented) return
-    if (e.key === 'Escape' && commentBox) closeComment(true)
+    if (editing && (editing.item.contains(e.target) || !review)) {
+      if (e.key !== 'Escape' || editing.composing()) return
+      editing.cancel()
+    } else if (e.key === 'Escape' && commentBox) closeComment(true)
     else if (e.key === 'Escape' && review) closeReview(true)
     else if (review && ['ArrowUp','ArrowDown'].includes(e.key)) review.jump(e.key === 'ArrowUp' ? -1 : 1)
     else return
@@ -460,6 +605,8 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
 
   function noteChanged() {
     generation++
+    editing = undefined
+    commentsByID.clear()
     events = []
     renderEvents()
     closeReview()

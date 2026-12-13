@@ -576,3 +576,94 @@ func TestHistoricalAgentCommentDisplay(t *testing.T) {
 		t.Fatalf("history was rewritten: %+v %v", raw, err)
 	}
 }
+
+func TestTimelineClickAndEdit(t *testing.T) {
+	const doc = "# 选择\n\n| 列一 | 列二 |\n| --- | --- |\n| 重复 | 重复 |\n\n正文"
+	a, tt, store := collaborationTest(t, doc, true)
+	add := func(ev collab.Event) collab.Event {
+		t.Helper()
+		ev.Kind = collab.KindComment
+		out, err := store.Append(a.current, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	at := strings.LastIndex(doc, "重复")
+	original := add(collab.Event{Author: collab.AuthorUser, Body: "表格评论", Quote: "重复", QuoteStart: collab.QuoteStart(doc[:at])})
+	add(collab.Event{Author: collab.AuthorAgent, ReplyTo: original.ID, Body: "已回复"})
+	add(collab.Event{Author: collab.AuthorUser, Body: "已读评论", Quote: "正文", Read: true})
+	add(collab.Event{Author: collab.AuthorUser, Body: "旧引文", Quote: "重复", Read: true})
+	tt.Key(commandKey(), ui.KeyBackslash)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+	}
+	if _, ok := tt.Find("编辑"); ok {
+		t.Fatal("read-only events offered editing")
+	}
+	click("旧引文")
+	if a.page.commentPulse != "" {
+		t.Fatal("ambiguous quote navigated")
+	}
+	click("已回复")
+	if a.page.commentPulse != "重复" || a.page.commentPulseByte != at {
+		t.Fatalf("wrong reply anchor %q %d", a.page.commentPulse, a.page.commentPulseByte)
+	}
+	click("已读评论")
+	if a.page.commentPulse != "正文" {
+		t.Fatal("body click did not locate")
+	}
+	tt.Key(commandKey(), ui.KeyA)
+	tt.Key(commandKey(), ui.KeyC)
+	if tt.Clipboard() != "已读评论" {
+		t.Fatalf("comment copy: %q", tt.Clipboard())
+	}
+	draft := add(collab.Event{Author: collab.AuthorUser, Body: "无锚点"})
+	a.refreshEvents()
+	tt.Frame()
+	click("编辑")
+	if !tt.Focused("编辑评论") {
+		t.Fatal("missing editor focus")
+	}
+	tt.Type("撤销")
+	tt.Key(0, ui.KeyEscape)
+	if !a.collabOpen || a.editing != nil {
+		t.Fatal("Escape should only cancel edit")
+	}
+	click("编辑")
+	tt.Key(0, ui.KeyEnter)
+	tt.Compose("bu", 2)
+	tt.Key(commandKey(), ui.KeyEnter)
+	if a.editing == nil {
+		t.Fatal("submitted preedit")
+	}
+	tt.Compose("", 0)
+	tt.Type("补充")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	got := a.events[4]
+	if len(a.events) != 5 || got.ID != draft.ID || got.Version != 1 || got.Body != "无锚点\n补充" || !got.CreatedAt.Equal(draft.CreatedAt) {
+		t.Fatalf("edit: %+v", got)
+	}
+	click("编辑")
+	tt.Type("未提交")
+	got.Read = true
+	if _, err := store.Merge(a.current, []collab.Event{got}); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshEvents()
+	tt.Frame()
+	tt.Key(commandKey(), ui.KeyEnter)
+	if a.editing == nil || a.events[4].Body != got.Body {
+		t.Fatal("stale draft replaced a read comment")
+	}
+	click("取消")
+	if _, ok := tt.Find("编辑"); ok {
+		t.Fatal("read comment still editable")
+	}
+	if a.page.state.Buffer.String() != doc {
+		t.Fatal("document changed")
+	}
+}

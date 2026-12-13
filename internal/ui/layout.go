@@ -182,7 +182,11 @@ func (a *App) shortcuts(c *ui.Context) {
 	if !a.home {
 		bind(ui.KeyBackslash, a.toggleCollab)
 		c.OnWindowShortcut(commandKey()|ui.Shift, ui.KeyM, a.beginComment)
-		if a.diffEventID != "" {
+		if a.editing != nil {
+			if !a.editing.composing {
+				c.OnWindowShortcut(0, ui.KeyEscape, func() { a.editing = nil })
+			}
+		} else if a.diffEventID != "" {
 			c.OnWindowShortcut(0, ui.KeyUp, func() { a.jumpDiff(-1) })
 			c.OnWindowShortcut(0, ui.KeyDown, func() { a.jumpDiff(1) })
 			c.OnWindowShortcut(0, ui.KeyEscape, a.closeDiff)

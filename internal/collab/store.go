@@ -157,7 +157,9 @@ var ErrCommentChanged = errors.New("comment changed or was read, reopen the sele
 // SaveComment checks the version the composer opened inside the write transaction.
 func (s *Store) SaveComment(path string, input Event) (Event, error) {
 	input.Body = strings.TrimSpace(input.Body)
-	if input.Body == "" || input.QuoteStart < 1 || strings.TrimSpace(input.Quote) == "" {
+	// A timeline edit can retain a missing or obsolete anchor. Only a new
+	// selection comment requires a quote and a position.
+	if input.Body == "" || input.QuoteStart < 0 || input.ID == "" && (input.QuoteStart == 0 || strings.TrimSpace(input.Quote) == "") {
 		return Event{}, ErrEvent
 	}
 	var result Event
@@ -184,7 +186,10 @@ func (s *Store) SaveComment(path string, input Event) (Event, error) {
 				old.BaseVersion = old.Version
 			}
 			old.Version++
-			old.Body, old.QuoteStart = input.Body, input.QuoteStart
+			old.Body = input.Body
+			if input.QuoteStart > 0 {
+				old.QuoteStart = input.QuoteStart
+			}
 			t.Pending[old.ID] = true
 			result = *old
 			return true, nil

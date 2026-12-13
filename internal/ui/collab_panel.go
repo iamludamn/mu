@@ -3,7 +3,9 @@ package ui
 import (
 	"math"
 	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/iamludamn/mu/internal/collab"
@@ -22,13 +24,21 @@ var (
 	sheetSlide  = ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.EaseOut}
 )
 
+type timelineDraft struct {
+	original         collab.Event
+	body             string
+	focus, composing bool
+}
+
 type collaborationView struct {
+	editing    *timelineDraft
 	collabOpen bool
 	edgeDrag   struct {
 		active                   bool
 		start, initial, progress float32
 	}
 	events        []collab.Event
+	commentsByID  map[string]*collab.Event
 	eventPath     string
 	eventRevision uint64
 	agentSeen     map[string]map[string]bool
@@ -57,9 +67,18 @@ func (a *App) refreshEvents() {
 			return !(ev.Kind == collab.KindComment && (ev.Author == collab.AuthorUser || ev.Author == collab.AuthorAgent) ||
 				ev.Kind == collab.KindUpdate && ev.Author == collab.AuthorAgent)
 		})
-		if a.collabOpen && a.eventPath == a.current && len(events) > len(a.events) &&
+		if a.editing == nil && a.collabOpen && a.eventPath == a.current && len(events) > len(a.events) &&
 			a.streamScroll.Y >= a.streamScroll.MaxY-1 {
 			a.streamScroll.Y = math.MaxFloat32
+		}
+		a.commentsByID = make(map[string]*collab.Event)
+		for i := range events {
+			if events[i].Kind == collab.KindComment && events[i].Author == collab.AuthorUser {
+				a.commentsByID[events[i].ID] = &events[i]
+			}
+		}
+		if a.editing != nil && a.commentsByID[a.editing.original.ID] == nil {
+			a.editing = nil
 		}
 		a.events, a.eventPath, a.eventRevision = events, a.current, revision
 	} else if !a.collabOpen && a.agentSeen[a.current] != nil {
@@ -102,6 +121,7 @@ func (a *App) setCollabOpen(open bool) {
 		a.comment = selectionComment{}
 		a.refreshEvents()
 	} else {
+		a.editing = nil
 		a.closeDiff()
 	}
 }
@@ -230,7 +250,16 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 		item = ui.Column(c.Key(ev.ID))
 	}
 	item.FillWidth().MinWidth(0).Gap(3).Opacity(opacity).Children(func() {
-		ui.Text(c, stamp).FontSize(10.5).FontWeight(500).TextColor(stampInk)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, stamp).FontSize(10.5).FontWeight(500).TextColor(stampInk).Grow(1)
+			if ev.OpenComment() && a.editing == nil {
+				quietButton(c.Key("edit"), "编辑").KeepFocus().Padding(2, 4).OnClick(func() {
+					a.closeDiff()
+					a.comment = selectionComment{}
+					a.editing = &timelineDraft{original: ev, body: ev.Body, focus: true}
+				}).Children(func() { ui.Text(c, "编辑").FontSize(11.5).TextColor(collabMuted) })
+			}
+		})
 		switch ev.Kind {
 		case collab.KindUpdate:
 			ink, weight := ui.Hex("#3D3D3D"), 400
@@ -240,18 +269,78 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 			ui.Text(c, ev.Summary).FontSize(12.5).FontWeight(weight).TextColor(ink).MinWidth(0)
 		case collab.KindComment:
 			ink := ui.Hex("#4D4D4D")
+			target := ev
 			if ev.Author == collab.AuthorUser {
 				ink = collabInk
-				if ev.Quote != "" {
-					quote := "「" + ev.Quote + "」"
-					ui.ButtonBase(c.Key("quote")).Label(quote).KeepFocus().Background(ui.Transparent).
-						Cursor(ui.CursorPointer).FillWidth().MinWidth(0).AlignItems(ui.Start).Justify(ui.Start).
-						Children(func() {
-							ui.Text(c, quote).FontSize(12.5).TextColor(collabMuted).SingleLine().MinWidth(0)
-						}).OnClick(func() { a.locateComment(ev) })
-				}
+			} else if parent := a.commentsByID[ev.ReplyTo]; parent != nil {
+				target = *parent
 			}
-			ui.Text(c, ev.Body).FontSize(12.5).TextColor(ink).MinWidth(0)
+			linked := target.Author == collab.AuthorUser && target.Quote != ""
+			if linked {
+				quote := "「" + target.Quote + "」"
+				ui.ButtonBase(c.Key("quote")).Label(quote).KeepFocus().Background(ui.Transparent).
+					Cursor(ui.CursorPointer).FillWidth().MinWidth(0).AlignItems(ui.Start).Justify(ui.Start).
+					Children(func() {
+						ui.Text(c, quote).FontSize(12.5).TextColor(collabMuted).SingleLine().MinWidth(0)
+					}).OnClick(func() { a.locateComment(target) })
+			}
+			if a.editing != nil && a.editing.original.ID == ev.ID {
+				a.timelineEditor(c, ev)
+				return
+			}
+			body := ui.Text(c, ev.Body).FontSize(12.5).TextColor(ink).MinWidth(0).Selectable()
+			if linked {
+				body.OnClick(func() { a.locateComment(target) })
+			}
 		}
+	})
+}
+
+func (a *App) timelineEditor(c *ui.Context, ev collab.Event) {
+	d := a.editing
+	stale := !ev.OpenComment() || d.original.Version != ev.Version
+	input := ui.TextAreaBase(c.Key("edit-body"), &d.body).Label("编辑评论").
+		FillWidth().MinWidth(0).Lines(3, 9).Padding(8).FontSize(12.5).LineHeight(1.55).
+		Radius(7).Background(ui.Hex("#FFFFFF")).Border(1, theme.Hairline).ReadOnly(stale)
+	d.composing = input.Composing()
+	if d.focus {
+		end := utf8.RuneCountInString(d.body)
+		input.Focus().SetTextSelection(end, end).ScrollIntoView()
+		d.focus = false
+	}
+	if stale {
+		ui.Text(c, "评论已更新或已读，请复制草稿后取消。").FontSize(11).TextColor(collabMuted)
+	}
+	save := func() {
+		if a.editing != d || stale || d.composing || strings.TrimSpace(d.body) == "" {
+			return
+		}
+		_, err := a.cloud.timelines.SaveComment(a.current, collab.Event{ID: d.original.ID, Version: d.original.Version, Quote: d.original.Quote, Body: d.body})
+		if err != nil {
+			a.report(err)
+			a.refreshEvents()
+			return
+		}
+		a.editing = nil
+		a.refreshEvents()
+		a.requestCloudSync()
+	}
+	input.OnTextKey(func(k ui.TextKey) bool {
+		if k.Key != ui.KeyEnter {
+			return false
+		}
+		if d.composing {
+			return true
+		}
+		if k.Mods != ui.Cmd && k.Mods != ui.Ctrl {
+			return false
+		}
+		d.body = k.Text()
+		save()
+		return true
+	})
+	ui.Row(c).FillWidth().Justify(ui.End).Gap(6).Children(func() {
+		quietButton(c.Key("cancel"), "取消").KeepFocus().Padding(4, 8).OnClick(func() { a.editing = nil }).Children(func() { ui.Text(c, "取消").FontSize(12).TextColor(collabMuted) })
+		quietButton(c.Key("save"), "保存").KeepFocus().Padding(4, 10).Disabled(stale || d.composing || strings.TrimSpace(d.body) == "").OnClick(save).Children(func() { ui.Text(c, "保存").FontSize(12).TextColor(collabInk) })
 	})
 }

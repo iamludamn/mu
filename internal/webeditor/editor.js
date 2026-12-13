@@ -101,7 +101,7 @@ const textSelection = layer({
               continue;
             }
           }
-          if (className === 'mu-comment-highlight') continue;
+          if (className !== 'mu-selected-text') continue;
           const pieces = RectangleMarker.forRange(view, className, EditorSelection.range(from, to));
           for (const piece of pieces) {
             markers.push(piece.width == null ? new RectangleMarker(piece.className, piece.left, piece.top, 3, piece.height) : piece);
@@ -113,10 +113,11 @@ const textSelection = layer({
     // overlapping quotes to avoid tinting the same characters twice.
     const comments = view.state.field(commentRanges, false);
     if (comments?.size) {
-      let pending;
+      let pending, located;
       const cursor = comments.iter(view.viewport.from);
       while (cursor.value && cursor.from < view.viewport.to) {
-        if (pending && cursor.from < pending.to) pending.to = Math.max(pending.to, cursor.to);
+        if (cursor.value.spec.located) located = {from: cursor.from, to: cursor.to};
+        else if (pending && cursor.from < pending.to) pending.to = Math.max(pending.to, cursor.to);
         else {
           if (pending) paint(pending, 'mu-comment-highlight');
           pending = {from: cursor.from, to: cursor.to};
@@ -124,6 +125,7 @@ const textSelection = layer({
         cursor.next();
       }
       if (pending) paint(pending, 'mu-comment-highlight');
+      if (located) paint(located, 'mu-comment-highlight mu-comment-located');
     }
     for (const range of view.state.selection.ranges) paint(range, 'mu-selected-text');
     return markers;

@@ -262,16 +262,18 @@ async function changeEvent(tx, op, data) {
   const events = await request(store.get(data.Path)) || [];
   let event;
   if (op === 'timeline.comment') {
-    const {id, quoteStart, quote, body, version = 0} = data.Event;
-    if (!Number.isSafeInteger(quoteStart) || quoteStart < 1 || !quote?.trim() || !body?.trim()) {
+    const {id, quoteStart = 0, quote = '', body, version = 0} = data.Event;
+    if (!Number.isSafeInteger(quoteStart) || quoteStart < 0 || !body?.trim() ||
+        (!id && (!quoteStart || !quote.trim()))) {
       fail('event', 'Invalid comment.');
     }
-    const open = item => item.kind === 'comment' && item.author === 'user' && !item.read && !item.addressed && item.quote === quote;
+    const open = item => item.kind === 'comment' && item.author === 'user' && !item.read && !item.addressed && (item.quote || '') === quote;
     if (id) {
       event = events.find(item => item.id === id);
       if (!event || !open(event) || (event.version || 0) !== version) fail('conflict', '评论已更新或已读，请重新打开。');
       if (event.body === body) return event;
-      Object.assign(event, {body, quoteStart, version: version + 1});
+      Object.assign(event, {body, version: version + 1});
+      if (quoteStart) event.quoteStart = quoteStart;
     } else {
       if (events.some(item => open(item) && item.quoteStart === quoteStart)) fail('conflict', '此处已有评论，请重新打开。');
       event = {kind: 'comment', author: 'user', id: crypto.randomUUID(), createdAt: new Date().toISOString(), quoteStart, quote, body};

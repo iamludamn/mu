@@ -26,6 +26,7 @@ type page struct {
 	commentPulse           string
 	commentPulseUntil      time.Time
 	commentPulseStart      int
+	commentPulseByte       int
 	cell                   *cellInput
 	slash                  slashMenu
 	cue                    styleCue

@@ -10,6 +10,11 @@
 .mu-timeline article.muted { opacity: .38 }
 .mu-timeline article time { color: var(--mu-muted); font-size: 11.5px; font-weight: 500 }
 .mu-timeline-empty { margin: 0; color: var(--mu-muted); font-size: 12px }
+.mu-timeline article header, .mu-timeline-edit footer { display: flex; gap: 10px; align-items: center }
+.mu-timeline article header { justify-content: space-between }
+.mu-timeline article header button { font-size: 11.5px; padding: 2px 0 2px 6px }
+.mu-timeline article small { color: var(--mu-muted); font-size: 11.5px }
+.mu-timeline article small:empty { display: none }
 .mu-timeline article p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap }
 .mu-timeline .author-user p, .mu-timeline .active time, .mu-timeline .active button { color: var(--mu-ink) }
 .mu-timeline article button {
@@ -18,9 +23,23 @@
 }
 .mu-timeline article button:has(time) { color: var(--mu-secondary); white-space: normal; overflow-wrap: anywhere }
 .mu-timeline article button:is(:hover,:focus-visible) { color: var(--mu-focus) }
+.mu-timeline article .mu-comment-link { cursor: pointer; user-select: text }
+.mu-timeline article .mu-comment-link:hover { color: var(--mu-ink) }
+.mu-timeline-edit { display: grid; gap: 7px; margin-top: 3px; min-width: 0 }
+.mu-timeline-edit textarea {
+  width: 100%; min-height: 68px; max-height: min(224px, 36vh); padding: 8px 9px;
+  border: 1px solid var(--mu-border-strong); border-radius: 7px; resize: none;
+  font: inherit; line-height: 1.55; color: var(--mu-ink); background: var(--mu-surface);
+}
+.mu-timeline-edit textarea:focus { outline: none; border-color: #898989 }
+.mu-timeline-edit footer { justify-content: flex-end }
+.mu-timeline article .mu-timeline-edit button { padding: 4px 8px; border-radius: 5px; font-size: 12px }
+.mu-timeline article .mu-timeline-edit button[type=submit] { color: var(--mu-action-text); background: var(--mu-action); padding-inline: 12px }
+.mu-timeline article .mu-timeline-edit button:hover { background: var(--mu-hover) }
 .mu-timeline article.active button { font-weight: 550; color: var(--mu-focus) }
 .mu-timeline, .mu-comment-trigger, .mu-comment-box { zoom: var(--mu-zoom, 1) }
 .mu-comment-highlight { pointer-events: none; border-radius: 2px; background-color: #fbde6c6b }
+.mu-comment-highlight.mu-comment-located { background: #ffce42a3; box-shadow: inset 0 -1.5px #d19c24 }
 .mu-comment-trigger, .mu-comment-box, .mu-change-review footer {
   box-sizing: border-box; background: var(--mu-surface); color: var(--mu-ink); border: 1px solid var(--mu-line);
   font: 12px system-ui, sans-serif;

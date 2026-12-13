@@ -48,6 +48,19 @@ function staticFiles() {
   });
 }
 
+function cellPoint(page, cell, offset) {
+  return page.locator('.mu-table-cell').nth(cell).evaluate((el, n) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let text = walker.nextNode();
+    while (n > text.length) { n -= text.length; text = walker.nextNode(); }
+    const range = new Range();
+    range.setStart(text, n);
+    range.collapse(true);
+    const rect = range.getBoundingClientRect();
+    return [rect.left, rect.top + rect.height / 2];
+  }, offset);
+}
+
 async function checkTextSelection(browser, origin) {
   const page = await browser.newPage({viewport:{width:800, height:800}});
   try {
@@ -60,16 +73,7 @@ async function checkTextSelection(browser, origin) {
     await page.locator('.mu-table-cell').nth(7).waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    const point = (cell, offset) => page.locator('.mu-table-cell').nth(cell).evaluate((el, n) => {
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      let text = walker.nextNode();
-      while (n > text.length) { n -= text.length; text = walker.nextNode(); }
-      const range = new Range();
-      range.setStart(text, n);
-      range.collapse(true);
-      const rect = range.getBoundingClientRect();
-      return [rect.left, rect.top + rect.height / 2];
-    }, offset);
+    const point = (cell, offset) => cellPoint(page, cell, offset);
     async function drag(start, end, expected, count) {
       await page.mouse.move(...start);
       await page.mouse.down();
@@ -131,6 +135,97 @@ async function checkTextSelection(browser, origin) {
       });
     }), 'quote highlight excludes block padding');
     console.log('PASS table text selection, reverse drag, copy, wrapping, zoom and click-to-edit');
+  } finally {
+    await page.close();
+  }
+}
+
+async function checkTableComments(browser, origin) {
+  const page = await browser.newPage({viewport:{width:960, height:730}});
+  try {
+    await page.goto(origin);
+    await page.getByRole('button', {name:'New note', exact:true}).click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    await page.keyboard.insertText('候选架构决策记录（ADR）\n\n' +
+      '| ADR | 业务场景与约束 | 推导的设计决策 | 代价或验证点 |\n| --- | --- | --- | --- |\n' +
+      '| 001 | 员工与 Agent 共用同一邮箱 | 独立协议接入服务 | 权限传递、API 边界 |\n' +
+      '| 002 | 消息投递 | **多端**同步 | 验证 |\n\n> 引用内容\n\n- 其他文字 [链接内容](https://example.org)\n\n结束');
+    const cells = page.locator('.mu-table-cell');
+    await cells.nth(11).waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const geometry = () => cells.evaluateAll(nodes => nodes.map(node => {
+      const r = node.getBoundingClientRect();
+      return [r.left, r.top, r.width, r.height];
+    }));
+    await frame();
+    const grid = await geometry();
+    const clear = async () => {
+      await page.locator('.cm-line:last-child').click();
+      await frame();
+      assert.equal(await page.locator('.mu-selected-text').count(), 0);
+      assert.deepEqual(await geometry(), grid);
+    };
+    const point = (i, n) => cellPoint(page, i, n);
+    const drag = async (start, end, count) => {
+      await page.mouse.move(...start);
+      await page.mouse.down();
+      await page.mouse.move(...end, {steps:8});
+      await page.mouse.up();
+      await save(count);
+    };
+    const save = async count => {
+      await frame();
+      const selected = await page.locator('.mu-selected-text').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+      assert.ok(selected.length);
+      await page.keyboard.press('Control+Shift+m');
+      const field = page.getByRole('textbox', {name:'写下评论'});
+      await field.fill('确认这处决定');
+      await field.press('Control+Enter');
+      await field.waitFor({state:'detached'});
+      await page.locator('.mu-comment-highlight').nth(count - 1).waitFor();
+      await frame();
+      assert.deepEqual(await geometry(), grid, 'comment must not split a flex cell');
+      const marks = await page.locator('.mu-comment-highlight').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+      assert.equal(marks.length, count);
+      for (const r of selected) assert.ok(marks.some(m => Math.abs(m.left - r.left) < 1 &&
+        Math.abs(m.right - r.right) < 1 && Math.abs(m.top - r.top) < 1), 'comment follows selected text');
+      await clear();
+      assert.equal(await page.locator('.mu-comment-highlight').count(), count);
+    };
+    // Enter source editing first. The surrounding spaces are outside the quote.
+    await page.mouse.click(...await point(2, 2));
+    await frame();
+    await drag(await point(2, 1), await point(2, 8), 1);
+    await drag(await point(7, 2), await point(6, 2), 3);
+    await drag(await point(10, 1), await point(10, 3), 4);
+    await page.mouse.click(...await point(2, 3));
+    await frame();
+    assert.deepEqual(await geometry(), grid);
+    assert.equal(await page.locator('.mu-cell-editing').count(), 1);
+    await clear();
+    // Select just the middle of a link label, then let it collapse into a widget.
+    await page.locator('.mu-md-list').click();
+    await page.keyboard.press('End');
+    for (let n = 0; n < 32; n++) {
+      await page.keyboard.press('ArrowLeft');
+      if (await page.evaluate(() => getSelection().focusNode.textContent === '链接内容' && getSelection().focusOffset === 3)) break;
+    }
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Shift+ArrowLeft');
+    assert.equal(await page.evaluate(() => getSelection().toString()), '接内');
+    await save(5);
+    assert.ok(await page.locator('a.mu-link-target').evaluate(link => {
+      const range = new Range();
+      range.setStart(link.firstChild, 1);
+      range.setEnd(link.firstChild, 3);
+      const r = range.getBoundingClientRect();
+      return [...document.querySelectorAll('.mu-comment-highlight')].some(mark => {
+        const m = mark.getBoundingClientRect();
+        return Math.abs(m.left - r.left) < 1 && Math.abs(m.right - r.right) < 1;
+      });
+    }), 'preview link retains only the commented part of its label');
+    console.log('PASS comment highlights in edited headers, across cells, in formatted cells and preview links');
   } finally {
     await page.close();
   }
@@ -593,6 +688,7 @@ async function runTest() {
     }, 'the authenticated notebook');
     const webOrigin = 'http://127.0.0.1:' + await bind(web);
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
+    await checkTableComments(browser, webOrigin);
     await checkTextSelection(browser, webOrigin);
     await checkComments(browser, webOrigin);
     await checkLibrary(browser, webOrigin);

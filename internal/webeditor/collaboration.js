@@ -4,15 +4,16 @@ import { reviewBlocks } from './review.js'
 import './collaboration.css'
 
 const setMarks = StateEffect.define()
-const quotes = StateField.define({
+// Keep mapped source ranges only. Injecting a mark into the content DOM
+// can split a flex cell or wrap a Markdown widget and change its layout.
+export const commentRanges = StateField.define({
   create: () => Decoration.none,
   update(value, tr) {
     const effect = tr.effects.find(effect => effect.is(setMarks))
     return effect ? effect.value : value.map(tr.changes)
   },
-  provide: field => EditorView.decorations.from(field),
 })
-const highlight = Decoration.mark({ class: 'mu-comment-highlight' })
+const highlight = Decoration.mark({})
 
 function quoteOffset(text, event) {
   if (!event.quote) return -1
@@ -120,9 +121,9 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
       seen.add(key)
       ranges.push(highlight.range(at, at + event.quote.length))
     }
-    if (!view.state.field(quotes, false)) {
+    if (!view.state.field(commentRanges, false)) {
       if (!ranges.length) return
-      view.dispatch({ effects: StateEffect.appendConfig.of(quotes) })
+      view.dispatch({ effects: StateEffect.appendConfig.of(commentRanges) })
     }
     view.dispatch({ effects: setMarks.of(Decoration.set(ranges, true)) })
   }

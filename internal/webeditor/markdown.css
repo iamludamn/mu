@@ -33,6 +33,7 @@
   margin-left: -1px;
 }
 .mu-editor-parent .cm-selectionBackground { visibility: hidden }
+.mu-text-selection { mix-blend-mode: multiply }
 .mu-selected-text { pointer-events: none; border-radius: 2px; background: #78869826 }
 .cm-focused .mu-selected-text { background: #609cf540 }
 .mu-editor-parent .cm-editor.mu-inactive-caret .cm-cursorLayer { animation: none !important; opacity: .65 }

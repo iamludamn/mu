@@ -2,6 +2,7 @@ import {EditorSelection, EditorState} from '@codemirror/state';
 import {drawSelection, EditorView, keymap, layer, placeholder, RectangleMarker, ViewPlugin} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {ensureSyntaxTree} from '@codemirror/language';
+import {commentRanges} from './collaboration.js';
 import {cellTextOffset} from './markdown-table.js';
 import {markdownExtensions} from './markdown.js';
 import {LineEndings, browserNotebook, imageURL, rpc} from './workspace.js';
@@ -10,7 +11,7 @@ import {pastedParts, savePastedImages} from './pictures.js';
 
 // Measure text above block backgrounds. A table row can have several
 // independent wrapping columns, each with its own source offsets.
-function textRows(view, from, to, origin) {
+function textRows(view, from, to, origin, className) {
   const start = view.domAtPos(from), end = view.domAtPos(to);
   const line = (start.node.nodeType === 1 ? start.node : start.node.parentElement)?.closest('.cm-line');
   if (!line || line.matches('.mu-image-row, .mu-md-rule')) return null;
@@ -41,8 +42,18 @@ function textRows(view, from, to, origin) {
       }
     }
   } else {
-    range.setStart(start.node, start.offset);
-    range.setEnd(end.node, end.offset);
+    // A preview link replaces its entire source. Map endpoints inside the
+    // label back to its text node instead of snapping to the widget edge.
+    let a = start, b = end;
+    for (const link of line.querySelectorAll('a.mu-link-target, a.mu-footnote')) {
+      const node = link.firstChild;
+      if (!node) continue;
+      const base = view.posAtDOM(link) + (link.classList.contains('mu-footnote') ? 2 : 1);
+      if (from >= base && from < base + node.length) a = {node, offset: from - base};
+      if (to > base && to <= base + node.length) b = {node, offset: to - base};
+    }
+    range.setStart(a.node, a.offset);
+    range.setEnd(b.node, b.offset);
     collect();
   }
   // Nested inline marks can give overlapping rectangles. Merge touching
@@ -55,7 +66,7 @@ function textRows(view, from, to, origin) {
       prev.right = Math.max(prev.right, run.right);
     } else merged.push(run);
   }
-  return merged.map(({row, left, right}) => new RectangleMarker('mu-selected-text',
+  return merged.map(({row, left, right}) => new RectangleMarker(className,
     left - origin.left, top + row * height - origin.top, right - left, height));
 }
 
@@ -66,8 +77,8 @@ const textSelection = layer({
     const markers = [];
     const {doc} = view.state;
     let origin;
-    for (const range of view.state.selection.ranges) {
-      if (range.empty) continue;
+    function paint(range, className) {
+      if (range.from >= range.to) return;
       if (!origin) {
         // Match CodeMirror's document coordinates even before the first marker is drawn.
         const scroller = view.scrollDOM, bounds = scroller.getBoundingClientRect();
@@ -84,22 +95,42 @@ const textSelection = layer({
           const line = doc.line(n), from = Math.max(start, line.from), to = Math.min(end, line.to);
           if (from === to && to === range.to) continue;
           if (from < to) {
-            const rows = textRows(view, from, to, origin);
+            const rows = textRows(view, from, to, origin, className);
             if (rows) {
               for (const row of rows) markers.push(row);
               continue;
             }
           }
-          const pieces = RectangleMarker.forRange(view, 'mu-selected-text', EditorSelection.range(from, to));
+          if (className === 'mu-comment-highlight') continue;
+          const pieces = RectangleMarker.forRange(view, className, EditorSelection.range(from, to));
           for (const piece of pieces) {
             markers.push(piece.width == null ? new RectangleMarker(piece.className, piece.left, piece.top, 3, piece.height) : piece);
           }
         }
       }
     }
+    // Paint comments first so the active selection remains visible. Merge
+    // overlapping quotes to avoid tinting the same characters twice.
+    const comments = view.state.field(commentRanges, false);
+    if (comments?.size) {
+      let pending;
+      const cursor = comments.iter(view.viewport.from);
+      while (cursor.value && cursor.from < view.viewport.to) {
+        if (pending && cursor.from < pending.to) pending.to = Math.max(pending.to, cursor.to);
+        else {
+          if (pending) paint(pending, 'mu-comment-highlight');
+          pending = {from: cursor.from, to: cursor.to};
+        }
+        cursor.next();
+      }
+      if (pending) paint(pending, 'mu-comment-highlight');
+    }
+    for (const range of view.state.selection.ranges) paint(range, 'mu-selected-text');
     return markers;
   },
-  update: update => update.selectionSet || update.geometryChanged || update.viewportChanged || update.docChanged,
+  update: update => update.selectionSet || update.focusChanged || update.geometryChanged ||
+    update.viewportChanged || update.docChanged ||
+    update.startState.field(commentRanges, false) !== update.state.field(commentRanges, false),
 });
 
 // AppKit keeps a steady insertion point when the writing window loses activation.

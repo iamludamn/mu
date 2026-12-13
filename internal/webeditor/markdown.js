@@ -440,9 +440,16 @@ function presentation(options) {
           view.dispatch({effects: fontsChanged.of(null)})
         }
         this.fonts.addEventListener('loadingdone', this.fontsLoaded)
+        tableCache.editing = view.state.selection.main.head
         this.decorations = render(view)
       }
       update(update) {
+        // Keyboard navigation opens the source. Dragging across preview cells
+        // keeps their formatted layout stable, including hard line breaks.
+        const selection = update.state.selection.main
+        if (update.selectionSet && (selection.empty || !update.transactions.some(tr => tr.isUserEvent('select.pointer')))) {
+          tableCache.editing = selection.head
+        }
         for (const tr of update.transactions) for (const effect of tr.effects) {
           if (effect.is(imageFailed)) missingImages.add(effect.value)
         }

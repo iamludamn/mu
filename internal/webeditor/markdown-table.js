@@ -1,4 +1,4 @@
-import { Prec, StateEffect, StateField } from '@codemirror/state'
+import { EditorSelection, Prec, StateEffect, StateField } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { Decoration, EditorView, keymap, showTooltip, WidgetType } from '@codemirror/view'
 
@@ -122,27 +122,27 @@ function tableKey(view, key) {
 
 // Reuse the Markdown tree for presentation in cells. Only text and known inline
 // elements are emitted; notes can never insert HTML into the application.
-function richCell(state, node) {
+function richCell(state, node, base) {
   if (!node) return []
   const runs = []
   function visit(n, classes = '') {
     const raw = state.sliceDoc(n.from, n.to)
     if (/^(?:EmphasisMark|StrikethroughMark|CodeMark|LinkMark|URL|LinkTitle)$/.test(n.name)) return
     if (n.name === 'HTMLTag') {
-      if (/^<br\s*\/?\s*>$/i.test(raw)) runs.push({text:'\n', classes})
+      if (/^<br\s*\/?\s*>$/i.test(raw)) runs.push({text:'\n', classes, offset:n.from - base, breakEnd:n.to - base})
       return
     }
-    if (n.name === 'Escape') { runs.push({text:raw.slice(1), classes}); return }
+    if (n.name === 'Escape') { runs.push({text:raw.slice(1), classes, offset:n.from + 1 - base}); return }
     const add = {StrongEmphasis:'mu-md-strong', Emphasis:'mu-md-em', Strikethrough:'mu-md-strike',
       InlineCode:'mu-md-inline-code', Link:'mu-md-under'}[n.name]
     if (add) classes = (classes + ' ' + add).trim()
     let at = n.from
     for (let child = n.firstChild; child; child = child.nextSibling) {
-      if (child.from > at) runs.push({text:state.sliceDoc(at, child.from), classes})
+      if (child.from > at) runs.push({text:state.sliceDoc(at, child.from), classes, offset:at - base})
       visit(child, classes)
       at = child.to
     }
-    if (at < n.to) runs.push({text:state.sliceDoc(at, n.to), classes})
+    if (at < n.to) runs.push({text:state.sliceDoc(at, n.to), classes, offset:at - base})
   }
   visit(node)
   return runs
@@ -170,9 +170,75 @@ function fitColumns(widths, room, padding) {
   })
 }
 
+// Widget DOM isn't editable. Keep offsets relative to the cell so CodeMirror
+// can reuse it when text earlier in the document changes.
+const cellRuns = new WeakMap()
+
+export function cellTextOffset(view, text) {
+  const run = cellRuns.get(text)
+  return run ? view.posAtDOM(text.parentElement.closest('.mu-table-cell')) + run.offset : view.posAtDOM(text)
+}
+
+function cellHit(view, event) {
+  const doc = view.dom.ownerDocument
+  const x = event.clientX, y = event.clientY
+  const cell = doc.elementFromPoint(x, y)?.closest('.mu-table-cell')
+  if (!cell || !view.contentDOM.contains(cell)) return null
+  const caret = doc.caretPositionFromPoint?.(x, y) ?? doc.caretRangeFromPoint?.(x, y)
+  const text = caret?.offsetNode ?? caret?.startContainer
+  const offset = caret?.offset ?? caret?.startOffset
+  const base = view.posAtDOM(cell)
+  if (text?.nodeType === 3 && cell.contains(text)) {
+    const run = cellRuns.get(text)
+    if (run?.breakEnd && offset) return base + run.breakEnd
+    if (run || cell.classList.contains('mu-cell-editing')) return cellTextOffset(view, text) + offset
+  }
+  const line = view.state.doc.lineAt(base)
+  const field = fields(line.text, line.from).find(c => c.from === base)
+  const box = cell.getBoundingClientRect()
+  return field ? (x < box.left + box.width / 2 ? field.start : field.end) : base
+}
+
+const cellSelection = EditorView.mouseSelectionStyle.of((view, event) => {
+  if (event.button !== 0 || !event.target.closest?.('.mu-table-cell')) return null
+  let start = cellHit(view, event)
+  if (start == null) return null
+  // Native drag-and-drop treats a partially selected widget as a whole cell.
+  event.preventDefault()
+  let original = view.state.selection
+  // Keep the formatted widget under the pointer until we know this is a
+  // click. Revealing Markdown on mouse-down moves the text during a drag.
+  let pending = !event.shiftKey && event.detail < 2 && !event.target.closest('.mu-cell-editing')
+  if (pending) view.dom.ownerDocument.addEventListener('mouseup', () => {
+    if (pending && view.dom.isConnected && view.state.selection.eq(original)) {
+      view.dispatch({selection: EditorSelection.cursor(start), userEvent:'select.pointer'})
+    }
+  }, {once:true})
+  return {
+    update(update) {
+      if (update.docChanged) {
+        start = update.changes.mapPos(start)
+        original = original.map(update.changes)
+      }
+    },
+    get(move, extend) {
+      const head = move === event ? start : cellHit(view, move) ??
+        view.posAtCoords({x:move.clientX, y:move.clientY}, false)
+      if (pending && head === start) return original
+      pending = false
+      if (extend) return EditorSelection.single(original.main.anchor, head)
+      if (event.detail === 2) {
+        const a = view.state.wordAt(start), b = view.state.wordAt(head)
+        if (a && b) return head < start ? EditorSelection.single(a.to, b.from) : EditorSelection.single(a.from, b.to)
+      }
+      return EditorSelection.single(start, head)
+    },
+  }
+})
+
 class Cell extends WidgetType {
   ignoreEvent(event) {
-    return event.type !== 'contextmenu'
+    return event.type !== 'contextmenu' && event.type !== 'mousedown'
   }
   constructor(runs, style, header) {
     super()
@@ -180,15 +246,17 @@ class Cell extends WidgetType {
   }
   eq(other) {
     return this.style === other.style && this.header === other.header && this.runs.length === other.runs.length &&
-      this.runs.every((run, i) => run.text === other.runs[i].text && run.classes === other.runs[i].classes)
+      this.runs.every((run, i) => run.text === other.runs[i].text && run.classes === other.runs[i].classes &&
+        run.offset === other.runs[i].offset && run.breakEnd === other.runs[i].breakEnd)
   }
-  toDOM(view) {
+  toDOM() {
     const span = document.createElement('span')
     span.className = 'mu-table-cell'
     span.style.cssText = this.style
     span.setAttribute('role', this.header ? 'columnheader' : 'cell')
     for (const run of this.runs) {
       const text = document.createTextNode(run.text)
+      cellRuns.set(text, run)
       if (run.classes) {
         const mark = span.appendChild(document.createElement('span'))
         mark.className = run.classes
@@ -196,19 +264,6 @@ class Cell extends WidgetType {
       } else span.append(text)
     }
     if (!span.firstChild) span.textContent = '\u00a0'
-    span.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return
-      e.preventDefault()
-      const pos = view.posAtDOM(span)
-      const node = containing(view.state, pos + 1, 'Table')
-      if (!node) return
-      const row = grid(view.state, node).rows.find((r) => r.line.from <= pos && r.line.to >= pos)
-      const cell = row?.cells.find((c) => c.from === pos)
-      if (cell) {
-        view.dispatch({ selection: { anchor: cell.start, head: cell.end } })
-        view.focus()
-      }
-    })
     return span
   }
 }
@@ -225,7 +280,7 @@ function measureTable(state, node, ctx) {
     for (const cellNode of docRows[i].getChildren('TableCell')) {
       const j = row.cells.findIndex(c => c.from <= cellNode.from && c.to >= cellNode.to)
       if (j < 0) continue
-      const content = richCell(state, cellNode)
+      const content = richCell(state, cellNode, row.cells[j].from)
       runs.set(row.cells[j].from, content)
       let lineWidth = 0
       for (const {text, classes} of content) {
@@ -269,7 +324,8 @@ export function decorateTable(view, node, add, visibleFrom, visibleTo, cache) {
       const cell = cells[j],
         style = '--mu-cell:' + fractions[j] + '%;--mu-table-pad:' + pad + 'px;--mu-align:' + (align[j] || 'start')
       if (cell.from > end) add(Decoration.mark({ class: 'mu-table-pipe' }), end, cell.from)
-      const editing = active && selection.head >= cell.from && selection.head <= cell.to
+      const editing = active && selection.from >= cell.from && selection.to <= cell.to &&
+        (selection.empty || (cache.editing >= cell.from && cache.editing <= cell.to))
       if (cell.to > cell.from) {
         const d = editing
           ? Decoration.mark({
@@ -376,6 +432,19 @@ function slashKey(view, key) {
 
 export const tableCommands = [
   slashMenu,
+  cellSelection,
+  // A browser selection cannot end inside a replacement widget. Chromium
+  // may report the input at a cell boundary instead of the selected source.
+  EditorView.inputHandler.of((view, from, to, text) => {
+    const {state} = view, range = state.selection.main
+    if (range.empty || (range.from === from && range.to === to)) return false
+    if (!containing(state, range.from, 'Table') && !containing(state, range.to, 'Table')) return false
+    view.dispatch(state.replaceSelection(text), {
+      userEvent: view.composing ? 'input.type.compose' : 'input.type',
+      scrollIntoView: true,
+    })
+    return true
+  }),
   Prec.highest(
     keymap.of([
       ...['Enter', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].map((key) => ({

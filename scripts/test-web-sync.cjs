@@ -48,6 +48,94 @@ function staticFiles() {
   });
 }
 
+async function checkTextSelection(browser, origin) {
+  const page = await browser.newPage({viewport:{width:800, height:800}});
+  try {
+    await page.goto(origin);
+    await page.getByRole('button', {name:'New note', exact:true}).click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    const long = '一段需要自动换行的中文文字'.repeat(6);
+    await page.keyboard.insertText('Selection\n\n| A | B |\n| --- | --- |\n| abcdefgh | ijklmnop |\n' +
+      '| **bold** word | a\\|b<br>line two |\n| ' + long + ' | end |\n\n> Quote\n\nAfter');
+    await page.locator('.mu-table-cell').nth(7).waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
+    const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const point = (cell, offset) => page.locator('.mu-table-cell').nth(cell).evaluate((el, n) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (n > text.length) { n -= text.length; text = walker.nextNode(); }
+      const range = new Range();
+      range.setStart(text, n);
+      range.collapse(true);
+      const rect = range.getBoundingClientRect();
+      return [rect.left, rect.top + rect.height / 2];
+    }, offset);
+    async function drag(start, end, expected, count) {
+      await page.mouse.move(...start);
+      await page.mouse.down();
+      await page.mouse.move(...end, {steps:8});
+      await page.mouse.up();
+      await frame();
+      // Exercise CodeMirror's clipboard handler without replacing the user's clipboard.
+      const result = await page.evaluate(() => {
+        const clipboardData = new DataTransfer();
+        document.querySelector('.cm-content').dispatchEvent(new ClipboardEvent('copy', {clipboardData, bubbles:true, cancelable:true}));
+        const marks = [...document.querySelectorAll('.mu-selected-text')].map(el => el.getBoundingClientRect());
+        return {text:clipboardData.getData('text/plain'), marks};
+      });
+      assert.equal(result.text, expected);
+      assert.equal(result.marks.length, count);
+      for (const [x, y] of [start, end]) {
+        assert.ok(result.marks.some(r => Math.abs((r.top + r.bottom) / 2 - y) < 3 &&
+          Math.min(Math.abs(r.left - x), Math.abs(r.right - x)) < 2), 'highlight follows selected glyphs');
+      }
+    }
+    for (const zoom of [1, 1.25]) {
+      await page.locator('.mu-editor-parent').evaluate((el, scale) => el.style.zoom = scale, zoom);
+      await page.locator('.cm-line:last-child').click();
+      await frame();
+      const a = await point(2, 2), b = await point(3, 4);
+      await drag(a, await point(2, 6), 'cdef', 1);
+      await drag(a, b, 'cdefgh | ijkl', 2);
+      await drag(b, a, 'cdefgh | ijkl', 2);
+      await drag(b, await point(4, 2), 'mnop |\n| **bo', 2);
+      await drag(await point(4, 1), await point(5, 6), 'old** word | a\\|b<br>li', 3);
+      const rows = await page.locator('.mu-table-cell').nth(6).evaluate(el => {
+        const range = new Range();
+        range.selectNodeContents(el.firstChild);
+        return range.getClientRects().length;
+      });
+      assert.ok(rows > 1);
+      await drag(await point(6, 1), await point(6, long.length - 1), long.slice(1, -1), rows);
+    }
+    await drag(await point(2, 2), await point(2, 6), 'cdef', 1);
+    await page.keyboard.insertText('TEST');
+    assert.equal((await page.locator('.mu-table-cell').nth(2).innerText()).trim(), 'abTESTgh');
+    await page.mouse.click(...await point(2, 4));
+    await page.keyboard.insertText('X');
+    assert.equal((await page.locator('.mu-cell-editing').innerText()).trim(), 'abTXESTgh');
+    await drag(await point(2, 3), await point(2, 7), 'TXES', 1);
+    await page.keyboard.press('Tab');
+    await page.keyboard.insertText('Next');
+    assert.equal((await page.locator('.mu-cell-editing').innerText()).trim(), 'Next');
+    await page.keyboard.press('ControlOrMeta+a');
+    await frame();
+    assert.ok(await page.locator('.mu-md-quote').evaluate(el => {
+      const range = new Range();
+      range.selectNodeContents(el);
+      const rect = range.getBoundingClientRect();
+      return [...document.querySelectorAll('.mu-selected-text')].some(mark => {
+        const r = mark.getBoundingClientRect();
+        return Math.abs(r.left - rect.left) < 1 && Math.abs(r.right - rect.right) < 1 &&
+          Math.abs(r.top + r.bottom - rect.top - rect.bottom) < 4;
+      });
+    }), 'quote highlight excludes block padding');
+    console.log('PASS table text selection, reverse drag, copy, wrapping, zoom and click-to-edit');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkKeyboardSound(browser, origin) {
   const context = await browser.newContext();
   try {
@@ -451,6 +539,7 @@ async function runTest() {
     }, 'the authenticated notebook');
     const webOrigin = 'http://127.0.0.1:' + await bind(web);
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
+    await checkTextSelection(browser, webOrigin);
     await checkLibrary(browser, webOrigin);
     await checkKeyboardSound(browser, webOrigin);
     const context = await browser.newContext();

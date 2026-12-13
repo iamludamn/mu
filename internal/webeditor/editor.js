@@ -2,30 +2,48 @@ import {EditorSelection, EditorState} from '@codemirror/state';
 import {drawSelection, EditorView, keymap, layer, placeholder, RectangleMarker, ViewPlugin} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {ensureSyntaxTree} from '@codemirror/language';
+import {cellTextOffset} from './markdown-table.js';
 import {markdownExtensions} from './markdown.js';
 import {LineEndings, browserNotebook, imageURL, rpc} from './workspace.js';
 import {listenForKeySounds, playSound} from './sound.js';
 import {pastedParts, savePastedImages} from './pictures.js';
 
-// CodeMirror fills wrapped selections out to the content box, including our
-// gutters. Measure the selected runs after justification, even if a comment
-// field owns the browser selection. Only ordinary paragraphs have uniform rows.
-function proseSelection(view, from, to, origin) {
+// Measure text above block backgrounds. A table row can have several
+// independent wrapping columns, each with its own source offsets.
+function textRows(view, from, to, origin) {
   const start = view.domAtPos(from), end = view.domAtPos(to);
-  const range = view.dom.ownerDocument.createRange();
-  range.setStart(start.node, start.offset);
-  range.setEnd(end.node, end.offset);
-  const node = range.commonAncestorContainer;
-  const line = (node.nodeType === 1 ? node : node.parentElement)?.closest('.mu-prose-line:not(.mu-image-row)');
-  if (!line) return null;
-
-  const box = line.getBoundingClientRect();
-  const height = view.defaultLineHeight;
+  const line = (start.node.nodeType === 1 ? start.node : start.node.parentElement)?.closest('.cm-line');
+  if (!line || line.matches('.mu-image-row, .mu-md-rule')) return null;
+  if (line.matches('.mu-table-separator')) return [];
+  const doc = line.ownerDocument, range = doc.createRange();
+  const block = line.querySelector('.mu-table-cell') ?? line;
+  const style = getComputedStyle(block), box = block.getBoundingClientRect();
+  const height = parseFloat(style.lineHeight) * view.scaleY;
+  const top = box.top + (parseFloat(style.paddingTop) + parseFloat(style.borderTopWidth)) * view.scaleY;
   const runs = [];
-  for (const rect of range.getClientRects()) {
-    if (!rect.width || !rect.height) continue;
-    const row = Math.floor((rect.top + rect.height / 2 - box.top) / height);
-    runs.push({row, left: rect.left, right: rect.right});
+  function collect() {
+    for (const rect of range.getClientRects()) {
+      if (!rect.width || !rect.height) continue;
+      const row = Math.floor((rect.top + rect.height / 2 - top) / height);
+      runs.push({row, left: rect.left, right: rect.right});
+    }
+  }
+  if (line.matches('.mu-table-row')) {
+    for (const cell of line.querySelectorAll('.mu-table-cell')) {
+      const walker = doc.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let text; (text = walker.nextNode());) {
+        const base = cellTextOffset(view, text);
+        const a = Math.max(0, from - base), b = Math.min(text.length, to - base);
+        if (a >= b) continue;
+        range.setStart(text, a);
+        range.setEnd(text, b);
+        collect();
+      }
+    }
+  } else {
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    collect();
   }
   // Nested inline marks can give overlapping rectangles. Merge touching
   // fragments on one row without filling gaps in bidirectional text.
@@ -38,11 +56,11 @@ function proseSelection(view, from, to, origin) {
     } else merged.push(run);
   }
   return merged.map(({row, left, right}) => new RectangleMarker('mu-selected-text',
-    left - origin.left, box.top + row * height - origin.top, right - left, height));
+    left - origin.left, top + row * height - origin.top, right - left, height));
 }
 
 const textSelection = layer({
-  above: false,
+  above: true,
   class: 'mu-text-selection',
   markers(view) {
     const markers = [];
@@ -66,7 +84,7 @@ const textSelection = layer({
           const line = doc.line(n), from = Math.max(start, line.from), to = Math.min(end, line.to);
           if (from === to && to === range.to) continue;
           if (from < to) {
-            const rows = proseSelection(view, from, to, origin);
+            const rows = textRows(view, from, to, origin);
             if (rows) {
               for (const row of rows) markers.push(row);
               continue;
@@ -115,7 +133,7 @@ export class NoteEditor {
       doc: raw, selection: {anchor: caret},
       extensions: [
         EditorView.contentAttributes.of({'aria-label': 'Note body', spellcheck: 'false'}),
-        EditorView.lineWrapping, history(), drawSelection({cursorBlinkRate: 1000, drawRangeCursor: true}),
+        EditorView.lineWrapping, history(), drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
         windowCaret, textSelection, placeholder('Write your first line…'),
         EditorView.scrollMargins.of(view => {
           const margin = Math.max(0, Math.min(84, (view.scrollDOM.clientHeight - 28) / 2));

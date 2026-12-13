@@ -33,8 +33,8 @@
   margin-left: -1px;
 }
 .mu-editor-parent .cm-selectionBackground { visibility: hidden }
-.mu-selected-text { background: color-mix(in srgb, var(--mu-focus) 12%, transparent) }
-.cm-focused .mu-selected-text { background: color-mix(in srgb, var(--mu-focus) 24%, transparent) }
+.mu-selected-text { pointer-events: none; border-radius: 2px; background: #78869826 }
+.cm-focused .mu-selected-text { background: #609cf540 }
 .mu-editor-parent .cm-editor.mu-inactive-caret .cm-cursorLayer { animation: none !important; opacity: .65 }
 .mu-editor-parent .cm-editor.mu-inactive-caret .cm-cursor-primary { display: block }
 
@@ -175,7 +175,7 @@
   overflow-wrap: anywhere; white-space: pre-wrap;
 }
 .mu-table-pipe { font-size: 0; width: 0 }
-.mu-cell-editing { outline: 1px solid var(--mu-focus); outline-offset: -1px }
+.mu-cell-editing { outline: 1px solid color-mix(in srgb, var(--mu-focus) 32%, transparent); outline-offset: -1px }
 .cm-line.mu-table-separator { font-size: 0; line-height: 0; height: 0; overflow: hidden }
 .cm-editor .cm-tooltip:has(> .mu-table-menu) { background: var(--mu-soft); border: 1px solid var(--mu-line); border-radius: 6px }
 .mu-table-menu { padding: 10px; color: var(--mu-ink); font: 12px system-ui }

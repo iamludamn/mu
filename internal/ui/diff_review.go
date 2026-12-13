@@ -201,22 +201,24 @@ func (a *App) diffWorkspace(c *ui.Context, content viewport) {
 
 func diffCell(c *ui.Context, texts []string, inset float32, after, changed, active bool) {
 	cell := ui.Column(c).WidthPercent(50).MinWidth(0).Gap(14).Padding(8, inset/2, 8, inset)
-	mark, ink, fill := "−", ui.Hex("#AD4146"), ui.Hex("#FDF0EF")
+	mark, ink, fill := "−", ui.Hex("#626B76"), ui.Hex("#F0F1F3")
 	if after {
-		mark, ink, fill = "+", ui.Hex("#207650"), ui.Hex("#E9F7EF")
+		mark, ink, fill = "+", ui.Hex("#36679A"), ui.Hex("#E6F0FB")
 	}
 	marked := changed && len(texts) > 0
 	if marked {
 		cell.Background(fill)
 	}
 	cell.Children(func() {
-		if after {
+		if after && !marked {
 			ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(1).Background(theme.Hairline)
 		}
 		if marked {
+			width, rail := float32(1), ink.Alpha(.58)
 			if active {
-				ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Width(3).Background(ink)
+				width, rail = 2, ink
 			}
+			ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Width(width).Background(rail)
 			ui.Text(c, mark).Absolute().Left((inset - 10) / 2).Top(8).FontSize(14).LineHeight(theme.Leading).TextColor(ink)
 		}
 		for _, text := range texts {

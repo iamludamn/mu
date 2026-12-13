@@ -37,14 +37,15 @@
 .mu-changes pre + pre { margin-top: 1em }
 .mu-changes .heading { font-weight: 600; color: var(--mu-ink) }
 .mu-changes .literal { font: .9em/1.7 ui-monospace, monospace }
-.mu-changes .before { --mark: #ad4146; background: #fdf0ef }
-.mu-changes .after { --mark: #207650; background: #e9f7ef }
+.mu-changes .before { --mark: #626b76; background: #f0f1f3 }
+.mu-changes .after { --mark: #36679a; background: #e6f0fb }
+.mu-changes :is(.before,.after) { box-shadow: inset 1px 0 color-mix(in srgb, var(--mark) 58%, transparent) }
 .mu-changes :is(.before,.after)::before {
   content: "−"; position: absolute; left: 0; width: var(--inset); text-align: center;
   color: var(--mark); font-weight: 600; line-height: 1.7;
 }
 .mu-changes .after::before { content: "+" }
-.mu-changes .active :is(.before,.after) { box-shadow: inset 3px 0 var(--mark) }
+.mu-changes .active :is(.before,.after) { box-shadow: inset 2px 0 var(--mark) }
 @container (width < 600px) {
   .mu-changes { font-size: 13px; line-height: 1.6; --inset: 18px }
   .mu-changes section > div { padding-right: 6px }

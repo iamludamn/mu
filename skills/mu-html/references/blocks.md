@@ -6,12 +6,12 @@ Use ordinary HTML inside a closed `mu-html` fence. Every example line below is a
 
 ```html
 <dl class="metrics"><div><dt>投递成功</dt><dd>98.2%<small>上周 97.8%</small></dd></div><div><dt>重试</dt><dd>12 次</dd></div></dl>
-<dl class="facts"><div><dt>保留期限</dt><dd>签收后 30 天</dd></div></dl>
+<dl class="facts"><div><dt>保留期限</dt><dd>签收后 30 天<small>仅限临时副本</small></dd></div></dl>
 <dl class="bars"><div><dt>已复核</dt><dd><progress value="42" max="60" aria-label="已复核"></progress></dd><dd>42 / 60</dd></div></dl>
 <div class="formula">T = t<sub>1</sub> + t<sub>2</sub><small>单位为秒</small></div>
 ```
 
-Use metrics for two or three short headline values (80 px or 102 with notes, 98 at narrow width). Facts are key/value rows (39 each). Bars compare nonnegative values on the same scale (34 each). Print the value as text, give each progress an accessible name and use the same maximum. For exact matrices use a table with a header (39 per row + 1), align numeric cells to the right. For long labels, shorten only the display name, define it in prose and check both widths. A formula with its explanation takes 76 px. Prefer text or a table for negative numbers.
+Use metrics for two or three short headline values (80 px or 102 with notes, 98 at narrow width). Facts are key/value rows (39 each, plus 22 per line for a direct `small` annotation inside `dd`). Keep a translation or definition on this separate line. Bars compare nonnegative values on the same scale (34 each). Print the value as text, give each progress an accessible name and use the same maximum. For exact matrices use a table with a header (39 per row + 1), align numeric cells to the right. For long labels, shorten only the display name, define it in prose and check both widths. A formula with its explanation takes 76 px. Prefer text or a table for negative numbers.
 
 ## Events, instructions and agent reports
 
@@ -23,7 +23,7 @@ Use metrics for two or three short headline values (80 px or 102 with notes, 98 
 <div class="changes"><s>旧标题</s><div>新标题</div></div>
 ```
 
-Steps show order, a timeline shows when, a trace records observed tool outcomes, conversation attributes a short exchange. Report only visible outputs. No simulated buttons, private reasoning or invented live actions. Changes show old and new text, 22 per line plus 6 between. Steps and timeline take 22 per line + 14 between items. Trace and conversation take 39 per row + 22 per extra line. Use a short time or speaker.
+Steps show order, a timeline shows when, a trace records observed tool outcomes, conversation attributes a short exchange. Report only visible outputs. No simulated buttons, private reasoning or invented live actions. Changes show old and new text, 22 per line plus 6 between. Steps and timeline take 22 per line + 14 between items. Trace and conversation take 39 per row + 22 per extra line. Use a short time or speaker. Choose `--key:4em` for HH:MM and at least `5em` for HH:MM:SS. If a filename or mixed-script line wraps, check for stranded punctuation and one-character final lines. Keep units with values using a nonbreaking space where appropriate.
 
 ## Lists and grouping
 

@@ -23,7 +23,7 @@ For a local draft with Mu’s built standalone site, Chromium and `playwright-co
 node scripts/measure.cjs /path/to/chromium /path/to/mu/dist/web draft.md
 ```
 
-Use the reported `suggestion` only after checking the content. Split blocks taller than 800 px, inspect horizontal overflow and check actual screenshots. The script measures normal-flow content, not arbitrary positioned artwork. For virtualized documents, measure one section at a time.
+The checker samples 1120, 604, 390 and 360 px windows. It takes the taller content on each side of the breakpoint. Compare `height` with `frame` and use the reported `suggestion` only after checking the content. If one short line causes a large difference, tighten the caption before increasing the height. Preserve quotations and identifiers. Split blocks taller than 800 px, inspect horizontal overflow and check actual screenshots. The script measures normal-flow content, not arbitrary positioned artwork. For virtualized documents, measure one section at a time.
 
 ## UML
 

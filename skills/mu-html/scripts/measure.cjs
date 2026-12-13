@@ -20,7 +20,9 @@ async function measure(page, content, name) {
     throw Error(name + ': check fence syntax or measure a shorter excerpt so all frames mount');
   }
   const measurements = [];
-  for (const width of [1120, 390]) {
+  // Also sample the compact desktop column just above the 480 px breakpoint
+  // and a phone narrower than the common 390 px preview.
+  for (const width of [1120, 390, 604, 360]) {
     await page.setViewportSize({width, height:4000});
     await page.evaluate(() => new Promise(resolve =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -38,11 +40,12 @@ async function measure(page, content, name) {
     measurements.push(sizes);
   }
   return measurements[0].map((desktop, i) => {
-    const narrow = measurements[1][i];
-    const fit = value => Math.max(64, value.height + 4);
-    const suggestion = Math.max(fit(desktop), fit(narrow)) > 800 ? 'Split this block'
-      : 'height=' + fit(desktop) + (fit(narrow) === fit(desktop) ? '' : ' narrow=' + fit(narrow));
-    return {block:i + 1, desktop, narrow, suggestion};
+    const [, narrow, compact, phone] = measurements.map(row => row[i]);
+    const height = Math.max(64, desktop.height + 4, compact.height + 4);
+    const small = Math.max(64, narrow.height + 4, phone.height + 4);
+    const suggestion = Math.max(height, small) > 800 ? 'Split this block'
+      : 'height=' + height + (small === height ? '' : ' narrow=' + small);
+    return {block:i + 1, desktop, narrow, compact, phone, suggestion};
   });
 }
 

@@ -80,6 +80,7 @@ async function checkDocumentBlocks(browser, origin) {
         note:getComputedStyle(el.querySelector('small')).lineHeight,
       }));
       assert.deepEqual(metrics, {display:'grid', height:width > 480 ? 102 : 98, note:'22px'});
+      assert.equal(await numbers.locator('.facts dd > small').evaluate(el => getComputedStyle(el).display), 'block');
       const events = frames.nth(1).contentFrame();
       assert.equal(await events.locator('.trace li').evaluate(el => getComputedStyle(el).display), 'grid');
       const columns = frames.nth(2).contentFrame().locator('.columns');

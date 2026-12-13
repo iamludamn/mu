@@ -38,8 +38,8 @@ export const blockTheme = `
   .bars progress { height: 6px; min-width: 0 }
   .entries > li, .sources > li { padding: 8px 0; border-bottom: 1px solid var(--border) }
   .entries header { display: flex; gap: 4px 12px; flex-wrap: wrap; justify-content: space-between; align-items: baseline }
-  :is(.entries, .steps, .timeline, .sources, .trace) small {
-    display: block; color: var(--muted-foreground); font-size: 13px;
+  .facts dd > small, :is(.entries, .steps, .timeline, .sources, .trace) small {
+    display: block; color: var(--muted-foreground); font-size: 13px; text-wrap: pretty;
   }
   .steps, .sources { counter-reset: item }
   :is(.steps, .timeline, .sources) > li { position: relative; padding-left: 32px }
@@ -81,7 +81,7 @@ export const blockTheme = `
     .metrics > div { padding-inline: 8px }
     .metrics dd { font-size: 18px; line-height: 28px }
     .bars > div { gap: 8px }
-    .trace > li { --key: 5em }
+    .trace > li { grid-template-columns: var(--key, 5em) minmax(0, 1fr) }
   }
 }
 `

@@ -44,7 +44,7 @@ function configureSession(contents, url, {
   // Saving and verifying a share can outlast focus. Keep this a write-only
   // operation scoped to the trusted editor, with no clipboard reads via IPC.
   contents.ipc.handle('mu:copy-text', async (event, text) => {
-    if (!fromEditor(event) || typeof text !== 'string' || !text || text.length > 65536) {
+    if (!fromEditor(event) || typeof text !== 'string' || !text || text.length > 16 * 1024 * 1024) {
       throw Error('Invalid clipboard request.');
     }
     await writeText(text);

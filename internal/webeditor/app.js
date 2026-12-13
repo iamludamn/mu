@@ -7,6 +7,7 @@ import {NoteEditor} from './editor.js';
 import {formatCJKSpacing, insertTable} from './markdown.js';
 import {browserNotebook, Catalog, rpc, imageURL, relativeFile, startupGeometry} from './workspace.js';
 import {downloadMarkdown, importMarkdownFiles} from './browser-markdown.js';
+import {portableMarkdown} from './portable-markdown.js';
 import {createRecovery} from './recovery.js';
 import {previewImage} from './pictures.js';
 import {playSound, prepareSound} from './sound.js';
@@ -160,6 +161,13 @@ async function start() {
     palette: () => shell.openPalette(), insertTable: () => note && insertTable(note.view),
     formatCJK: () => note && formatCJKSpacing(note.view),
     imageURL,
+    async prepareMarkdown(progress) {
+      const current = note;
+      if (!current) throw Error('Open a note to export it.');
+      await Promise.all(Array.from(current.pastes, marker => marker.done));
+      if (current !== note) throw Error('The active note changed. Try again.');
+      return {path:current.path, output:await portableMarkdown(current.text(), {progress})};
+    },
     saveCopy: name => navigate(async () => {
       if (!note) return;
       if (!name) return shell.saveCopy();

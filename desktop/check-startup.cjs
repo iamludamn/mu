@@ -58,6 +58,7 @@ async function checkStartup(configureSession, macWindowOptions, closeEditor) {
       await checkNewNote(contents, launches, url);
       await checkLibrary(contents);
       await checkBackgroundCopy(win, copies, dir);
+      await checkImageExport(contents, copies, home);
     } finally {
       contents.debugger.detach();
     }
@@ -381,6 +382,37 @@ async function checkBackgroundCopy(win, copies, dir) {
   while (copies.length < 2 && Date.now() < deadline) await delay(30);
   if (copies[1] !== path.join(dir, name)) throw Error('Background path copy failed.');
   console.log('PASS unfocused Share and Copy file path via the native clipboard bridge');
+}
+
+// Exercise the packaged Go host's CSP, the real preload bridge and Chromium's
+// download route. Only the final clipboard write and save dialog are replaced.
+async function checkImageExport(contents, copies, home) {
+  await contents.executeJavaScript('window.muMenuAction("new")');
+  await waitFor(contents, 'document.activeElement?.matches(".cm-content") && !document.activeElement.innerText.includes("正文") && !document.activeElement.closest("[inert]")');
+  const block = '\n\n```mu-html height=110\n<article class="card">邮件投递记录 · 收件人和状态，投递失败后按策略进行重试。</article>\n```';
+  await contents.debugger.sendCommand('Input.insertText', {text:'图片导出' + block.repeat(4) + '\n\n正文。'});
+  async function press(label) {
+    const selector = JSON.stringify('[aria-label="' + label + '"]');
+    await waitFor(contents, `[...document.querySelectorAll(${selector})].some(el => el.checkVisibility() && !el.disabled)`);
+    await contents.executeJavaScript(`[...document.querySelectorAll(${selector})].find(el => el.checkVisibility()).click()`);
+  }
+  await waitFor(contents, 'document.querySelectorAll(".mu-html-preview iframe").length === 4');
+  await press('Switch notes');
+  await press('Markdown with images…');
+  await press('Copy Markdown');
+  await waitFor(contents, 'document.querySelector("dialog [role=status]")?.textContent === "Markdown copied."');
+  const text = copies.at(-1);
+  if (text.length <= 65536 || text.split('data:image/png;base64,iVBOR').length !== 5 || !text.trimEnd().endsWith('正文。')) {
+    throw Error('Unexpected inline copy length ' + text.length + ', PNG count ' + (text.split('data:image/png;').length - 1));
+  }
+  const saved = new Promise(resolve => contents.session.once('will-download', (_event, item) => {
+    item.setSavePath(path.join(home, 'export.zip'));
+    item.once('done', (_event, state) => resolve(state));
+  }));
+  await press('Download ZIP');
+  if (await saved !== 'completed') throw Error('Packaged ZIP download failed.');
+  await press('Close');
+  console.log('PASS packaged Markdown with inline PNGs and local ZIP download');
 }
 
 module.exports = { checkStartup };

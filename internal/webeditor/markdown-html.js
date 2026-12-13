@@ -15,7 +15,9 @@ const tags = new Set(('style article section header footer main aside div span p
   'progress meter').split(' '))
 const attributes = new Set('class id style title lang dir role aria-label aria-hidden colspan rowspan scope start value min max low high optimum'.split(' '))
 
-function frameDocument(doc, source) {
+export const previewCSS = htmlTheme + blockTheme + umlTheme
+
+export function cleanHTML(doc, source) {
   const template = doc.createElement('template')
   template.innerHTML = source
   for (const el of template.content.querySelectorAll('*')) {
@@ -27,9 +29,14 @@ function frameDocument(doc, source) {
       if (!attributes.has(attr.name)) el.removeAttributeNode(attr)
     }
   }
+  return template
+}
+
+function frameDocument(doc, source) {
+  const template = cleanHTML(doc, source)
   return `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-    <style>${htmlTheme}${blockTheme}${umlTheme}</style>
+    <style>${previewCSS}</style>
     <body>${template.innerHTML}`
 }
 
@@ -95,18 +102,21 @@ function previewHeight(value) {
   return Math.max(64, Math.min(800, Number(value)))
 }
 
-function previews(state) {
-  const ranges = []
-  for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
+export function* htmlBlocks(doc, tree) {
+  for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
     if (node.name !== 'FencedCode' || node.lastChild?.name !== 'CodeMark') continue
-    const start = state.doc.lineAt(node.from), end = state.doc.lineAt(node.to)
+    const start = doc.lineAt(node.from), end = doc.lineAt(node.to)
     const match = htmlFence(start, end)
     if (!match) continue
-    const widget = new HTMLPreview(
-      state.sliceDoc(start.to + 1, end.from),
-      previewHeight(match[1] ?? 200),
-      match[2] && previewHeight(match[2]),
-    )
+    yield { start, end, source: doc.sliceString(start.to + 1, end.from),
+      height: previewHeight(match[1] ?? 200), narrow: match[2] && previewHeight(match[2]) }
+  }
+}
+
+function previews(state) {
+  const ranges = []
+  for (const { start, end, source, height, narrow } of htmlBlocks(state.doc, syntaxTree(state))) {
+    const widget = new HTMLPreview(source, height, narrow)
     ranges.push(Decoration.replace({ block: true, widget }).range(start.from, end.to))
   }
   return Decoration.set(ranges)

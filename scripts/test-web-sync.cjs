@@ -48,6 +48,48 @@ function staticFiles() {
   });
 }
 
+async function checkMarkdownExport(page, expected) {
+  const click = name => page.getByRole('button', {name, exact:true}).click();
+  await click('Switch notes');
+  await page.getByRole('menuitem', {name:'Markdown with images…'}).click();
+  const dialog = page.getByRole('dialog', {name:'Markdown with images'});
+  await dialog.getByText(/rendered as PNG|No renderable HTML|^HTML block \d/).waitFor();
+  assert.ok(await dialog.getByRole('button', {name:'Download ZIP'}).isEnabled(), await dialog.innerText());
+  await click('Copy Markdown');
+  await dialog.getByText('Markdown copied.').waitFor();
+  const copied = await page.evaluate(() => window.copies.at(-1));
+  const download = page.waitForEvent('download');
+  await click('Download ZIP');
+  const {unzipSync} = require('node:module').createRequire(path.join(root, 'internal/webeditor/package.json'))('fflate');
+  const files = unzipSync(await fs.readFile(await (await download).path()));
+  const text = Buffer.from(files['note.md']).toString();
+  const paths = Object.keys(files).filter(name => name !== 'note.md');
+  assert.equal(paths.length, expected);
+  let inline = text;
+  for (const name of paths) {
+    assert.match(name, /^images\/mu-\d+\.png$/);
+    assert.ok(text.includes('](' + name + ')'));
+    const data = 'data:image/png;base64,' + Buffer.from(files[name]).toString('base64');
+    inline = inline.replace('](' + name + ')', '](' + data + ')');
+    const visible = await page.evaluate(async url => {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const pixels = ctx.getImageData(0, 0, img.width, img.height).data;
+      return img.width === 1392 && pixels.some((v, i) => i % 4 === 0 && v < 180 && pixels[i + 3] > 0);
+    }, data);
+    assert.ok(visible, 'Expected visible text or lines at double density');
+  }
+  assert.equal(copied, inline);
+  await dialog.getByRole('button', {name:'Close'}).click();
+  return text;
+}
+
 async function checkDocumentBlocks(browser, origin) {
   // Render the skill's actual examples as a single note so docs and presets
   // cannot silently diverge. Use isolated browser storage, as in the sync test.
@@ -90,6 +132,16 @@ async function checkDocumentBlocks(browser, origin) {
       const columns = frames.nth(2).contentFrame().locator('.columns');
       assert.equal(await columns.evaluate(el => el.firstElementChild.offsetTop === el.lastElementChild.offsetTop), width > 480);
     }
+    await page.getByRole('button', {name:'Back to library'}).click();
+    await page.getByRole('button', {name:'New note', exact:true}).click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    await page.setViewportSize({width:1120,height:800});
+    await page.keyboard.insertText('Blank export\n\n```mu-html\n<script>throw Error()</script>\n```\n');
+    await page.getByRole('button', {name:'Command palette'}).click();
+    await page.getByRole('button', {name:'Markdown with images…'}).click();
+    await page.getByText(/HTML block 1 .*No visible pixels/).waitFor();
+    assert.ok(await page.getByRole('button', {name:'Download ZIP'}).isDisabled());
+    assert.ok(await page.getByRole('button', {name:'Copy Markdown'}).isDisabled());
     console.log('PASS Mu document patterns from the skill, numeric semantics and column reflow');
   } finally {
     await page.close();
@@ -1191,6 +1243,11 @@ async function runTest() {
     assert.equal(await status.evaluate(el => getComputedStyle(el).color), 'rgb(170, 51, 0)');
     assert.deepEqual(requests, []);
     assert.deepEqual(errors, []);
+    const exported = await checkMarkdownExport(page, 1);
+    assert.ok(exported.includes('```html\n<b>Example</b>\n```'));
+    assert.ok(!exported.includes('mu-html') && exported.includes('After'));
+    assert.deepEqual(requests, []);
+    assert.equal((await tool('read_note', {path:pathOnServer})).content, styled);
     console.log('PASS isolated HTML, source editing, ordinary code and revisioned MCP restyling');
 
     // Exercise the exact Markdown distributed with the skill through MCP.
@@ -1236,6 +1293,10 @@ async function runTest() {
       ]);
     }
     assert.deepEqual(errors, []);
+    const portable = await checkMarkdownExport(page, 5);
+    assert.ok(portable.includes('邮件投递设计') && !portable.includes('mu-html'));
+    assert.equal((await tool('read_note', {path:'Delivery.md'})).content, design);
+    console.log('PASS narrow-screen Markdown copy and portable ZIP with five decoded UML PNGs');
     console.log('PASS Mu UML skill via MCP, relation markers, custom styles and narrow layout');
   } catch (error) {
     if (page && !page.isClosed()) {

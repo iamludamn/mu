@@ -1,4 +1,5 @@
 import "./shell.css";
+import {downloadFile} from "./browser-markdown.js";
 import {actionButton, browserButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
 import {dateInfo, parentFolder} from "./library-model.js";
 import {createLibrary} from "./library.js";
@@ -304,6 +305,7 @@ export function createShell(root, actions) {
   function picker(anchor) {
     const rows = [["New note", () => run("newNote"), undefined, actions.importMarkdown ? "" : shortcut("N"), "plus"]];
     if (actions.exportMarkdown) rows.push(["Export Markdown", () => run("exportMarkdown", model.current), undefined, "", "export"]);
+    rows.push(["Markdown with images…", exportImages, undefined, "", "document"]);
     const duplicates = duplicateTitles(model.allEntries);
     const recent = recentNotes().filter(entry => entry.Path !== model.current);
     if (recent.length) rows.push(null);
@@ -371,6 +373,50 @@ export function createShell(root, actions) {
       field.focus();
       field.select();
       return false;
+    }
+  }
+  async function exportImages() {
+    const dialog = makeModal("Markdown with images");
+    const form = node("form");
+    const status = node("p", "", "Rendering HTML blocks locally…");
+    status.setAttribute("role", "status");
+    const buttons = node("footer");
+    const heading = node("header", "mu-export-heading");
+    heading.append(node("h2", "", "Markdown with images"), actionButton("Close", "close", closeModal));
+    const copy = actionButton("Copy Markdown", null);
+    const save = actionButton("Download ZIP", null);
+    save.className = "mu-primary";
+    save.disabled = copy.disabled = true;
+    buttons.append(copy, save);
+    form.append(heading, status,
+      node("p", "", "Unzip and keep note.md with its images folder. Copy embeds PNGs directly. If your editor blocks data URLs, use the ZIP instead."),
+      buttons);
+    dialog.append(form);
+    dialog.showModal();
+    try {
+      const {path, output} = await actions.prepareMarkdown(n => {
+        if (!dialog.open) throw Error("Export cancelled.");
+        status.textContent = "Rendering HTML block " + n + " locally…";
+      });
+      if (!dialog.open) return;
+      status.textContent = output.count ? output.count + (output.count === 1 ? " HTML block" : " HTML blocks") +
+        " rendered as PNG. Existing links stay unchanged." : "No renderable HTML blocks. Markdown will stay unchanged.";
+      save.disabled = copy.disabled = false;
+      save.onclick = () => {
+        try { downloadFile(path.replace(/\.md$/i, "") + ".zip", output.archive()); }
+        catch (error) { status.textContent = error.message; }
+      };
+      copy.onclick = async () => {
+        const text = output.copy();
+        if (text.length > 16 * 1024 * 1024) {
+          status.textContent = "Too large for the clipboard. Download the ZIP instead.";
+          return;
+        }
+        if (await copyText(text)) status.textContent = "Markdown copied.";
+      };
+    } catch (error) {
+      status.className = "mu-dialog-error";
+      status.textContent = error.message;
     }
   }
   function confirmMove(path, to) {
@@ -512,6 +558,7 @@ export function createShell(root, actions) {
         if (actions.importMarkdown) add("Import Markdown…", "", () => importPicker.click(), "document", "导入");
         if (!model.home) {
           if (actions.exportMarkdown) add("Export Markdown", "", () => run("exportMarkdown", model.current), "document", "下载 导出");
+          add("Markdown with images…", "", exportImages, "document", "export copy PNG ZIP 导出 复制 图片");
           add(copyLabel, "", () => copyText(actions.noteLocation()).catch(showError), "copy", "复制路径 链接");
           add("Insert table", "", () => run("insertTable"), "compose", "表格 插入表格");
           add("Back to library", shortcut("["), () => run("home"), "home");

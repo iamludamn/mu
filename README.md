@@ -95,6 +95,15 @@ Each closed, top-level `mu-html` fence gets its own sandboxed frame. CSS in `<st
 
 To style a component with an agent, [connect Mu MCP](#connect-an-mcp-client) with write access and install the [mu-html skill](skills/mu-html/SKILL.md). For Codex, copy the entire `skills/mu-html` directory into `~/.codex/skills/` and start a new session. Try “Use $mu-html to add a sequence diagram for mail delivery to Design.md. Keep all existing text.” The skill reads the note and updates its CSS through revision-checked `edit_note` (Cloudflare) or `write_note` (Go). The resulting Markdown syncs like any other edit.
 
+### Take a note to another Markdown editor
+
+Open the note title menu or the command palette and choose **Markdown with images…**. Mu works locally on a snapshot of the current text. It converts each previewable `mu-html` block into a PNG, including blocks outside the visible area. Ordinary Markdown, HTML code examples and the original note stay intact.
+
+- **Download ZIP** creates `note.md` and an `images/` folder. Unzip them together and keep the relative paths when moving or publishing the note. Only the generated PNGs are included. Copy any pre-existing attachments separately.
+- **Copy Markdown** puts plain text with inline `data:image/png;base64,…` images on the clipboard. No upload or Mu connection is required. Some destinations remove data URLs or limit paste size. Use the ZIP in that case. The standalone browser's existing **Export Markdown** still downloads the editable source.
+
+Use the desktop app or a Chromium browser for PNG export. The image uses a white background and the 696 px desktop column at double resolution, even on narrow screens. The renderer checks for visible overflow within 1400 × 1600 CSS pixels. Avoid negative positions, scrolling subcontainers and viewport-dependent artwork that extends beyond the frame. Blank blocks, unsupported browser rendering and content reaching the capture boundary can stop the export. Split large documents above 100 blocks or 32 MiB of generated PNGs. Clipboard output is limited to 16,777,216 UTF-16 units.
+
 ## Cloud sync and MCP
 
 For managed hosting, deploy the [Cloudflare Worker](docs/cloudflare.md). It serves the same sync protocol and provides an OAuth-protected MCP endpoint. The Linux self-hosted backend is described below.

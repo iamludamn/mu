@@ -17,7 +17,11 @@ export async function importMarkdownFiles(files, folder, rpc) {
 }
 
 export function downloadMarkdown(path, text) {
-  const url = URL.createObjectURL(new Blob([text], {type: "text/markdown;charset=utf-8"}));
+  downloadFile(path, new Blob([text], {type: "text/markdown;charset=utf-8"}));
+}
+
+export function downloadFile(path, blob) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = path.split("/").at(-1);

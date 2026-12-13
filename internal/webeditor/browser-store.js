@@ -303,6 +303,7 @@ async function changeEvent(tx, op, data) {
     const update = events.find(item => item.id === data.ID && item.author === 'agent' && item.kind === 'update');
     if (!update) fail('event', 'Update no longer exists.');
     update.reverted = data.Reverted;
+    if (update.remote) update.localRevert = true;
   }
   await request(store.put(events, data.Path));
   await bump(tx, 'Timeline');
@@ -360,6 +361,30 @@ export async function browserRPC(op, data = {}) {
       return transaction(['meta'], 'readwrite', tx => {
         const store = tx.objectStore('meta'), key = 'sync:' + data.key;
         return request(data.value == null ? store.delete(key) : store.put(data.value, key));
+      });
+    case 'sync.updates':
+      validate(data.path, true);
+      return transaction(tables, 'readwrite', async tx => {
+        const meta = tx.objectStore('meta');
+        const connection = await request(meta.get('sync:connection'));
+        const base = await request(meta.get('sync:base:' + data.workspace + ':' + data.path));
+        if (connection?.Workspace !== data.workspace || base !== data.base) fail('conflict', 'Sync again before reviewing changes.');
+        await metadata(tx, data.path);
+        const store = tx.objectStore('events');
+        const current = await request(store.get(data.path)) || [];
+        // Only replace previously downloaded updates. Keep local comments and undo decisions.
+        const merged = new Map(current.filter(e => !e.remote).map(e => [e.id, e]));
+        const overrides = new Map(current.filter(e => e.remote && e.localRevert).map(e => [e.id, e.reverted]));
+        for (const e of data.events) {
+          if (merged.has(e.id)) continue;
+          const update = {id:e.id, createdAt:e.createdAt, kind:e.kind, author:e.author, summary:e.summary,
+            before:e.before, after:e.after, remote:true, reverted:!!e.reverted};
+          if (overrides.has(e.id)) Object.assign(update, {localRevert:true, reverted:overrides.get(e.id)});
+          merged.set(e.id, update);
+        }
+        const events = [...merged.values()].sort((a,b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+        await request(store.put(events, data.path));
+        await bump(tx, 'Timeline');
       });
     case 'sync.apply': return transaction(tables, 'readwrite', tx => applyRemote(tx, data));
     case 'sync.rename':

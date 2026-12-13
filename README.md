@@ -182,6 +182,8 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 
 Use the latest note revision (from `get_timeline` if unchanged) and each selected user's comment ID and version (0 if omitted). Reading alone never marks feedback handled. Empty, duplicate, missing, unread, already handled or outdated selections fail as a whole. Retry a lost response with the same selection and summary to recover the original reply. On conflict, reread and review before choosing again. Upgrade the server and stdio helper and reconnect to discover the tool.
 
+Open **事件流** and choose **查看改动** to compare the complete Markdown snapshots. The two columns scroll together. Red marks removed blocks and green marks added blocks. Use ↑ and ↓ to move between changes and Escape to return to the editor. On the standalone site, use a matching Go sync server to load agent updates. Opening the timeline reads only that note’s updates and leaves comments unread. Browser undo syncs the restored text and keeps the undo indicator local.
+
 Select text and choose **评论**. Press Enter for a new line, then ⌘Enter or Ctrl+Enter to send. Select the same passage again to edit your comment until an agent reads it or replies to it. You can also choose **编辑** beside an unread, unanswered comment in the timeline. Save with **保存**, ⌘Enter or Ctrl+Enter. Escape cancels the draft.
 
 Click a comment or its linked reply to highlight the passage. Drag across a comment to select and copy its text. Comments without a source position can still be edited. Older comments without positions reopen only when the quoted text is unique.

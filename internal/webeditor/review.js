@@ -6,7 +6,9 @@ function blocks(source) {
   const result = []
   const tree = markdown.parse(source)
   for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
-    result.push(source.slice(node.from, node.to))
+    // Include indentation before the parser's first token, especially in code blocks.
+    const start = node.from ? source.lastIndexOf('\n', node.from - 1) + 1 : 0
+    result.push(source.slice(start, node.to))
   }
   return result
 }

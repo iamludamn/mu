@@ -100,7 +100,7 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 			streamWidth = max(1, min(collabWidth, a.layout.width-44))
 		}
 		streamTarget := float32(0)
-		if a.collabOpen && (!slideOver || a.diffEventID == "") {
+		if a.collabOpen && a.diffEventID == "" {
 			streamTarget = 1
 		}
 		var streamProgress float32
@@ -146,7 +146,9 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 					Absolute().Left(0).Top(a.streamOverlayTop(c)).Bottom(0).Right(streamWidth - sheetInset).ZIndex(3).
 					Background(ui.Transparent).OnClick(a.toggleCollab)
 			}
-			a.outlineToggle(c, content)
+			if a.diffEventID == "" {
+				a.outlineToggle(c, content)
+			}
 		})
 		if !a.layout.touch {
 			// The shell shows around the sheet and between it and the sidebar.
@@ -157,7 +159,7 @@ func (a *App) noteLayers(c *ui.Context, scheme theme.Scheme, state store.SaveSta
 		if streamProgress > .001 {
 			a.eventStream(c, streamWidth, streamProgress, slideOver)
 		}
-		if !slideOver {
+		if !slideOver && a.diffEventID == "" {
 			a.collabEdge(c, sheetLeft+sheetWidth, max(35, bar.Height-safeTop), streamWidth, streamProgress)
 		}
 		if progress > 0.001 {

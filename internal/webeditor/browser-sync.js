@@ -40,7 +40,7 @@ async function manifest(config) {
     if (!/\.md$/i.test(path) || /[\\:\0]/.test(path) || path.split('/').some(p => !p || p.startsWith('.')) ||
         typeof rev !== 'string' || !/^[a-f0-9]{64}$/.test(rev)) throw Error('Invalid note in the cloud manifest.');
   }
-  return {id:data.workspace, notes};
+  return {id:data.workspace, notes, updates:data.updates === true};
 }
 
 async function download(config, route, expected) {
@@ -78,7 +78,7 @@ export function createBrowserSync(localRPC) {
     return navigator.locks.request('mu-notebook-sync', job);
   }
   const known = new Map();
-  let statusText = '', notice = '', pending;
+  let statusText = '', notice = '', pending, supportsUpdates = false;
 
   async function read(path) {
     try { return await localRPC('store.read', {path}); }
@@ -192,9 +192,10 @@ export function createBrowserSync(localRPC) {
     notice = '';
     statusText = 'Syncing…';
     try {
-      const {id, notes} = snapshot || await manifest(config);
+      const {id, notes, updates} = snapshot || await manifest(config);
       if (id !== config.Workspace) throw Error('The server now identifies a different notebook. Sync stopped.');
       statusText = await reconcile(config, notes);
+      supportsUpdates = updates;
     } catch (error) {
       statusText = notice = error.message;
       throw error;
@@ -202,6 +203,22 @@ export function createBrowserSync(localRPC) {
   }
 
   return {
+    async updates(path) {
+      if (pending) await pending;
+      if (!supportsUpdates) return;
+      const config = await get('connection');
+      if (!config) return;
+      const base = await get('base:' + config.Workspace + ':' + path);
+      if (!base) return;
+      const res = await request(config, '/v1/updates?path=' + encodeURIComponent(path), 'GET', {'If-Match':'"' + base + '"'});
+      const {events} = await res.json();
+      if (!Array.isArray(events) || events.some(e => !e || e.kind !== 'update' || e.author !== 'agent' ||
+          typeof e.id !== 'string' || !e.id || typeof e.createdAt !== 'string' || !Number.isFinite(Date.parse(e.createdAt)) ||
+          [e.summary, e.before, e.after].some(value => value !== undefined && typeof value !== 'string'))) {
+        throw Error('Invalid Mu change history.');
+      }
+      await localRPC('sync.updates', {path, base, workspace:config.Workspace, events});
+    },
     async status() {
       const config = await get('connection');
       return config ? {URL:config.URL, Workspace:config.Workspace, Connected:true, Status:statusText, Notice:notice} : {};

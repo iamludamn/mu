@@ -1,6 +1,6 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
-import { reviewBlocks } from './review.js'
+import { reviewView } from './review-view.js'
 import './collaboration.css'
 
 const setMarks = StateEffect.define()
@@ -314,12 +314,15 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     panel.scrollTop = scroll
   }
 
-  async function refresh() {
+  async function refresh(updates) {
     const current = path()
     const request = ++generation
     if (!current) return
-    const result = await rpc('timeline.events', { Path: current })
-    if (request !== generation || current !== path()) return
+    const result = await rpc('timeline.events', { Path: current, Updates:updates })
+    if (request !== generation || current !== path()) {
+      if (updates === 'verify') throw Error('改动记录已更新，请重新打开审阅。')
+      return
+    }
     const atBottom = panel.scrollTop >= panel.scrollHeight - panel.clientHeight - 1
     const previous = events.length
     events = (result || []).filter(e => e.author === 'agent' && e.kind === 'update' ||
@@ -352,7 +355,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     }
     panel.hidden = !open
     onToggle?.(open)
-    if (open) void attempt(refresh)()
+    if (open) void attempt(() => refresh('open'))()
     return open
   }
 
@@ -430,13 +433,16 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
 
   function closeReview(refocus = false) {
     if (!review) return
-    cancelAnimationFrame(review.animation)
+    const top = review.top
     review.box.remove()
     review = undefined
     editorParent.hidden = false
     freeze('')
     renderEvents()
-    if (refocus) editor()?.focus()
+    if (refocus && editor()) {
+      editor().focus()
+      editor().scrollDOM.scrollTop = top
+    }
   }
 
   function openDiff(event) {
@@ -446,50 +452,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     closeReview()
     closeComment()
     trigger.hidden = true
-    const box = tag('section', null, 'mu-change-review')
-    box.setAttribute('aria-label', '改动审阅')
-    box.tabIndex = -1
-    const scroll = tag('div', null, 'mu-change-scroll')
-    const body = tag('div', null, 'mu-changes')
-    scroll.append(body)
-    const hunks = []
-    for (const block of reviewBlocks(event.before || '', event.after || '')) {
-      if (block.common !== undefined) { body.append(tag('pre', block.common)); continue }
-      const hunk = tag('section')
-      for (const text of block.before) hunk.append(tag('del', text))
-      for (const text of block.after) hunk.append(tag('ins', text))
-      hunks.push(hunk)
-      body.append(hunk)
-    }
-    const actions = tag('footer'), counter = tag('span')
-    let index = 0
-    const jump = delta => {
-      const at = Math.max(0, Math.min(hunks.length - 1, index + delta))
-      hunks[index]?.classList.remove('active')
-      index = at
-      counter.textContent = (hunks.length ? at + 1 : 0) + ' / ' + hunks.length
-      previous.disabled = at <= 0
-      next.disabled = at >= hunks.length - 1
-      const target = hunks[at]
-      if (!target) return
-      target.classList.add('active')
-      const start = scroll.scrollTop
-      const top = start + target.getBoundingClientRect().top - scroll.getBoundingClientRect().top +
-        (target.offsetHeight - scroll.clientHeight) / 2
-      const end = Math.max(0, Math.min(scroll.scrollHeight - scroll.clientHeight, top))
-      cancelAnimationFrame(review.animation)
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches || start === end) { scroll.scrollTop = end; return }
-      const began = performance.now()
-      const move = time => {
-        const t = Math.min(1, (time - began) / 220)
-        scroll.scrollTop = start + (end - start) * (1 - (1 - t) ** 3)
-        if (t < 1) review.animation = requestAnimationFrame(move)
-      }
-      review.animation = requestAnimationFrame(move)
-    }
-    const previous = button('∧', () => jump(-1)), next = button('∨', () => jump(1))
-    previous.setAttribute('aria-label', '上一处')
-    next.setAttribute('aria-label', '下一处')
+    const {box, jump, actions} = reviewView(event, tag, button)
     const latest = () => events.findLast(e => e.kind === 'update' && e.author === 'agent')?.id === event.id
     const undo = latest() && !event.reverted
     const restore = button(undo ? '撤销此次改动' : '恢复到此版', attempt(async () => {
@@ -498,7 +461,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
         await flush()
         if (path() !== note || review?.box !== box) return
         if (undo) {
-          await refresh()
+          await refresh('verify')
           if (!latest() || events.find(e => e.id === event.id)?.reverted) throw Error('改动记录已更新，请重新打开审阅。')
         }
         if (!editor() || review?.box !== box || path() !== note) return
@@ -511,9 +474,8 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
       } finally { restore.disabled = false }
     }))
     restore.disabled = !event.before && !event.after
-    actions.append(counter, previous, next, button('关闭', () => closeReview(true)), restore)
-    box.append(scroll, actions)
-    review = {id:event.id, box, jump}
+    actions.append(button('关闭', () => closeReview(true)), restore)
+    review = {id:event.id, box, jump, top:editor().scrollDOM.scrollTop}
     editorParent.hidden = true
     editorParent.after(box)
     freeze(event.id)

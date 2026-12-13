@@ -266,6 +266,49 @@ func TestEventHTTPValidatesWorkspaceAndAcceptsSingleEvent(t *testing.T) {
 	}
 }
 
+func TestBrowserUpdatesOnlyReadAgentSnapshots(t *testing.T) {
+	n, client, session := collabServer(t)
+	const path = "review.md"
+	created := callCollab[revisionResult](t, session, "write_note", writeInput{Path: path, Content: "original"})
+	comment := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorUser, Body: "private comment"})
+	if _, err := client.PostEvents(t.Context(), n.id, path, []collab.Event{comment}); err != nil {
+		t.Fatal(err)
+	}
+	edit := callCollab[revisionResult](t, session, "write_note", writeInput{Path: path, Content: "revised", Revision: created.Revision})
+	handler := n.Handler("test")
+	request := func(method, token, workspace, rev string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "/v1/updates?path="+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Mu-Workspace", workspace)
+		req.Header.Set("If-Match", `"`+rev+`"`)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, tc := range []struct {
+		method, token, workspace, rev string
+		want                          int
+	}{
+		{"GET", "bad", n.id, edit.Revision, 401}, {"GET", "test", "other", edit.Revision, 412},
+		{"GET", "test", n.id, created.Revision, 412}, {"POST", "test", n.id, edit.Revision, 405},
+	} {
+		if got := request(tc.method, tc.token, tc.workspace, tc.rev); got.Code != tc.want {
+			t.Fatalf("got %d, want %d", got.Code, tc.want)
+		}
+	}
+	rec := request("GET", "test", n.id, edit.Revision)
+	var result eventList
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &result) != nil || len(result.Events) != 2 ||
+		result.Events[1].ID != edit.EventID || result.Events[1].Before != "original" || result.Events[1].After != "revised" ||
+		strings.Contains(rec.Body.String(), comment.Body) {
+		t.Fatalf("updates: %d %s", rec.Code, rec.Body)
+	}
+	events, err := client.GetEvents(t.Context(), n.id, path)
+	if err != nil || len(events) != 3 || events[1].ID != comment.ID || !events[1].OpenComment() {
+		t.Fatalf("comment changed: %+v %v", events, err)
+	}
+}
+
 func TestLegacyCommentWebhooksAreInactive(t *testing.T) {
 	t.Parallel()
 	n, client, session := collabServer(t)

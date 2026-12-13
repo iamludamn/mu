@@ -157,23 +157,41 @@ func (a *App) restoreDiff() {
 
 func (a *App) diffWorkspace(c *ui.Context, content viewport) {
 	d := &a.diff
-	gutter := content.noteGutter()
-	measure := max(1, min(content.noteMeasure(), content.width-2*gutter))
+	inset := max(float32(18), min(48, content.width*.03))
 	ui.Column(c.Key("diff-review")).Label("改动审阅").FillWidth().Grow(1).MinHeight(0).Children(func() {
+		ui.Row(c).FillWidth().Background(ui.Hex("#FAFAFA")).BorderWidth(0, 0, 1, 0).BorderColor(theme.Hairline).Children(func() {
+			for i, title := range []string{"原文", "新版"} {
+				if hasUpdateSnapshot(d.event) && (i == 0 && d.event.Before == "" || i == 1 && d.event.After == "") {
+					title += " · 空文档"
+				}
+				ui.Column(c).WidthPercent(50).Padding(9, 0, 9, inset).Children(func() {
+					ui.Text(c, title).FontSize(12).FontWeight(500).TextColor(collabMuted)
+				})
+			}
+		})
 		ui.Scroll(c.Key("diff-scroll")).TrackScroll(&d.scroll).Scrollbars(false).
 			FillWidth().Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().AlignItems(ui.Center).Padding(28, gutter, 82, gutter).Children(func() {
-				ui.Column(c).Width(measure).Gap(16).Children(func() {
-					index := 0
-					for i, block := range d.blocks {
+			ui.Column(c).FillWidth().Gap(3).Padding(16, 0, 82, 0).Children(func() {
+				index := 0
+				for i, block := range d.blocks {
+					active := block.common == "" && index == d.index
+					row := ui.Row(c.Key(i)).FillWidth().AlignItems(ui.Stretch)
+					if active && d.jump {
+						row.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollStart, Animation: &sheetSlide})
+					}
+					row.Children(func() {
+						left, right := block.before, block.after
 						if block.common != "" {
-							diffText(c.Key(i), block.common, collabInk).Opacity(.28)
-							continue
+							left = []string{block.common}
+							right = left
 						}
-						a.diffHunk(c.Key(i), block, index)
+						diffCell(c, left, inset, false, block.common == "", active)
+						diffCell(c, right, inset, true, block.common == "", active)
+					})
+					if block.common == "" {
 						index++
 					}
-				})
+				}
 			})
 		})
 		a.diffControls(c)
@@ -181,28 +199,29 @@ func (a *App) diffWorkspace(c *ui.Context, content viewport) {
 	d.jump = false
 }
 
-func diffText(c *ui.Context, text string, ink ui.Color) ui.Element {
-	return ui.Text(c, text).Font(theme.ProseFont).FontSize(theme.BodySize).LineHeight(theme.Leading).
-		TextColor(ink).FillWidth().MinWidth(0)
-}
-
-func (a *App) diffHunk(c *ui.Context, block diffBlock, index int) {
-	active := index == a.diff.index
-	rail := ui.RGBA(24, 24, 24, 36)
-	if active {
-		rail = collabInk
+func diffCell(c *ui.Context, texts []string, inset float32, after, changed, active bool) {
+	cell := ui.Column(c).WidthPercent(50).MinWidth(0).Gap(14).Padding(8, inset/2, 8, inset)
+	mark, ink, fill := "−", ui.Hex("#AD4146"), ui.Hex("#FDF0EF")
+	if after {
+		mark, ink, fill = "+", ui.Hex("#207650"), ui.Hex("#E9F7EF")
 	}
-	hunk := ui.Column(c).FillWidth().Gap(8).Padding(0, 0, 0, 14).
-		BorderWidth(0, 0, 0, 2).BorderColor(rail)
-	if active && a.diff.jump {
-		hunk.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter, Animation: &sheetSlide})
+	marked := changed && len(texts) > 0
+	if marked {
+		cell.Background(fill)
 	}
-	hunk.Children(func() {
-		for _, text := range block.before {
-			diffText(c, text, ui.Hex("#757575")).Strikethrough()
+	cell.Children(func() {
+		if after {
+			ui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(1).Background(theme.Hairline)
 		}
-		for _, text := range block.after {
-			diffText(c, text, collabInk)
+		if marked {
+			if active {
+				ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Width(3).Background(ink)
+			}
+			ui.Text(c, mark).Absolute().Left((inset - 10) / 2).Top(8).FontSize(14).LineHeight(theme.Leading).TextColor(ink)
+		}
+		for _, text := range texts {
+			ui.Text(c, text).Font(theme.ProseFont).FontSize(theme.BodySize).LineHeight(theme.Leading).
+				TextColor(collabInk).FillWidth().MinWidth(0)
 		}
 	})
 }
@@ -210,6 +229,12 @@ func (a *App) diffHunk(c *ui.Context, block diffBlock, index int) {
 func (a *App) diffControls(c *ui.Context) {
 	d := &a.diff
 	counter := fmt.Sprintf("%d / %d", min(d.count, d.index+1), d.count)
+	if d.count == 0 {
+		counter = "无改动"
+	}
+	if !hasUpdateSnapshot(d.event) {
+		counter = "快照不可用"
+	}
 	action := "恢复到此版"
 	if a.canUndoDiff() {
 		action = "撤销此次改动"
@@ -227,7 +252,7 @@ func (a *App) diffControls(c *ui.Context) {
 		button("previous-hunk", "∧", d.index == 0, func() { a.jumpDiff(-1) })
 		button("next-hunk", "∨", d.index+1 >= d.count, func() { a.jumpDiff(1) })
 		button("close-diff", "关闭", false, a.closeDiff)
-		ui.ButtonBase(c.Key("restore")).Label(action).KeepFocus().Cursor(ui.CursorPointer).
+		ui.ButtonBase(c.Key("restore")).Label(action).Disabled(!hasUpdateSnapshot(d.event)).KeepFocus().Cursor(ui.CursorPointer).
 			Height(height).Padding(0, 10).Radius(999).Background(collabInk).
 			OnClick(a.restoreDiff).Children(func() {
 			ui.Text(c, action).FontSize(12).FontWeight(500).TextColor(ui.Hex("#FFFFFF"))

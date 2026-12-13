@@ -85,7 +85,7 @@ func TestBrowserNotebookSync(t *testing.T) {
 		return rec
 	}
 	for _, tc := range []struct{ path, method string }{
-		{"/v1/notes", "GET"}, {"/v1/note", "PUT"}, {"/v1/note", "DELETE"}, {"/v1/rename", "POST"},
+		{"/v1/notes", "GET"}, {"/v1/updates", "GET"}, {"/v1/note", "PUT"}, {"/v1/note", "DELETE"}, {"/v1/rename", "POST"},
 	} {
 		pre := request("OPTIONS", tc.path, "", map[string]string{"Access-Control-Request-Method": tc.method,
 			"Access-Control-Request-Headers": "authorization, content-type, if-match, if-none-match, mu-workspace"})

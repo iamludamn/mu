@@ -1,0 +1,52 @@
+.mu-change-review footer {
+  display: flex; gap: 3px; align-items: center; position: absolute; left: 50%; bottom: 0;
+  transform: translateX(-50%); padding: 4px 5px 4px 10px; border-radius: 999px;
+  box-shadow: 0 3px 12px #0002; white-space: nowrap;
+}
+.mu-change-review footer span { font-size: 11px; font-weight: 500; color: var(--mu-muted) }
+.mu-change-review footer button { height: 28px; min-width: 28px; padding: 0; font-size: 13px }
+.mu-change-review footer button:last-child { padding: 0 10px; border-radius: 999px; color: var(--mu-action-text); background: var(--mu-action); font-size: 12px; font-weight: 500 }
+
+.mu-workspace.mu-reviewing { --stream-offset: 0px }
+.mu-reviewing :is(.mu-timeline-parent, .mu-timeline-scrim, .mu-timeline-edge, .mu-outline-toggle) { visibility: hidden }
+.mu-change-review {
+  position: relative; flex: 1; min-height: 0; outline: 0; zoom: var(--mu-zoom, 1);
+  display: flex; flex-direction: column; container-type: inline-size;
+  --inset: clamp(22px, 3vw, 54px);
+}
+.mu-change-review header, .mu-changes section {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mu-change-review header {
+  flex: none; background: var(--mu-canvas); border-bottom: 1px solid var(--mu-line);
+  color: var(--mu-secondary); font-size: 12px; font-weight: 550;
+}
+.mu-change-review header span { padding: 9px var(--inset) }
+.mu-change-review header span + span { border-left: 1px solid var(--mu-line) }
+.mu-change-scroll {
+  position: relative; flex: 1; overflow: auto; overscroll-behavior: contain;
+  background: linear-gradient(var(--mu-line), var(--mu-line)) center / 1px 100% no-repeat;
+}
+.mu-changes {
+  padding: 16px 0 84px; color: var(--mu-prose);
+  font: 15.5px/1.75 "Mu Sans", "Mu Han", system-ui, sans-serif;
+}
+.mu-changes section { margin-block: 3px }
+.mu-changes section > div { position: relative; padding: 8px var(--inset); min-width: 0 }
+.mu-changes pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; tab-size: 4 }
+.mu-changes pre + pre { margin-top: 1em }
+.mu-changes .heading { font-weight: 600; color: var(--mu-ink) }
+.mu-changes .literal { font: .9em/1.7 ui-monospace, monospace }
+.mu-changes .before { --mark: #ad4146; background: #fdf0ef }
+.mu-changes .after { --mark: #207650; background: #e9f7ef }
+.mu-changes :is(.before,.after)::before {
+  content: "−"; position: absolute; left: 0; width: var(--inset); text-align: center;
+  color: var(--mark); font-weight: 600; line-height: 1.7;
+}
+.mu-changes .after::before { content: "+" }
+.mu-changes .active :is(.before,.after) { box-shadow: inset 3px 0 var(--mark) }
+@container (width < 600px) {
+  .mu-changes { font-size: 13px; line-height: 1.6; --inset: 18px }
+  .mu-changes section > div { padding-right: 6px }
+  .mu-change-review footer { width: max-content; max-width: 98%; flex-wrap: wrap; justify-content: center; border-radius: 18px }
+}

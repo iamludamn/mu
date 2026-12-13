@@ -968,6 +968,36 @@ async function runTest() {
     assert.equal(await fs.readFile(path.join(folder, pathOnServer), 'utf8'), content);
     assert.deepEqual(errors, []);
     console.log('PASS MCP write → Markdown preview and editor → native file');
+    const revised = '# Release\n\n- [x] Check the build\n\n## Notes\n\n' + 'Long line '.repeat(80);
+    await tool('write_note', {path:pathOnServer, revision:created.revision, content:revised, summary:'Verify the build'});
+    await pressSync();
+    await buttons(pathOnServer).click();
+    await buttons('事件流').click();
+    const entry = page.locator('.mu-timeline article button').filter({hasText:'Verify the build'});
+    await entry.click();
+    const review = page.getByLabel('改动审阅');
+    assert.deepEqual(await review.locator('header span').allTextContents(), ['原文', '新版']);
+    assert.equal(await review.getByText('# Release', {exact:true}).count(), 2);
+    assert.equal(await review.locator('.before').innerText(), '- [ ] Check the build');
+    assert.match(await review.locator('.after').innerText(), /Check the build/);
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({width,height:780});
+      assert.ok(await review.locator('.mu-change-scroll').evaluate(el => el.scrollWidth === el.clientWidth &&
+        el.clientWidth > innerWidth * .95 && [...el.querySelectorAll('section')].every(row => {
+          const [left,right] = [...row.children].map(cell => cell.getBoundingClientRect());
+          return left.right === right.left && left.height === right.height && left.top === right.top;
+        })));
+    }
+    await page.keyboard.press('Escape');
+    await entry.click();
+    await buttons('撤销此次改动').click();
+    await review.waitFor({state:'detached'});
+    await page.setViewportSize({width:1280,height:780});
+    await buttons('Back to library').click();
+    await pressSync();
+    assert.equal((await tool('read_note', {path:pathOnServer})).content, content);
+    assert.deepEqual(errors, []);
+    console.log('PASS read-only MCP snapshots → full two-column review → undo and sync');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/iamludamn/mu/internal/cloud"
@@ -156,6 +157,38 @@ func (n *Notebook) settleComments(in settleInput) (collab.Event, error) {
 func writeJSON(w http.ResponseWriter, result any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(result)
+}
+
+// Browser review is read-only. Never expose the comment stream or mark it read.
+func (n *Notebook) updatesHTTP(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("path")
+	if err := store.ValidateNotePath(name); err != nil {
+		apiError(w, err)
+		return
+	}
+	result := eventList{Events: []collab.Event{}}
+	err := n.db.View(func(tx *bolt.Tx) error {
+		key := []byte(name)
+		rev := tx.Bucket(revisions).Get(key)
+		if r.Header.Get("Mu-Workspace") != n.id || rev == nil || r.Header.Get("If-Match") != strconv.Quote(string(rev)) {
+			return errStale
+		}
+		items, err := readEvents(tx, key)
+		if err != nil {
+			return err
+		}
+		for _, ev := range items {
+			if ev.Kind == collab.KindUpdate && ev.Author == collab.AuthorAgent {
+				result.Events = append(result.Events, ev)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, result)
 }
 
 func (n *Notebook) eventsHTTP(w http.ResponseWriter, r *http.Request) {

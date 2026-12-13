@@ -309,7 +309,7 @@ func TestBlockDiffReviewAndLosslessRestore(t *testing.T) {
 		t.Fatal("editable body visible during review")
 	}
 	for _, label := range []string{"1 / 2", "∧", "∨", "撤销此次改动", "关闭",
-		"Second draft.", "Third draft.", "New ending.", current.CreatedAt.Local().Format("15:04") + " · 正在查看改动"} {
+		"Second draft.", "Third draft.", "New ending.", "原文", "新版"} {
 		find(label)
 	}
 	tt.Type("cannot edit")
@@ -330,12 +330,16 @@ func TestBlockDiffReviewAndLosslessRestore(t *testing.T) {
 		t.Fatalf("review exit lost the selection: %+v", a.page.state.Selection())
 	}
 	click(current.Summary)
-	click(current.Summary)
+	left, _ := tt.Find("Second draft.")
+	right, _ := tt.Find("Third draft.")
+	if left.X >= right.X || left.Y != right.Y || left.W < 360 || left.W != right.W {
+		t.Fatalf("unaligned review columns: %+v %+v", left, right)
+	}
+	tt.Key(0, ui.KeyEscape)
 	find("Note body")
 	click(current.Summary)
 	click("关闭")
 	find("Note body")
-	click(current.Summary)
 	click("「Shared.」")
 	find("Note body")
 	if a.page.commentPulse != "Shared." {

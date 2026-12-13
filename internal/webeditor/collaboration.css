@@ -69,26 +69,3 @@
 .mu-cloud-status, .mu-cloud-message { font-size: 12px }
 .mu-collab-dialog form .mu-cloud-message { color:var(--mu-danger) }
 .mu-cloud-message:empty, .mu-cloud-status:empty { display: none }
-.mu-change-review { position: relative; flex: 1; min-height: 0; outline: 0; zoom: var(--mu-zoom, 1) }
-.mu-change-scroll { height: 100%; overflow: auto; overscroll-behavior: contain }
-.mu-changes {
-  display: grid; gap: 16px; width: min(720px, calc(60% + 144px), calc(100% - 36px));
-  margin: auto; padding: 28px 0 82px; color: var(--mu-ink);
-  font: 15.5px/28px "Mu Sans", "Mu Han", system-ui, sans-serif;
-}
-.mu-changes pre, .mu-changes del, .mu-changes ins {
-  display: block; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit;
-}
-.mu-changes pre { opacity: .28 }
-.mu-changes section { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--mu-line) }
-.mu-changes section.active { border-color: var(--mu-ink) }
-.mu-changes del { color: var(--mu-muted) }
-.mu-changes ins { text-decoration: none }
-.mu-change-review footer {
-  display: flex; gap: 3px; align-items: center; position: absolute; left: 50%; bottom: 0;
-  transform: translateX(-50%); padding: 4px 5px 4px 10px; border-radius: 999px;
-  box-shadow: 0 3px 12px #0002; white-space: nowrap;
-}
-.mu-change-review footer span { font-size: 11px; font-weight: 500; color: var(--mu-muted) }
-.mu-change-review footer button { height: 28px; min-width: 28px; padding: 0; font-size: 13px }
-.mu-change-review footer button:last-child { padding: 0 10px; border-radius: 999px; color: var(--mu-action-text); background: var(--mu-action); font-size: 12px; font-weight: 500 }

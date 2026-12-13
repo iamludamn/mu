@@ -16,6 +16,10 @@ async function openBrowserWorkspace() {
     if (op === 'cloud.disconnect') return sync.disconnect();
     if (op === 'cloud.share') return sync.share(data.path);
     if (op === 'cloud.sync') return sync.sync();
+    if (op === 'timeline.events' && data.Updates) {
+      try { await sync.updates(data.Path); }
+      catch (error) { if (data.Updates === 'verify') throw error; } // Offline review uses cached events.
+    }
     const result = await browserRPC(op, data);
     if (['store.save', 'store.create', 'store.importMarkdown', 'store.delete', 'store.rename', 'store.finishTitle'].includes(op)) {
       clearTimeout(timer);

@@ -1,4 +1,4 @@
 interface:
   display_name: "Mu HTML"
-  short_description: "Create and style HTML components in Mu notes"
-  default_prompt: "Use $mu-html to style a component in my Mu note."
+  short_description: "Compose reports, timelines and UML inside Mu notes"
+  default_prompt: "Use $mu-html to choose and style a readable layout for my Mu note."

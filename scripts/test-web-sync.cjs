@@ -48,6 +48,54 @@ function staticFiles() {
   });
 }
 
+async function checkDocumentBlocks(browser, origin) {
+  // Render the skill's actual examples as a single note so docs and presets
+  // cannot silently diverge. Use isolated browser storage, as in the sync test.
+  const guide = await fs.readFile(path.join(root, 'skills/mu-html/references/blocks.md'), 'utf8');
+  const groups = [...guide.matchAll(/^```html\n([^]*?)\n```/gm)].map(match => match[1]);
+  assert.equal(groups.length, 3);
+  const page = await browser.newPage({viewport:{width:1120, height:2200}});
+  try {
+    await page.goto(origin);
+    await page.getByRole('button', {name:'New note', exact:true}).click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    const notes = groups.map(group => '```mu-html height=480\n<div class="flow">\n' + group + '\n</div>\n```');
+    await page.keyboard.insertText('Document blocks\n\n' + notes.join('\n\n') + '\n');
+    await page.getByLabel('Note body').blur();
+    const frames = page.locator('.mu-html-preview iframe');
+    await frames.nth(2).contentFrame().locator('.columns').waitFor();
+    for (const width of [1120, 390]) {
+      await page.setViewportSize({width, height:2200});
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      for (const item of await frames.all()) {
+        assert.equal(await item.getAttribute('sandbox'), '');
+        assert.ok(await item.contentFrame().locator('.flow').evaluate(group =>
+          group.offsetHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
+      }
+      const numbers = frames.nth(0).contentFrame();
+      assert.equal(await numbers.locator('.bars progress').evaluate(el => el.position), .7);
+      const metrics = await numbers.locator('.metrics').evaluate(el => ({
+        display:getComputedStyle(el).display,
+        height:el.offsetHeight,
+        note:getComputedStyle(el.querySelector('small')).lineHeight,
+      }));
+      assert.deepEqual(metrics, {display:'grid', height:width > 480 ? 102 : 98, note:'22px'});
+      assert.equal(await numbers.locator('.facts dd > small').evaluate(el => getComputedStyle(el).display), 'block');
+      const events = frames.nth(1).contentFrame();
+      assert.equal(await events.locator('.trace li').evaluate(el => getComputedStyle(el).display), 'grid');
+      const key = frames.nth(2).contentFrame().locator('.identifier');
+      assert.equal(await key.locator('wbr').count(), 3);
+      assert.ok(await key.evaluate(el => getComputedStyle(el).overflowWrap === 'anywhere' &&
+        el.scrollWidth <= el.clientWidth && el.textContent === 'archive.recording.transcript.source_revision'));
+      const columns = frames.nth(2).contentFrame().locator('.columns');
+      assert.equal(await columns.evaluate(el => el.firstElementChild.offsetTop === el.lastElementChild.offsetTop), width > 480);
+    }
+    console.log('PASS Mu document patterns from the skill, numeric semantics and column reflow');
+  } finally {
+    await page.close();
+  }
+}
+
 function textPoint(locator, offset) {
   return locator.evaluate((el, n) => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -859,6 +907,7 @@ async function runTest() {
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
     await checkEditingGeometry(browser, webOrigin);
     await checkTableComments(browser, webOrigin);
+    await checkDocumentBlocks(browser, webOrigin);
     await checkTextSelection(browser, webOrigin);
     await checkComments(browser, webOrigin);
     await checkLibrary(browser, webOrigin);
@@ -1082,7 +1131,8 @@ async function runTest() {
     await page.setViewportSize({width:1280,height:780});
     await buttons('Back to library').click();
     await pressSync();
-    assert.equal((await tool('read_note', {path:pathOnServer})).content, content);
+    const restored = await tool('read_note', {path:pathOnServer});
+    assert.equal(restored.content, content);
     assert.deepEqual(errors, []);
     console.log('PASS read-only MCP snapshots → full two-column review → undo and sync');
     const probe = webOrigin + '/blocked/';
@@ -1092,14 +1142,15 @@ async function runTest() {
     });
     const component = [
       content, '', '```mu-html height=120',
-      '<style>body{background:url(https://blocked.invalid/bg)} .status{color:#123456}</style>',
-      '<div class="status" onclick="alert(1)">Ready</div>',
+      '<style>body{background:url(https://blocked.invalid/bg)} span{color:#123456}</style>',
+      '<article class="card"><span class="status badge success" onclick="alert(1)">Ready</span></article>',
+      '<table><tr><td>Checks</td><td>42</td></tr></table>',
       '<script>document.body.remove()</script><img src="https://blocked.invalid/image">',
       '<meta http-equiv="refresh" content="0;url=https://blocked.invalid/">',
       '<a href="https://blocked.invalid/">Navigate</a><iframe></iframe>',
       '```', '', '```html', '<b>Example</b>', '```', '', 'After',
     ].join('\n').replaceAll('https://blocked.invalid/', probe);
-    await tool('write_note', {path:pathOnServer, revision:saved.revision, content:component});
+    await tool('write_note', {path:pathOnServer, revision:restored.revision, content:component});
     await pressSync();
     await buttons(pathOnServer).click();
     const frame = body.locator('.mu-html-preview iframe');
@@ -1110,7 +1161,19 @@ async function runTest() {
     assert.equal(await status.evaluate(el => getComputedStyle(el).color), 'rgb(18, 52, 86)');
     assert.equal(await frame.contentFrame().locator('script, img, meta[content^="0"], a, iframe, [onclick]').count(), 0);
     assert.equal(await body.locator('.status').count(), 0);
+    assert.equal(await status.evaluate(el => getComputedStyle(el).display), 'inline-flex');
+    assert.equal(await frame.contentFrame().locator('.card').evaluate(el => getComputedStyle(el).borderTopWidth), '1px');
+    assert.ok(await frame.contentFrame().locator('table').evaluate(el => el.offsetWidth === el.parentElement.clientWidth));
     assert.ok((await body.innerText()).includes('<b>Example</b>'));
+    await buttons('Edit HTML').click();
+    await frame.waitFor({state:'detached'});
+    await buttons('Preview HTML').click();
+    await status.waitFor();
+    assert.ok(await buttons('Edit HTML').evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Enter');
+    await buttons('Preview HTML').waitFor();
+    await page.keyboard.press('Escape');
+    await status.waitFor();
     await buttons('Edit HTML').click();
     await frame.waitFor({state:'detached'});
     await page.keyboard.insertText('<span>Local</span>');
@@ -1129,6 +1192,51 @@ async function runTest() {
     assert.deepEqual(requests, []);
     assert.deepEqual(errors, []);
     console.log('PASS isolated HTML, source editing, ordinary code and revisioned MCP restyling');
+
+    // Exercise the exact Markdown distributed with the skill through MCP.
+    await buttons('Back to library').click();
+    const design = await fs.readFile(path.join(root, 'skills/mu-html/references/mail-delivery.md'), 'utf8');
+    await tool('write_note', {path:'Delivery.md', content:design});
+    await pressSync();
+    await buttons('Delivery.md').click();
+    // Keep all five examples mounted in CodeMirror's virtual viewport.
+    for (const width of [1120, 390]) {
+      await page.setViewportSize({width, height:3200});
+      await frame.nth(4).contentFrame().getByText('聚合').waitFor();
+      for (const item of await frame.all()) {
+        assert.equal(await item.getAttribute('sandbox'), '');
+        const fits = await item.contentFrame().locator('figure').evaluate(el =>
+          el.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth);
+        assert.ok(fits, 'Diagram fits the frame at ' + width);
+      }
+      const sequence = frame.nth(1).contentFrame();
+      const directions = await sequence.locator('.edge').evaluateAll(edges => edges.map(el => {
+        const line = getComputedStyle(el, '::before');
+        const marker = getComputedStyle(el, '::after');
+        return [line.borderTopStyle, parseFloat(marker.left) > 0, marker.clipPath.startsWith('polygon(')];
+      }));
+      assert.deepEqual(directions, Array(3).fill([['solid',true,true], ['dashed',false,true]]).flat());
+      const component = frame.nth(2);
+      assert.equal(await component.evaluate(el => el.clientHeight), width === 390 ? 324 : 78);
+      const connected = await component.contentFrame().locator('.stack').evaluate(el => {
+        const [left, edge, right] = [...el.children].map(node => node.getBoundingClientRect());
+        return innerWidth <= 480 ? left.bottom === edge.top && edge.bottom === right.top
+          : left.right === edge.left && edge.right === right.left;
+      });
+      assert.ok(connected, 'The edge meets both component borders');
+      const custom = frame.nth(3).contentFrame().locator('.changed');
+      assert.equal(await custom.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(82, 113, 142)');
+      const markers = await frame.nth(4).contentFrame().locator('.edge').evaluateAll(edges => edges.map(el =>
+        [getComputedStyle(el, '::before').borderTopStyle,
+          getComputedStyle(el, '::after').clipPath.includes('evenodd'),
+          getComputedStyle(el, '::after').left === '0px']));
+      assert.deepEqual(markers, [
+        ['solid',false,false], ['dashed',false,false], ['solid',true,false],
+        ['dashed',true,false], ['solid',true,true], ['solid',false,true],
+      ]);
+    }
+    assert.deepEqual(errors, []);
+    console.log('PASS Mu UML skill via MCP, relation markers, custom styles and narrow layout');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

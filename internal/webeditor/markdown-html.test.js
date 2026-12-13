@@ -42,3 +42,20 @@ test('editing reveals only the selected source and preserves the document', () =
   assert.equal(blocks(state).length, 2)
   assert.equal(state.sliceDoc(), doc)
 })
+
+test('narrow heights are optional, bounded and part of widget identity', () => {
+  function widget(info) {
+    const state = editor('```mu-html ' + info + '\nHello\n```')
+    for (const set of state.facet(EditorView.decorations)) {
+      if (typeof set !== 'function' && set.size) return set.iter().value.spec.widget
+    }
+  }
+  const desktop = widget('height=78')
+  const responsive = widget('height=78 narrow=324')
+  assert.equal(responsive.height, 78)
+  assert.equal(responsive.narrow, 324)
+  assert.equal(desktop.eq(responsive), false)
+  assert.equal(widget('narrow=900').narrow, 800)
+  assert.equal(widget('narrow=10').narrow, 64)
+  assert.equal(widget('height=78 narrow=100%'), undefined)
+})

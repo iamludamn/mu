@@ -203,12 +203,6 @@ func (s *Store) recordExternalUpdateAt(path, diskText string, now time.Time, coa
 				}
 				last.Summary = DefaultSummary
 				last.CreatedAt = now
-				for i := range t.Events {
-					ev := &t.Events[i]
-					if ev.Kind == KindComment && ev.Author == AuthorUser && !ev.CreatedAt.After(now) {
-						ev.Addressed = true
-					}
-				}
 				if err := save(tb, path, t); err != nil {
 					return err
 				}

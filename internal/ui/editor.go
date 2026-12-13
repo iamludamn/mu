@@ -25,6 +25,7 @@ type page struct {
 	pathCopiedUntil        time.Time
 	commentPulse           string
 	commentPulseUntil      time.Time
+	commentPulseStart      int
 	cell                   *cellInput
 	slash                  slashMenu
 	cue                    styleCue

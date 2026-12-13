@@ -36,6 +36,12 @@ func (t *browserTimeline) Events(path string) ([]collab.Event, error) {
 	err := webrpc.Call("timeline.events", webmodel.TimelineRequest{Path: path}, &events)
 	return events, err
 }
+func (t *browserTimeline) SaveComment(path string, event collab.Event) (collab.Event, error) {
+	var out collab.Event
+	err := webrpc.Call("timeline.comment", webmodel.TimelineRequest{Path: path, Event: event}, &out)
+	t.revision++
+	return out, err
+}
 func (t *browserTimeline) Append(path string, event collab.Event) (collab.Event, error) {
 	var out collab.Event
 	err := webrpc.Call("timeline.append", webmodel.TimelineRequest{Path: path, Event: event}, &out)

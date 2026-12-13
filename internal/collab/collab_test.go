@@ -20,7 +20,7 @@ func TestStoreMergesFlatTimeline(t *testing.T) {
 	if ev, err := s.Append(path, user); err != nil || ev.Addressed {
 		t.Fatalf("append: %+v %v", ev, err)
 	}
-	agent := Event{ID: "agent", Kind: KindComment, Author: AuthorAgent, Body: "done", CreatedAt: start}
+	agent := Event{ID: "agent", Kind: KindComment, Author: AuthorAgent, Body: "done", ReplyTo: user.ID, CreatedAt: start}
 	if changed, err := s.Merge(path, []Event{agent, user}); err != nil || !changed {
 		t.Fatalf("merge: %t %v", changed, err)
 	}
@@ -61,7 +61,7 @@ func TestStoreMergesFlatTimeline(t *testing.T) {
 	if _, err := s.Append(path, update); err != nil {
 		t.Fatal(err)
 	}
-	if evs, err := s.Events(path); err != nil || len(evs) != 4 || !evs[2].Addressed || evs[3].Kind != KindUpdate {
+	if evs, err := s.Events(path); err != nil || len(evs) != 4 || !evs[2].OpenComment() || evs[3].Kind != KindUpdate {
 		t.Fatalf("after update: %+v %v", evs, err)
 	}
 }
@@ -126,5 +126,54 @@ func TestTrimSnapshotsRetainsPendingUpdatesAndEventIDs(t *testing.T) {
 	if events[0].Before != "before" || events[1].Before != "" || events[1].After != "" ||
 		events[1].ID != second || events[1].Summary != DefaultSummary || events[2].Before != "before" {
 		t.Fatalf("old and recent updates: %+v", events[:3])
+	}
+}
+
+func TestCommentVersionSurvivesRestartAndEarlierAck(t *testing.T) {
+	const path = "note.md"
+	file := filepath.Join(t.TempDir(), "events.db")
+	s, err := Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev, err := s.SaveComment(path, Event{QuoteStart: 1, Quote: "text", Body: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := ev
+	ev.Body = "two"
+	edit, err := s.SaveComment(path, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev.Body = "stale"
+	if _, err := s.SaveComment(path, ev); err != ErrCommentChanged {
+		t.Fatalf("stale save: %v", err)
+	}
+	if _, err := s.MergeSynced(path, "workspace", "rev", []Event{original}, []Event{original}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	pending, err := s.PendingPush(path)
+	if err != nil || len(pending) != 1 || pending[0].ID != edit.ID || pending[0].Body != "two" || pending[0].Version != 1 {
+		t.Fatalf("lost pending edit: %+v %v", pending, err)
+	}
+}
+
+func TestQuotePositions(t *testing.T) {
+	legacy := Event{Quote: "词"}
+	if legacy.QuoteOffset("词 词") != -1 || legacy.QuoteOffset("😀词") != len("😀") {
+		t.Fatal("ambiguous legacy quote")
+	}
+	anchored := Event{Quote: "词", QuoteStart: 4}
+	if anchored.QuoteOffset("词😀词") != len("词😀") {
+		t.Fatal("wrong UTF-16 offset")
 	}
 }

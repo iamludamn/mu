@@ -35,7 +35,7 @@ func TestRecordExternalUpdateAndCoalescing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// First FS edit creates an AuthorAgent update and marks prior comment addressed.
+	// First FS edit creates an AuthorAgent update without reading any comments.
 	ev1, ok, err := s.recordExternalUpdateAt(note, v1, t0.Add(2*time.Second), DefaultCoalesceWindow, "")
 	if err != nil || !ok {
 		t.Fatalf("first edit: ok=%v err=%v", ok, err)
@@ -59,8 +59,8 @@ func TestRecordExternalUpdateAndCoalescing(t *testing.T) {
 	if err != nil || len(events) != 2 {
 		t.Fatalf("expected 2 events (comment + coalesced update), got %+v %v", events, err)
 	}
-	if !events[0].Addressed {
-		t.Fatalf("expected user comment to be addressed: %+v", events[0])
+	if !events[0].OpenComment() {
+		t.Fatalf("unrelated file edit closed comment: %+v", events[0])
 	}
 
 	// Human edit via SetBaseline breaks coalescing so the next AI edit starts a new event.

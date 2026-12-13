@@ -100,18 +100,18 @@ func TestCollaborationMCPAndRename(t *testing.T) {
 		t.Fatalf("comments: %+v", timeline)
 	}
 	for _, item := range timeline.Events {
-		if item.Addressed {
+		if !item.Read || item.Addressed {
 			t.Fatalf("comment prematurely addressed: %+v", item)
 		}
 	}
-	response := callCollab[commentResult](t, session, "post_comment", commentInput{Path: name, Body: "Done"})
+	response := callCollab[commentResult](t, session, "post_comment", commentInput{Path: name, Body: "Done", ReplyTo: comments[1].ID})
 	timeline = callCollab[timelineResult](t, session, "get_timeline", timelineInput{Path: name, SinceID: edit.EventID})
 	if len(timeline.Events) != 4 || timeline.Events[3].ID != response.Event.ID {
 		t.Fatalf("agent response: %+v", timeline)
 	}
 	for _, item := range timeline.Events[:3] {
-		if !item.Addressed {
-			t.Fatalf("unaddressed: %+v", item)
+		if item.Addressed != (item.ID == comments[1].ID) {
+			t.Fatalf("wrong reply target: %+v", item)
 		}
 	}
 
@@ -119,7 +119,7 @@ func TestCollaborationMCPAndRename(t *testing.T) {
 	post(second, comment("another note"))
 	rev := callCollab[revisionResult](t, session, "write_note", writeInput{Path: second, Content: "new", Revision: cloud.Revision("initial")})
 	timeline = callCollab[timelineResult](t, session, "get_timeline", timelineInput{Path: second})
-	if len(timeline.Events) != 3 || !timeline.Events[1].Addressed || timeline.Events[2].ID != rev.EventID {
+	if len(timeline.Events) != 3 || timeline.Events[1].Addressed || !timeline.Events[1].Read || timeline.Events[2].ID != rev.EventID {
 		t.Fatalf("addressed on write: %+v", timeline)
 	}
 	post(second, collab.New(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorUser, Before: "new", After: "local"}))
@@ -199,7 +199,7 @@ func TestSyncCollaborationWithIndependentMCPUpdates(t *testing.T) {
 	if body, err := files.Read(name); err != nil || body != "# Remote" || strings.Contains(body, write.EventID) {
 		t.Fatalf("Markdown: %q %v", body, err)
 	}
-	if events, err := local.Events(name); err != nil || len(events) != 3 || !events[0].Addressed ||
+	if events, err := local.Events(name); err != nil || len(events) != 3 || !events[0].OpenComment() ||
 		events[1].ID != write.EventID || events[2].ID != commented.Event.ID {
 		t.Fatalf("local events: %+v %v", events, err)
 	}
@@ -309,4 +309,86 @@ func TestLegacyCommentWebhooksAreInactive(t *testing.T) {
 	}
 	// Allow the former 2.5-second delivery timer to fire.
 	<-time.After(3 * time.Second)
+}
+
+func TestCommentEditsAcrossDevicesAndAgentReads(t *testing.T) {
+	n, client, session := collabServer(t)
+	const name = "note.md"
+	callCollab[revisionResult](t, session, "write_note", writeInput{Path: name, Content: "abc abc"})
+	device := func() *collab.Store {
+		s, err := collab.Open(filepath.Join(t.TempDir(), "events.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	a, b := device(), device()
+	sync := func(s *collab.Store) []collab.Event {
+		t.Helper()
+		pending, err := s.PendingPush(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		remote, err := client.PostEvents(t.Context(), n.id, name, pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.MergeSynced(name, n.id, "", remote, pending); err != nil {
+			t.Fatal(err)
+		}
+		events, err := s.Events(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return events
+	}
+	save := func(s *collab.Store, ev collab.Event, body string) collab.Event {
+		t.Helper()
+		ev.Body = body
+		got, err := s.SaveComment(name, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	original := save(a, collab.Event{Quote: "abc", QuoteStart: 1}, "first")
+	sync(a)
+	other := sync(b)
+	edit := save(b, other[1], "new\ntext")
+	sync(b)
+	got := sync(a)
+	if len(got) != 2 || got[1].ID != original.ID || !got[1].OpenComment() || got[1].Body != edit.Body || !got[1].CreatedAt.Equal(original.CreatedAt) {
+		t.Fatalf("synced edit: %+v", got)
+	}
+	// Server commits one of two offline edits. Recover the other without overwriting it.
+	save(a, got[1], "device A")
+	save(b, edit, "device B")
+	sync(a)
+	got = sync(b)
+	if len(got) != 3 || got[1].Body != "device A" || got[2].Body != "device B" {
+		t.Fatalf("concurrent edits: %+v", got)
+	}
+	sync(b)
+	last := save(b, collab.Event{Quote: "abc", QuoteStart: 5}, "unread")
+	sync(b)
+	callCollab[Note](t, session, "read_note", pathInput{Path: name})
+	callCollab[commentResult](t, session, "post_comment", commentInput{Path: name, Body: "general"})
+	got = sync(a)
+	if !got[1].OpenComment() || !got[2].OpenComment() || !got[3].OpenComment() {
+		t.Fatalf("non-timeline read: %+v", got)
+	}
+	callCollab[timelineResult](t, session, "get_timeline", timelineInput{Path: name, SinceID: got[2].ID})
+	// The agent read this comment while B's composer still held its old copy.
+	save(b, last, "late addition")
+	got = sync(b)
+	if len(got) != 6 || !got[1].OpenComment() || !got[2].OpenComment() || !got[3].Read || got[3].Body != "unread" || got[5].Body != "late addition" || !got[5].OpenComment() {
+		t.Fatalf("read race: %+v", got)
+	}
+	sync(b)
+	callCollab[commentResult](t, session, "post_comment", commentInput{Path: name, Body: "targeted", ReplyTo: original.ID})
+	got = sync(a)
+	if len(got) != 7 || !got[1].Addressed || !got[2].OpenComment() || !got[5].OpenComment() {
+		t.Fatalf("targeted reply: %+v", got)
+	}
 }

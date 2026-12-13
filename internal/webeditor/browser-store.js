@@ -261,7 +261,23 @@ async function changeEvent(tx, op, data) {
   const store = tx.objectStore('events');
   const events = await request(store.get(data.Path)) || [];
   let event;
-  if (op === 'timeline.append') {
+  if (op === 'timeline.comment') {
+    const {id, quoteStart, quote, body, version = 0} = data.Event;
+    if (!Number.isSafeInteger(quoteStart) || quoteStart < 1 || !quote?.trim() || !body?.trim()) {
+      fail('event', 'Invalid comment.');
+    }
+    const open = item => item.kind === 'comment' && item.author === 'user' && !item.read && !item.addressed && item.quote === quote;
+    if (id) {
+      event = events.find(item => item.id === id);
+      if (!event || !open(event) || (event.version || 0) !== version) fail('conflict', '评论已更新或已读，请重新打开。');
+      if (event.body === body) return event;
+      Object.assign(event, {body, quoteStart, version: version + 1});
+    } else {
+      if (events.some(item => open(item) && item.quoteStart === quoteStart)) fail('conflict', '此处已有评论，请重新打开。');
+      event = {kind: 'comment', author: 'user', id: crypto.randomUUID(), createdAt: new Date().toISOString(), quoteStart, quote, body};
+      events.push(event);
+    }
+  } else if (op === 'timeline.append') {
     const input = data.Event;
     if (!['user', 'agent'].includes(input?.author) ||
         !(input.kind === 'update' || input.kind === 'comment' && input.body?.trim())) {
@@ -359,6 +375,7 @@ export async function browserRPC(op, data = {}) {
     case 'timeline.events':
       validate(data.Path, true);
       return transaction(['events'], 'readonly', async tx => await request(tx.objectStore('events').get(data.Path)) || []);
+    case 'timeline.comment':
     case 'timeline.append':
     case 'timeline.revert': return transaction(tables, 'readwrite', tx => changeEvent(tx, op, data));
     case 'store.scan': return transaction(['files', 'text'], 'readonly', tx => scan(tx, data.known));

@@ -169,6 +169,8 @@ func operation(ctx context.Context, ws *webworkspace.Workspace, req webrpc.Reque
 		switch req.Op {
 		case "timeline.events":
 			return t.Events(q.Path)
+		case "timeline.comment":
+			return t.SaveComment(q.Path, q.Event)
 		case "timeline.append":
 			return t.Append(q.Path, q.Event)
 		case "timeline.delete":

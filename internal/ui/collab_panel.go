@@ -247,7 +247,7 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 						Cursor(ui.CursorPointer).FillWidth().MinWidth(0).AlignItems(ui.Start).Justify(ui.Start).
 						Children(func() {
 							ui.Text(c, quote).FontSize(12.5).TextColor(collabMuted).SingleLine().MinWidth(0)
-						}).OnClick(func() { a.locateComment(ev.Quote) })
+						}).OnClick(func() { a.locateComment(ev) })
 				}
 			}
 			ui.Text(c, ev.Body).FontSize(12.5).TextColor(ink).MinWidth(0)

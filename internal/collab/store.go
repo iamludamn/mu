@@ -152,6 +152,55 @@ func (s *Store) edit(path string, fn func(*timeline) (bool, error)) error {
 	})
 }
 
+var ErrCommentChanged = errors.New("comment changed or was read, reopen the selection to continue")
+
+// SaveComment checks the version the composer opened inside the write transaction.
+func (s *Store) SaveComment(path string, input Event) (Event, error) {
+	input.Body = strings.TrimSpace(input.Body)
+	if input.Body == "" || input.QuoteStart < 1 || strings.TrimSpace(input.Quote) == "" {
+		return Event{}, ErrEvent
+	}
+	var result Event
+	err := s.edit(path, func(t *timeline) (bool, error) {
+		for i := range t.Events {
+			old := &t.Events[i]
+			if !old.OpenComment() || old.Quote != input.Quote {
+				continue
+			}
+			if input.ID == "" && old.QuoteStart == input.QuoteStart {
+				return false, ErrCommentChanged
+			}
+			if old.ID != input.ID {
+				continue
+			}
+			if old.Version != input.Version {
+				return false, ErrCommentChanged
+			}
+			if old.Body == input.Body {
+				result = *old
+				return false, nil
+			}
+			if !t.Pending[old.ID] {
+				old.BaseVersion = old.Version
+			}
+			old.Version++
+			old.Body, old.QuoteStart = input.Body, input.QuoteStart
+			t.Pending[old.ID] = true
+			result = *old
+			return true, nil
+		}
+		if input.ID != "" {
+			return false, ErrCommentChanged
+		}
+		result = New(Event{Kind: KindComment, Author: AuthorUser, Quote: input.Quote, QuoteStart: input.QuoteStart, Body: input.Body})
+		var err error
+		t.Events, _, _, err = MergeEvents(t.Events, []Event{result})
+		t.Pending[result.ID] = true
+		return true, err
+	})
+	return result, err
+}
+
 func (s *Store) Append(path string, ev Event) (Event, error) {
 	ev = New(ev)
 	err := s.edit(path, func(t *timeline) (bool, error) {
@@ -189,19 +238,60 @@ func (s *Store) Merge(path string, remote []Event) (bool, error) {
 func (s *Store) MergeSynced(path, workspace, revision string, remote, submitted []Event) (bool, error) {
 	var changed bool
 	err := s.edit(path, func(t *timeline) (bool, error) {
-		var err error
-		t.Events, _, changed, err = MergeEvents(t.Events, remote)
+		// An acknowledgement can race another local save. Only acknowledge
+		// the submitted version. If a read or another editor won on the server,
+		// keep both the authoritative text and the unsent addition.
+		sent := make(map[string]Event, len(submitted))
+		for _, ev := range submitted {
+			sent[ev.ID] = ev
+		}
+		server := make(map[string]*Event, len(remote))
+		for i := range remote {
+			server[remote[i].ID] = &remote[i]
+		}
+		var recovered []Event
+		for i := range t.Events {
+			local := &t.Events[i]
+			posted, ok := sent[local.ID]
+			saved, found := server[local.ID]
+			if !found || !t.Pending[local.ID] || local.Kind != KindComment || local.Author != AuthorUser {
+				continue
+			}
+			// A pull can also start before the local save. Treat the fetched
+			// base as unchanged, but preserve a draft if the server moved ahead.
+			if !ok && saved.OpenComment() && saved.Version == local.BaseVersion {
+				continue
+			}
+			if ok && saved.Version == posted.Version && saved.Body == posted.Body {
+				if local.Version == posted.Version {
+					local.BaseVersion = 0
+					continue
+				}
+				if saved.OpenComment() {
+					local.BaseVersion = saved.Version
+					delete(sent, local.ID)
+					continue
+				}
+			}
+			if local.Body != saved.Body {
+				draft := New(Event{Kind: KindComment, Author: AuthorUser, Quote: local.Quote, QuoteStart: local.QuoteStart, Body: local.Body})
+				recovered = append(recovered, draft)
+				t.Pending[draft.ID] = true
+			}
+			*local = *saved
+			delete(t.Pending, local.ID)
+			changed = true
+		}
+		merged, _, updated, err := MergeEvents(t.Events, append(recovered, remote...))
+		t.Events = merged
+		changed = changed || updated
 		if err != nil {
 			return false, err
 		}
-		write := changed || t.Remote[workspace] != revision
+		write := changed || len(submitted) > 0 || t.Remote[workspace] != revision
 		t.Remote[workspace] = revision
-		accepted := make(map[string]bool, len(remote))
-		for _, ev := range remote {
-			accepted[ev.ID] = true
-		}
-		for _, ev := range submitted {
-			if accepted[ev.ID] && t.Pending[ev.ID] {
+		for _, ev := range sent {
+			if _, ok := server[ev.ID]; ok && t.Pending[ev.ID] {
 				delete(t.Pending, ev.ID)
 				if t.LastLocalID == ev.ID {
 					t.LastLocalID = ""

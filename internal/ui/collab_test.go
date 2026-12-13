@@ -161,6 +161,11 @@ func TestSelectionCommentAndAgentSync(t *testing.T) {
 			a.cloud.request = make(chan struct{}, 1)
 			tt.Type("Check the crossing")
 			tt.Key(0, ui.KeyEnter)
+			if !a.comment.open || a.comment.body != "Check the crossing\n" {
+				t.Fatalf("Enter should insert newline: %+v", a.comment)
+			}
+			tt.Type("Second line")
+			tt.Key(commandKey(), ui.KeyEnter)
 			select {
 			case <-a.cloud.request:
 			default:
@@ -168,7 +173,7 @@ func TestSelectionCommentAndAgentSync(t *testing.T) {
 			}
 			events, err := timelines.Events(a.current)
 			if err != nil || len(events) != 1 || events[0].Kind != collab.KindComment ||
-				events[0].Quote != phrase || events[0].Body != "Check the crossing" || a.comment.open {
+				events[0].Quote != phrase || events[0].Body != "Check the crossing\nSecond line" || a.comment.open {
 				t.Fatalf("posted events: %+v, %v", events, err)
 			}
 			want := editor.TextBackground{Start: start, End: start + len(phrase), Color: ui.RGBA(251, 222, 108, 107)}
@@ -189,7 +194,11 @@ func TestSelectionCommentAndAgentSync(t *testing.T) {
 			args := map[string]string{"path": a.current}
 			if tool == "post_comment" {
 				args["body"] = "Checked the crossing"
+				args["reply_to"] = events[0].ID
 			} else {
+				if res, err := session.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_timeline", Arguments: args}); err != nil || res.IsError {
+					t.Fatalf("read comment: %v %v", res, err)
+				}
 				args["content"], args["revision"] = body+" Reviewed.", cloud.Revision(body)
 				args["summary"] = "Review the crossing"
 			}
@@ -200,7 +209,7 @@ func TestSelectionCommentAndAgentSync(t *testing.T) {
 			if res := sync(); !res.EventsChanged {
 				t.Fatalf("Agent timeline not pulled: %+v", res)
 			}
-			if len(a.events) != 2 || !a.events[0].Addressed || len(a.page.state.TextBackgrounds) != 0 || !a.unreadAgent {
+			if len(a.events) != 2 || a.events[0].OpenComment() || len(a.page.state.TextBackgrounds) != 0 || !a.unreadAgent {
 				t.Fatalf("live refresh failed: %+v highlights=%+v unread=%t", a.events, a.page.state.TextBackgrounds, a.unreadAgent)
 			}
 			if tool == "write_note" {
@@ -480,5 +489,74 @@ func TestDiffReviewPreservesScrolledSelection(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	if state.ScrollY() != scroll || state.Selection() != selection {
 		t.Fatalf("editor position changed: scroll %v → %v, selection %+v → %+v", scroll, state.ScrollY(), selection, state.Selection())
+	}
+}
+
+func TestReopenSelectedComment(t *testing.T) {
+	const body = "# 😀\n\n重复  重复"
+	const quote = "重复"
+	a, tt, timelines := collaborationTest(t, body, true)
+	open := func(start int, want string) {
+		t.Helper()
+		a.page.state.Select(start, start+len(quote))
+		tt.Frame()
+		tt.Key(commandKey()|ui.Shift, ui.KeyM)
+		if !a.comment.open || a.comment.body != want {
+			t.Fatalf("composer: %+v, want %q", a.comment, want)
+		}
+	}
+	first, last := strings.Index(body, quote), strings.LastIndex(body, quote)
+	open(last, "")
+	tt.Type("first")
+	tt.Key(ui.Ctrl, ui.KeyEnter)
+	if len(a.events) != 1 || a.events[0].QuoteStart != collab.QuoteStart(body[:last]) {
+		t.Fatalf("first comment: %+v", a.events)
+	}
+	id := a.events[0].ID
+	open(first, "")
+	tt.Key(0, ui.KeyEscape)
+	open(last, "first")
+	one, _ := tt.Find("写下评论")
+	tt.Compose("zhong", 5)
+	tt.Key(commandKey(), ui.KeyEnter)
+	if !a.comment.open {
+		t.Fatal("IME committed a comment")
+	}
+	tt.Compose("", 0)
+	tt.Type(" canceled")
+	tt.Type(strings.Repeat("\nline", 10))
+	many, _ := tt.Find("写下评论")
+	if many.H <= one.H || many.H > 150 {
+		t.Fatalf("expected capped comment growth: %+v to %+v", one, many)
+	}
+	tt.Key(0, ui.KeyEscape)
+	open(last, "first")
+	tt.Key(0, ui.KeyEnter)
+	tt.Type("second")
+	if err := tt.Click("保存"); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.events) != 1 || a.events[0].ID != id || a.events[0].Body != "first\nsecond" {
+		t.Fatalf("edit: %+v", a.events)
+	}
+	open(last, "first\nsecond")
+	read := a.events[0]
+	read.Read = true
+	if _, err := timelines.Merge(a.current, []collab.Event{read}); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshEvents()
+	tt.Type(" late")
+	tt.Key(commandKey(), ui.KeyEnter)
+	stored, err := timelines.Events(a.current)
+	if err != nil || len(stored) != 1 || stored[0].Body != read.Body || !stored[0].Read {
+		t.Fatalf("stale edit: %+v %v", stored, err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	open(last, "")
+	tt.Type("next")
+	tt.Key(commandKey(), ui.KeyEnter)
+	if len(a.events) != 2 || a.events[1].Body != "next" {
+		t.Fatalf("after read: %+v", a.events)
 	}
 }

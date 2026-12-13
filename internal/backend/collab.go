@@ -51,7 +51,21 @@ func appendEvents(tx *bolt.Tx, key []byte, incoming []collab.Event) (eventList, 
 	if err != nil {
 		return eventList{}, err
 	}
-	merged, _, changed, err := collab.MergeEvents(items, incoming)
+	// The server serializes edits against reads and replies. Return the
+	// authoritative comment unchanged on conflict so the client can recover.
+	current := make(map[string]*collab.Event, len(items))
+	for i := range items {
+		current[items[i].ID] = &items[i]
+	}
+	accepted := make([]collab.Event, 0, len(incoming))
+	for _, ev := range incoming {
+		if old, ok := current[ev.ID]; ok && ev.Version > old.Version && (old.Version != ev.BaseVersion || !old.OpenComment()) {
+			continue
+		}
+		ev.BaseVersion = 0
+		accepted = append(accepted, ev)
+	}
+	merged, _, changed, err := collab.MergeEvents(items, accepted)
 	if err == nil && changed {
 		err = saveEvents(tx, key, merged)
 	}
@@ -134,7 +148,7 @@ func (n *Notebook) timeline(name, since string) (timelineResult, error) {
 	if err := store.ValidateNotePath(name); err != nil {
 		return result, err
 	}
-	err := n.db.View(func(tx *bolt.Tx) error {
+	err := n.db.Update(func(tx *bolt.Tx) error {
 		key := []byte(name)
 		rev := tx.Bucket(revisions).Get(key)
 		if rev == nil {
@@ -145,10 +159,22 @@ func (n *Notebook) timeline(name, since string) (timelineResult, error) {
 		if err != nil {
 			return err
 		}
+		all := items
 		for i, ev := range items {
 			if ev.ID == since {
 				items = items[i+1:]
 				break
+			}
+		}
+		changed := false
+		for i := range items {
+			if items[i].Kind == collab.KindComment && items[i].Author == collab.AuthorUser && !items[i].Read {
+				items[i].Read, changed = true, true
+			}
+		}
+		if changed {
+			if err := saveEvents(tx, key, all); err != nil {
+				return err
 			}
 		}
 		result.Events = items

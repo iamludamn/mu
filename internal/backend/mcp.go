@@ -60,12 +60,12 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		_, err := n.change(in.Path, in.Revision, nil)
 		return nil, struct{}{}, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events for a note."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
+	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
 		result, err := n.timeline(in.Path, in.SinceID)
 		return nil, result, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "post_comment", Description: "Post an agent comment and mark prior user comments addressed."}, func(_ context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, commentResult, error) {
-		ev := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: strings.TrimSpace(in.Body)})
+	addTool(s, forward, &mcp.Tool{Name: "post_comment", Description: "Post an agent comment. Set reply_to to the specific user comment ID being answered."}, func(_ context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, commentResult, error) {
+		ev := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: strings.TrimSpace(in.Body), ReplyTo: in.ReplyTo})
 		_, err := n.addEvents(in.Path, []collab.Event{ev})
 		return nil, commentResult{ev}, err
 	})
@@ -96,8 +96,9 @@ type timelineInput struct {
 }
 
 type commentInput struct {
-	Path string `json:"path"`
-	Body string `json:"body"`
+	Path    string `json:"path"`
+	Body    string `json:"body"`
+	ReplyTo string `json:"reply_to,omitempty" jsonschema:"User comment ID being answered"`
 }
 
 type commentResult struct {

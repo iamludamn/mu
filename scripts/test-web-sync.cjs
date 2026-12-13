@@ -136,6 +136,60 @@ async function checkTextSelection(browser, origin) {
   }
 }
 
+async function checkComments(browser, origin) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const button = name => page.getByRole('button', {name, exact:true});
+    await page.goto(origin);
+    await button('New note').click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    await page.keyboard.insertText('重复 😀 重复');
+    const field = page.getByRole('textbox', {name:'写下评论'});
+    const reopen = async expected => {
+      await page.keyboard.press('Control+Shift+m');
+      assert.equal(await field.inputValue(), expected);
+    };
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.locator('.mu-comment-trigger').click();
+    const h = (await field.boundingBox()).height;
+    await field.fill('第一行');
+    await field.press('Enter');
+    await page.keyboard.insertText('第二行');
+    assert.equal(await field.inputValue(), '第一行\n第二行');
+    assert.ok((await field.boundingBox()).height > h);
+    await field.dispatchEvent('keydown', {key:'Enter', ctrlKey:true, isComposing:true});
+    assert.equal(await field.inputValue(), '第一行\n第二行');
+    await field.press('Control+Enter');
+    await field.waitFor({state:'detached'});
+    await page.locator('.mu-comment-highlight').waitFor();
+    await reopen('第一行\n第二行');
+    await field.fill('取消\n'.repeat(16));
+    assert.ok(await field.evaluate(el => el.scrollHeight > el.clientHeight));
+    await field.press('Escape');
+    await reopen('第一行\n第二行');
+    await field.fill('更新\n补充');
+    await button('保存').click();
+    await field.waitFor({state:'detached'});
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await reopen('');
+    await field.fill('另一处');
+    await field.press('Meta+Enter');
+    await field.waitFor({state:'detached'});
+    await page.keyboard.press('Control+Backslash');
+    await page.locator('.mu-timeline article').nth(1).waitFor();
+    assert.deepEqual(await page.locator('.mu-timeline article p').allInnerTexts(), ['更新\n补充', '另一处']);
+    assert.equal(await page.locator('.mu-comment-highlight').count(), 2);
+    console.log('PASS multiline comments, IME guard, shortcuts, cancel, edit and distinct repeated quotes');
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkKeyboardSound(browser, origin) {
   const context = await browser.newContext();
   try {
@@ -540,6 +594,7 @@ async function runTest() {
     const webOrigin = 'http://127.0.0.1:' + await bind(web);
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
     await checkTextSelection(browser, webOrigin);
+    await checkComments(browser, webOrigin);
     await checkLibrary(browser, webOrigin);
     await checkKeyboardSound(browser, webOrigin);
     const context = await browser.newContext();

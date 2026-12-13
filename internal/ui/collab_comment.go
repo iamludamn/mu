@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -16,6 +17,7 @@ type selectionComment struct {
 	open, focus bool
 	selection   editor.Selection
 	quote, body string
+	original    collab.Event
 	hidden      bool
 }
 
@@ -39,12 +41,21 @@ func (a *App) beginComment() {
 	}
 	p := a.page
 	sel := p.state.Selection()
-	quote := p.inputMethod.text()[sel.Start():sel.End()]
+	text := p.inputMethod.text()
+	quote := text[sel.Start():sel.End()]
 	if strings.TrimSpace(quote) == "" {
 		return
 	}
 	p.closeSlash()
 	a.comment = selectionComment{open: true, focus: true, selection: sel, quote: quote}
+	a.refreshEvents()
+	for i := len(a.events) - 1; i >= 0; i-- {
+		ev := a.events[i]
+		if ev.OpenComment() && ev.Quote == quote && ev.QuoteOffset(text) == sel.Start() {
+			a.comment.original, a.comment.body = ev, ev.Body
+			break
+		}
+	}
 }
 
 func (a *App) submitComment() {
@@ -57,9 +68,15 @@ func (a *App) submitComment() {
 		a.report(err)
 		return
 	}
-	_, err := a.cloud.timelines.Append(a.current, collab.New(collab.Event{
-		Kind: collab.KindComment, Author: collab.AuthorUser, Quote: d.quote, Body: body,
-	}))
+	text := a.page.inputMethod.text()
+	if d.selection.End() > len(text) || text[d.selection.Start():d.selection.End()] != d.quote {
+		a.report(collab.ErrEvent)
+		return
+	}
+	_, err := a.cloud.timelines.SaveComment(a.current, collab.Event{
+		ID: d.original.ID, Version: d.original.Version,
+		Quote: d.quote, QuoteStart: collab.QuoteStart(text[:d.selection.Start()]), Body: body,
+	})
 	if err != nil {
 		a.report(err)
 		return
@@ -124,27 +141,49 @@ func (a *App) commentOverlay(c *ui.Context, writing ui.Element) {
 
 	panelWidth := min(280, bounds.W)
 	height := a.layout.target(32)
+	edge := ui.AnchorTopStart
 	if start.Y >= height+5 {
-		top = start.Y - height - 5
+		top = start.Y - 5
+		edge = ui.AnchorBottomStart
+	} else {
+		top = start.Y + start.H + 5
 	}
 	x := max(0, min(center-panelWidth/2, bounds.W-panelWidth))
 	anchor := ui.Box(c.Key("comment-anchor")).Absolute().Left(x).
 		Top(max(0, min(top, bounds.H-height))).Size(1, 1).IgnoreInput(true)
 	panel := ui.PopoverBase(c.Key("comment-popover"), anchor, &d.open, func(panel ui.Element) {
-		panel.Row().AttachTo(anchor, ui.AnchorTopStart, ui.AnchorTopStart).
-			Label("评论").Width(panelWidth).Height(height).Padding(2, 4, 2, 7).Gap(3).
+		panel.Row().AttachTo(anchor, ui.AnchorTopStart, edge).
+			Label("评论").Width(panelWidth).MinHeight(height).Padding(2, 4, 2, 7).Gap(3).
 			AlignItems(ui.Center).Radius(8).Background(ui.Hex("#FFFFFF")).
 			Border(1, theme.Hairline).Shadow(0, 3, 12, 0, collabInk.Alpha(.12))
-		input := ui.TextInputBase(c.Key("comment-body"), &d.body).Label("写下评论").
-			Placeholder("写下评论，回车发送…").FontSize(12).MinWidth(0).Grow(1).
-			FillHeight().OnSubmit(a.submitComment)
+		input := ui.TextAreaBase(c.Key("comment-body"), &d.body).Label("写下评论").
+			Placeholder("写下评论，⌘ / Ctrl + Enter 发送").FontSize(12).MinWidth(0).Grow(1).
+			Lines(1, 6)
+		composing := input.Composing()
+		input.OnTextKey(func(k ui.TextKey) bool {
+			if composing && k.Key == ui.KeyEnter {
+				return true
+			}
+			if k.Key != ui.KeyEnter || k.Mods != ui.Cmd && k.Mods != ui.Ctrl {
+				return false
+			}
+			d.body = k.Text()
+			a.submitComment()
+			return true
+		})
 		if d.focus {
 			input.Focus()
+			end := utf8.RuneCountInString(d.body)
+			input.SetTextSelection(end, end)
 			d.focus = false
 		}
-		quietButton(c.Key("comment-send"), "发送").KeepFocus().Height(height-6).Padding(0, 6).
-			Disabled(strings.TrimSpace(d.body) == "").OnClick(a.submitComment).Children(func() {
-			ui.Text(c, "发送").FontSize(12).TextColor(collabInk)
+		label := "发送"
+		if d.original.ID != "" {
+			label = "保存"
+		}
+		quietButton(c.Key("comment-send"), label).KeepFocus().Height(height-6).Padding(0, 6).
+			Disabled(composing || strings.TrimSpace(d.body) == "").OnClick(a.submitComment).Children(func() {
+			ui.Text(c, label).FontSize(12).TextColor(collabInk)
 		})
 	})
 	if panel.Dismissed() {
@@ -152,14 +191,16 @@ func (a *App) commentOverlay(c *ui.Context, writing ui.Element) {
 	}
 }
 
-func (a *App) locateComment(quote string) {
+func (a *App) locateComment(ev collab.Event) {
+	quote := ev.Quote
 	a.closeDiff()
 	p := a.page
 	p.inputMethod.UnmarkText()
-	at := strings.Index(p.inputMethod.text(), quote)
+	at := ev.QuoteOffset(p.inputMethod.text())
 	if at < 0 {
 		return
 	}
+	p.commentPulseStart = ev.QuoteStart
 	p.commentPulse, p.commentPulseUntil = quote, time.Now().Add(950*time.Millisecond)
 	p.scrollTo(p.state.Buffer.Pos(at).Line)
 }
@@ -169,16 +210,15 @@ func (a *App) commentHighlights(c *ui.Context) {
 	text := p.inputMethod.text()
 	backgrounds := p.state.TextBackgrounds[:0]
 	p.quoteHighlights = p.quoteHighlights[:0]
-	seen := make(map[string]bool)
-	add := func(quote string) {
-		if seen[quote] {
+	seen := make(map[[2]int]bool)
+	add := func(ev collab.Event) {
+		quote := ev.Quote
+		start := ev.QuoteOffset(text)
+		key := [2]int{start, len(quote)}
+		if start < 0 || seen[key] {
 			return
 		}
-		seen[quote] = true
-		start := strings.Index(text, quote)
-		if start < 0 {
-			return
-		}
+		seen[key] = true
 		end := start + len(quote)
 		if len(p.inputMethod.quotePads) == 0 {
 			backgrounds = append(backgrounds, editor.TextBackground{Start: start, End: end, Color: commentHighlightColor})
@@ -202,12 +242,12 @@ func (a *App) commentHighlights(c *ui.Context) {
 		}
 	}
 	for _, ev := range a.events {
-		if ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser && !ev.Addressed && ev.Quote != "" {
-			add(ev.Quote)
+		if ev.OpenComment() && ev.Quote != "" {
+			add(ev)
 		}
 	}
 	if remaining := time.Until(p.commentPulseUntil); p.commentPulse != "" && remaining > 0 {
-		add(p.commentPulse)
+		add(collab.Event{Quote: p.commentPulse, QuoteStart: p.commentPulseStart})
 		c.After(remaining)
 	}
 	p.state.TextBackgrounds = backgrounds

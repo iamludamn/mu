@@ -154,22 +154,6 @@ func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (st
 					return err
 				}
 				eventID = ev.ID
-			} else {
-				items, err := readEvents(tx, key)
-				if err != nil {
-					return err
-				}
-				changed := false
-				for i := range items {
-					if ev := &items[i]; ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser && !ev.Addressed {
-						ev.Addressed, changed = true, true
-					}
-				}
-				if changed {
-					if err := saveEvents(tx, key, items); err != nil {
-						return err
-					}
-				}
 			}
 		}
 		rev = cloud.Revision(*next)

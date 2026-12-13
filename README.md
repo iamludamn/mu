@@ -182,8 +182,12 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | `read_note` | `path` | Markdown content and revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
-| `get_timeline` | `path`, optional `since_id` | Current note, revision and collaboration events |
-| `post_comment` | `path`, `body` | Adds an agent reply to the timeline |
+| `get_timeline` | `path`, optional `since_id` | Current note, revision and events. Marks only returned user comments as read |
+| `post_comment` | `path`, `body`, optional `reply_to` | Replies to the specified user comment ID, or posts a general comment |
+
+Select text and choose **评论**. Press Enter for a new line, then ⌘Enter or Ctrl+Enter to send. Select the same passage again to edit your comment until an agent reads it or replies to it. Escape cancels the draft. Older comments without positions reopen only when the quoted text is unique.
+
+Upgrade the server and connected clients together for comment editing. Sync and ordinary note reads leave comments editable. If an agent reads a comment or another device changes it before an offline edit reaches the server, Mu keeps the original server version and queues the local text as a separate comment. Standalone browser comments stay in that browser.
 
 To stop comment webhooks on an existing installation, upgrade and restart `mu-server`. It ignores stored bindings. No database migration or manual unbinding is needed. If you use the stdio bridge, update `mu-workspace` and reconnect the MCP client to refresh its tool list.
 

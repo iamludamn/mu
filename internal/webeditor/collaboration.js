@@ -14,6 +14,16 @@ const quotes = StateField.define({
 })
 const highlight = Decoration.mark({ class: 'mu-comment-highlight' })
 
+function quoteOffset(text, event) {
+  if (!event.quote) return -1
+  const at = event.quoteStart - 1
+  if (at >= 0 && text.startsWith(event.quote, at)) return at
+  const first = text.indexOf(event.quote)
+  return first === text.lastIndexOf(event.quote) ? first : -1
+}
+
+const openComment = e => e.kind === 'comment' && e.author === 'user' && !e.read && !e.addressed
+
 function tag(name, text, className) {
   const node = document.createElement(name)
   if (text != null) node.textContent = text
@@ -86,6 +96,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   function positionTrigger() {
     if (commentBox) { positionComment(commentBox); return }
     const view = editor()
+    if (dismissed && !view?.state.selection.main.eq(dismissed)) dismissed = undefined
     trigger.hidden = !view || !view.hasFocus || view.state.selection.main.empty || view.composing ||
       (dismissed && view.state.selection.main.eq(dismissed)) ||
       !!document.querySelector('dialog[open], .mu-menu') || !selection().trim()
@@ -101,13 +112,13 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     const ranges = []
     const text = view.state.doc.toString()
     const seen = new Set()
-    for (const event of events) {
-      if (event.kind === 'comment' && event.author === 'user' && !event.addressed && event.quote) seen.add(event.quote)
-    }
-    if (pulse) seen.add(pulse)
-    for (const quote of seen) {
-      const at = text.indexOf(quote)
-      if (at !== -1) ranges.push(highlight.range(at, at + quote.length))
+    for (const event of pulse ? [...events, pulse] : events) {
+      if (event !== pulse && !openComment(event)) continue
+      const at = quoteOffset(text, event)
+      const key = at + ':' + event.quote?.length
+      if (at < 0 || seen.has(key)) continue
+      seen.add(key)
+      ranges.push(highlight.range(at, at + event.quote.length))
     }
     if (!view.state.field(quotes, false)) {
       if (!ranges.length) return
@@ -116,13 +127,13 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     view.dispatch({ effects: setMarks.of(Decoration.set(ranges, true)) })
   }
 
-  function locate(quote) {
+  function locate(event) {
     const view = editor()
     if (!view) return
-    const at = view.state.doc.toString().indexOf(quote)
+    const at = quoteOffset(view.state.doc.toString(), event)
     if (at === -1) return
     closeReview()
-    pulse = quote
+    pulse = event
     markQuotes()
     clearTimeout(pulseTimer)
     pulseTimer = setTimeout(() => { pulse = ''; markQuotes() }, 950)
@@ -148,7 +159,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
       } else {
         item.append(time)
         item.classList.toggle('author-user', event.author === 'user')
-        if (event.quote && event.author === 'user') item.append(button('「' + event.quote + '」', () => locate(event.quote)))
+        if (event.quote && event.author === 'user') item.append(button('「' + event.quote + '」', () => locate(event)))
         item.append(tag('p', event.body))
       }
       list.append(item)
@@ -211,38 +222,60 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     if (!note || !quote.trim()) return
     const form = tag('form', null, 'mu-comment-box')
     form.setAttribute('aria-label', '评论')
-    const body = tag('input')
+    const view = editor(), start = view.state.selection.main.from, doc = view.state.doc.toString()
+    const original = events.findLast(e => openComment(e) && e.quote === quote && quoteOffset(doc, e) === start)
+    const body = tag('textarea')
+    body.rows = 1
     body.required = true
-    body.placeholder = '写下评论，回车发送…'
+    body.value = original?.body || ''
+    body.placeholder = '写下评论，⌘ / Ctrl + Enter 发送'
     body.setAttribute('aria-label', '写下评论')
-    const send = tag('button', '发送')
+    const send = tag('button', original ? '保存' : '发送')
     send.type = 'submit'
-    send.disabled = true
-    body.oninput = () => { send.disabled = !body.value.trim() }
+    let composing = false, saving = false
+    body.oncompositionstart = () => { composing = true }
+    body.oncompositionend = () => { composing = false }
+    body.oninput = () => {
+      send.disabled = saving || !body.value.trim()
+      body.style.height = 'auto'
+      body.style.height = body.scrollHeight + 'px'
+      positionComment(form)
+    }
     body.onkeydown = e => {
-      if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault()
+      if (e.isComposing || composing || e.keyCode === 229) return
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault()
+        if (!e.repeat) form.requestSubmit()
+      }
     }
     form.append(body, send)
     form.onsubmit = async event => {
       event.preventDefault()
       const text = body.value.trim()
-      if (!text || send.disabled || path() !== note) return
+      if (!text || composing || saving || send.disabled || editor() !== view) return
+      saving = body.readOnly = true
       send.disabled = true
       try {
         await flush()
-        if (path() !== note) return
-        await rpc('timeline.append', { Path: note, Event: { kind: 'comment', author: 'user', quote, body: text } })
+        // Saving an untitled note may finalize its filename without replacing the editor.
+        if (!path() || editor() !== view || commentBox !== form) return
+        if (view.state.sliceDoc(start, start + quote.length) !== quote) throw new Error('选区已改变，请重新选择。')
+        await rpc('timeline.comment', { Path: path(), Event: {
+          id: original?.id, version: original?.version, quoteStart: start + 1, quote, body: text,
+        } })
         if (commentBox === form) closeComment(true)
         await refresh()
         await rpc('cloud.sync')
       } catch (error) { report(error) }
-      finally { send.disabled = !body.value.trim() }
+      finally { saving = body.readOnly = false; send.disabled = !body.value.trim() }
     }
     trigger.hidden = true
     commentBox = form
     root.append(form)
     if (!positionComment(form)) { closeComment(); return }
+    body.oninput()
     body.focus({preventScroll:true})
+    body.setSelectionRange(body.value.length, body.value.length)
   }
 
   function closeReview(refocus = false) {
@@ -340,7 +373,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   }
 
   document.addEventListener('keydown', e => {
-    if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey ||
+    if (e.isComposing || e.keyCode === 229 || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey ||
         document.querySelector('dialog[open], .mu-menu') || e.defaultPrevented) return
     if (e.key === 'Escape' && commentBox) closeComment(true)
     else if (e.key === 'Escape' && review) closeReview(true)
@@ -447,5 +480,5 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     }
   }
 
-  return { panel, toggle, openCloud, comment, update, noteChanged }
+  return { panel, toggle, openCloud, comment, update, noteChanged, noteRenamed: attempt(refresh) }
 }

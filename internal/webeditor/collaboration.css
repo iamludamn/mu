@@ -33,13 +33,14 @@
 .mu-comment-trigger[hidden], .mu-timeline[hidden] { display: none }
 .mu-comment-box {
   display: flex; align-items: center; gap: 3px; margin: 0; padding: 2px 4px 2px 7px;
-  width: min(280px, calc(100vw - 12px)); height: 32px; border-radius: 8px; box-shadow: 0 3px 12px #0002;
+  width: min(280px, calc(100vw - 12px)); min-height: 32px; border-radius: 8px; box-shadow: 0 3px 12px #0002;
 }
-.mu-comment-box input {
+.mu-comment-box textarea {
   background: transparent;
-  min-width: 0; flex: 1; padding: 0; height: 100%; outline: none; border: none; color: inherit; font: inherit;
+  min-width: 0; flex: 1; padding: 0; max-height: min(120px, 35vh); resize: none; overflow-y: auto;
+  outline: none; border: none; color: inherit; font: inherit; line-height: 20px;
 }
-.mu-app .mu-comment-box input:focus-visible { outline: none }
+.mu-app .mu-comment-box textarea:focus-visible { outline: none }
 .mu-comment-box button, .mu-change-review button {
   color: inherit; background: transparent; border: 0; border-radius: 6px; font: inherit; cursor: pointer;
 }

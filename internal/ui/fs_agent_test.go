@@ -33,7 +33,7 @@ func TestLocalFSAgentClosedLoop(t *testing.T) {
 	tt.Frame()
 	tt.Key(commandKey()|ui.Shift, ui.KeyM)
 	tt.Type("把这里展开一下")
-	tt.Key(0, ui.KeyEnter)
+	tt.Key(commandKey(), ui.KeyEnter)
 	if len(a.page.state.TextBackgrounds) != 1 {
 		t.Fatalf("expected active comment highlight, got %+v", a.page.state.TextBackgrounds)
 	}
@@ -55,15 +55,15 @@ func TestLocalFSAgentClosedLoop(t *testing.T) {
 	a.Refresh()
 	tt.Frame()
 
-	// Editor hot-reloaded, burst coalesced into 1 update, comment addressed & highlight cleared, unread dot lit.
+	// Editor hot-reloaded, burst coalesced into 1 update, missing quote no longer highlighted, unread dot lit.
 	if got := a.page.state.Buffer.String(); got != finalText {
 		t.Fatalf("editor did not hot-reload FS edit: got %q", got)
 	}
 	if len(a.events) != 2 {
 		t.Fatalf("expected 2 events (1 comment + 1 coalesced FS update), got %+v", a.events)
 	}
-	if !a.events[0].Addressed || len(a.page.state.TextBackgrounds) != 0 {
-		t.Fatalf("FS agent edit did not clear comment highlight: comment=%+v bg=%+v", a.events[0], a.page.state.TextBackgrounds)
+	if !a.events[0].OpenComment() || len(a.page.state.TextBackgrounds) != 0 {
+		t.Fatalf("FS edit changed comment state or retained missing highlight: comment=%+v bg=%+v", a.events[0], a.page.state.TextBackgrounds)
 	}
 	ev := a.events[1]
 	if ev.Kind != collab.KindUpdate || ev.Author != collab.AuthorAgent || ev.Before != original || ev.After != finalText {

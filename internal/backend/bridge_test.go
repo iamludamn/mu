@@ -48,8 +48,13 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 7 {
+	if err != nil || len(tools.Tools) != 6 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
+	}
+	for _, tool := range tools.Tools {
+		if tool.Name == "bind_webhook" {
+			t.Fatal("comment webhook still advertised")
+		}
 	}
 	call := func(name string, args any, fail bool) {
 		t.Helper()

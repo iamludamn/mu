@@ -48,12 +48,6 @@ func endpointURL(endpoint string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
-// ValidateEndpointURL checks the transport requirements shared by cloud and webhooks.
-func ValidateEndpointURL(endpoint string) error {
-	_, err := validateEndpointURL(endpoint)
-	return err
-}
-
 func validateEndpointURL(endpoint string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(endpoint))
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {

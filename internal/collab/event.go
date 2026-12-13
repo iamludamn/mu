@@ -38,12 +38,6 @@ type Event struct {
 	Addressed bool      `json:"addressed,omitempty"`
 }
 
-type WebhookBinding struct {
-	URL       string    `json:"url"`
-	Secret    string    `json:"secret,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
 const SummaryMaxRunes = 60
 const DefaultSummary = "更新了正文"
 

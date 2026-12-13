@@ -69,14 +69,6 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		_, err := n.addEvents(in.Path, []collab.Event{ev})
 		return nil, commentResult{ev}, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "bind_webhook", Description: "Set or remove the webhook for user comments on a note or the workspace default."}, func(_ context.Context, _ *mcp.CallToolRequest, in webhookInput) (*mcp.CallToolResult, webhookResult, error) {
-		scope := in.Path
-		if scope == "" {
-			scope = "workspace"
-		}
-		err := n.setWebhook(in.Path, collab.WebhookBinding{URL: in.URL, Secret: in.Secret})
-		return nil, webhookResult{Bound: strings.TrimSpace(in.URL) != "" && err == nil, Scope: scope}, err
-	})
 	return s
 }
 
@@ -110,15 +102,4 @@ type commentInput struct {
 
 type commentResult struct {
 	Event collab.Event `json:"event"`
-}
-
-type webhookInput struct {
-	Path   string `json:"path,omitempty" jsonschema:"Omit for the workspace default"`
-	URL    string `json:"url" jsonschema:"HTTPS URL or loopback HTTP URL. Use an empty string to remove the binding."`
-	Secret string `json:"secret,omitempty"`
-}
-
-type webhookResult struct {
-	Bound bool   `json:"bound"`
-	Scope string `json:"scope"`
 }

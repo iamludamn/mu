@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io/fs"
 	"path"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -27,25 +26,18 @@ var (
 )
 
 type Notebook struct {
-	db       *bolt.DB
-	id       string
-	notifier *webhookNotifier
-	// Keep queued webhook paths consistent with committed note moves and deletes.
-	mutations sync.Mutex
+	db *bolt.DB
+	id string
 }
 
 func Open(file string) (*Notebook, error) {
-	return OpenWithWebhookDebounce(file, defaultWebhookDebounce)
-}
-
-func OpenWithWebhookDebounce(file string, debounce time.Duration) (*Notebook, error) {
 	db, err := bolt.Open(file, 0600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		return nil, err
 	}
 	n := &Notebook{db: db}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, key := range [][]byte{meta, notes, revisions, events, eventRevisions, webhooks} {
+		for _, key := range [][]byte{meta, notes, revisions, events, eventRevisions} {
 			if _, err := tx.CreateBucketIfNotExists(key); err != nil {
 				return err
 			}
@@ -62,12 +54,10 @@ func OpenWithWebhookDebounce(file string, debounce time.Duration) (*Notebook, er
 		db.Close()
 		return nil, err
 	}
-	n.notifier = newWebhookNotifier(n, debounce)
 	return n, nil
 }
 
 func (n *Notebook) Close() error {
-	n.notifier.close()
 	return n.db.Close()
 }
 
@@ -128,10 +118,6 @@ func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (st
 			return "", "", store.ErrNote
 		}
 	}
-	if next == nil {
-		n.mutations.Lock()
-		defer n.mutations.Unlock()
-	}
 	var rev, eventID string
 	err := n.db.Update(func(tx *bolt.Tx) error {
 		index, data, key := tx.Bucket(revisions), tx.Bucket(notes), []byte(name)
@@ -142,7 +128,7 @@ func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (st
 			if err := data.Delete(key); err != nil {
 				return err
 			}
-			for _, bucket := range [][]byte{events, eventRevisions, webhooks} {
+			for _, bucket := range [][]byte{events, eventRevisions} {
 				if err := tx.Bucket(bucket).Delete(key); err != nil {
 					return err
 				}
@@ -164,7 +150,7 @@ func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (st
 			before := string(data.Get(key))
 			if before != *next {
 				ev := collab.New(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent, Summary: *summary, Before: before, After: *next})
-				if _, _, err := appendEvents(tx, key, []collab.Event{ev}); err != nil {
+				if _, err := appendEvents(tx, key, []collab.Event{ev}); err != nil {
 					return err
 				}
 				eventID = ev.ID
@@ -192,8 +178,5 @@ func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (st
 		}
 		return index.Put(key, []byte(rev))
 	})
-	if err == nil && next == nil {
-		n.notifier.drop(name)
-	}
 	return rev, eventID, err
 }

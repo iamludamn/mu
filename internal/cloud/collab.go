@@ -80,35 +80,6 @@ func (c *Client) PostEvents(ctx context.Context, workspace, path string, events 
 	return result, err
 }
 
-func webhookRoute(path string) string { return "/v1/webhook?path=" + url.QueryEscape(path) }
-
-func (c *Client) GetWebhook(ctx context.Context, workspace, path string) (collab.WebhookBinding, error) {
-	var binding collab.WebhookBinding
-	resp, err := c.request(ctx, http.MethodGet, webhookRoute(path), workspace, "", nil)
-	if err != nil {
-		return binding, err
-	}
-	defer resp.Body.Close()
-	err = json.NewDecoder(resp.Body).Decode(&binding)
-	return binding, err
-}
-
-func (c *Client) SetWebhook(ctx context.Context, workspace, path string, binding collab.WebhookBinding) error {
-	method := http.MethodPut
-	if binding.URL == "" {
-		method = http.MethodDelete
-	}
-	raw, err := json.Marshal(binding)
-	if err != nil {
-		return err
-	}
-	resp, err := c.request(ctx, method, webhookRoute(path), workspace, "", bytes.NewReader(raw))
-	if err != nil {
-		return err
-	}
-	return resp.Body.Close()
-}
-
 func (c *Client) syncEvents(ctx context.Context, workspace, path, remoteRevision string, local *collab.Store) (bool, error) {
 	pending, knownRevision, err := local.SyncState(path, workspace)
 	if err != nil {
@@ -125,7 +96,7 @@ func (c *Client) syncEvents(ctx context.Context, workspace, path, remoteRevision
 }
 
 // Sync explicit app renames before content reconciliation so deleting the old
-// path cannot discard its cloud history or webhook binding.
+// path cannot discard its cloud history.
 func (c *Client) syncRenames(ctx context.Context, files *store.Store, m Manifest, base map[string]string, state syncCheckpoint, local *collab.Store, result *Result) error {
 	queue, err := local.PendingRenames()
 	if err != nil || len(queue) == 0 {

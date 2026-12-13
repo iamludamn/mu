@@ -165,6 +165,10 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | `read_note` | `path` | Markdown content and revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
+| `get_timeline` | `path`, optional `since_id` | Current note, revision and collaboration events |
+| `post_comment` | `path`, `body` | Adds an agent reply to the timeline |
+
+To stop comment webhooks on an existing installation, upgrade and restart `mu-server`. It ignores stored bindings. No database migration or manual unbinding is needed. If you use the stdio bridge, update `mu-workspace` and reconnect the MCP client to refresh its tool list.
 
 Read a note before updating or deleting it. A stale revision returns an error, allowing the client to read and reconcile the latest edit. MCP changes reach connected folders on their next sync.
 

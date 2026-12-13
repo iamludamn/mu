@@ -28,8 +28,13 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 7 {
+	if err != nil || len(tools.Tools) != 6 {
 		t.Fatalf("list tools: %v, %v", tools, err)
+	}
+	for _, tool := range tools.Tools {
+		if tool.Name == "bind_webhook" {
+			t.Fatal("comment webhook still advertised")
+		}
 	}
 	call := func(name string, input any, wantError bool) {
 		t.Helper()

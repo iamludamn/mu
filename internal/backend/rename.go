@@ -29,8 +29,7 @@ func (n *Notebook) renameHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	n.mutations.Lock()
-	defer n.mutations.Unlock()
+
 	err := n.db.Update(func(tx *bolt.Tx) error {
 		index, data := tx.Bucket(revisions), tx.Bucket(notes)
 		projected := make(map[string]bool)
@@ -72,7 +71,7 @@ func (n *Notebook) renameHTTP(w http.ResponseWriter, r *http.Request) {
 			if err := index.Put(dst, []byte(move.Revision)); err != nil {
 				return err
 			}
-			for _, bucket := range [][]byte{events, eventRevisions, webhooks} {
+			for _, bucket := range [][]byte{events, eventRevisions} {
 				b := tx.Bucket(bucket)
 				if value := b.Get(src); value != nil {
 					if b.Get(dst) != nil {
@@ -98,9 +97,6 @@ func (n *Notebook) renameHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		apiError(w, err)
 		return
-	}
-	for from, move := range moves {
-		n.notifier.move(from, move.To)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

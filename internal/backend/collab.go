@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
-	"strings"
 
 	"github.com/iamludamn/mu/internal/cloud"
 	"github.com/iamludamn/mu/internal/collab"
@@ -15,7 +14,6 @@ import (
 var (
 	events         = []byte("events")
 	eventRevisions = []byte("event-revisions")
-	webhooks       = []byte("webhooks")
 )
 
 type eventList struct {
@@ -43,43 +41,37 @@ func saveEvents(tx *bolt.Tx, key []byte, items []collab.Event) error {
 	return tx.Bucket(eventRevisions).Put(key, []byte(cloud.Revision(string(raw))))
 }
 
-func appendEvents(tx *bolt.Tx, key []byte, incoming []collab.Event) (eventList, []collab.Event, error) {
+func appendEvents(tx *bolt.Tx, key []byte, incoming []collab.Event) (eventList, error) {
 	for _, ev := range incoming {
 		if len(ev.Before) > cloud.MaxNoteBytes || len(ev.After) > cloud.MaxNoteBytes || len(ev.Body)+len(ev.Quote) > cloud.MaxNoteBytes {
-			return eventList{}, nil, errSize
+			return eventList{}, errSize
 		}
 	}
 	items, err := readEvents(tx, key)
 	if err != nil {
-		return eventList{}, nil, err
+		return eventList{}, err
 	}
-	merged, added, changed, err := collab.MergeEvents(items, incoming)
+	merged, _, changed, err := collab.MergeEvents(items, incoming)
 	if err == nil && changed {
 		err = saveEvents(tx, key, merged)
 	}
-	return eventList{merged}, added, err
+	return eventList{merged}, err
 }
 
 func (n *Notebook) addEvents(name string, incoming []collab.Event) (eventList, error) {
 	if err := store.ValidateNotePath(name); err != nil {
 		return eventList{}, err
 	}
-	n.mutations.Lock()
-	defer n.mutations.Unlock()
 	var result eventList
-	var added []collab.Event
 	err := n.db.Update(func(tx *bolt.Tx) error {
 		key := []byte(name)
 		if tx.Bucket(revisions).Get(key) == nil {
 			return fs.ErrNotExist
 		}
 		var err error
-		result, added, err = appendEvents(tx, key, incoming)
+		result, err = appendEvents(tx, key, incoming)
 		return err
 	})
-	if err == nil {
-		n.notifier.enqueue(name, added)
-	}
 	return result, err
 }
 
@@ -130,46 +122,6 @@ func (n *Notebook) eventsHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, result)
-}
-
-func (n *Notebook) webhookHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Mu-Workspace") != n.id {
-		apiError(w, errStale)
-		return
-	}
-	name := r.URL.Query().Get("path")
-	if name != "" && store.ValidateNotePath(name) != nil {
-		apiError(w, store.ErrPath)
-		return
-	}
-	var err error
-	switch r.Method {
-	case http.MethodGet:
-		var binding collab.WebhookBinding
-		binding, err = n.webhookBinding(name, false)
-		if err == nil {
-			writeJSON(w, binding)
-			return
-		}
-	case http.MethodPut, http.MethodDelete:
-		var binding collab.WebhookBinding
-		if r.Method == http.MethodPut {
-			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&binding); err != nil || strings.TrimSpace(binding.URL) == "" {
-				apiError(w, errWebhookURL)
-				return
-			}
-		}
-		err = n.setWebhook(name, binding)
-		if err == nil {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-	default:
-		w.Header().Set("Allow", "GET, PUT, DELETE")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
-	apiError(w, err)
 }
 
 type timelineResult struct {

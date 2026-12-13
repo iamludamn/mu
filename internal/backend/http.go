@@ -43,7 +43,6 @@ func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) h
 	})
 	mux.HandleFunc("/v1/note", n.noteHTTP)
 	mux.HandleFunc("/v1/events", n.eventsHTTP)
-	mux.HandleFunc("/v1/webhook", n.webhookHTTP)
 	mux.HandleFunc("POST /v1/rename", n.renameHTTP)
 	mux.Handle("/mcp", n.mcpHandler(endpoint))
 	protection := http.NewCrossOriginProtection()
@@ -86,7 +85,7 @@ func apiError(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case errors.Is(err, errStale):
 		status = http.StatusPreconditionFailed
-	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote), errors.Is(err, collab.ErrEvent), errors.Is(err, errWebhookURL):
+	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote), errors.Is(err, collab.ErrEvent):
 		status = http.StatusBadRequest
 	case errors.Is(err, errShape):
 		status = http.StatusConflict

@@ -2,11 +2,7 @@ package backend
 
 import (
 	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -18,11 +14,12 @@ import (
 	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	bolt "go.etcd.io/bbolt"
 )
 
-func collabServer(t *testing.T, debounce time.Duration) (*Notebook, *cloud.Client, *mcp.ClientSession) {
+func collabServer(t *testing.T) (*Notebook, *cloud.Client, *mcp.ClientSession) {
 	t.Helper()
-	n, err := OpenWithWebhookDebounce(filepath.Join(t.TempDir(), "notebook.db"), debounce)
+	n, err := Open(filepath.Join(t.TempDir(), "notebook.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,26 +62,9 @@ func callCollab[T any](t *testing.T, session *mcp.ClientSession, tool string, in
 	return got
 }
 
-func TestCollaborationMCPWebhookAndRename(t *testing.T) {
-	n, client, session := collabServer(t, 75*time.Millisecond)
-	const name, second, secret = "drafts/note.md", "second.md", "test-secret"
-	type delivery struct {
-		payload   webhookPayload
-		signature string
-		body      []byte
-	}
-	deliveries := make(chan delivery, 10)
-	callback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var d delivery
-		d.body, _ = io.ReadAll(r.Body)
-		if err := json.Unmarshal(d.body, &d.payload); err != nil || r.Method != http.MethodPost {
-			t.Errorf("invalid callback: %s %v", r.Method, err)
-		}
-		d.signature = r.Header.Get("X-Mu-Signature")
-		deliveries <- d
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(callback.Close)
+func TestCollaborationMCPAndRename(t *testing.T) {
+	n, client, session := collabServer(t)
+	const name, second = "drafts/note.md", "second.md"
 	original := callCollab[revisionResult](t, session, "write_note", writeInput{Path: name, Content: "first"})
 	edit := callCollab[revisionResult](t, session, "write_note", writeInput{Path: name, Content: "second", Revision: original.Revision, Summary: " 改写\n开头 "})
 	timeline := callCollab[timelineResult](t, session, "get_timeline", timelineInput{Path: name, SinceID: original.EventID})
@@ -96,14 +76,6 @@ func TestCollaborationMCPWebhookAndRename(t *testing.T) {
 		t.Fatalf("update: %+v", ev)
 	}
 
-	result := callCollab[webhookResult](t, session, "bind_webhook", webhookInput{URL: callback.URL + "/default"})
-	if !result.Bound || result.Scope != "workspace" {
-		t.Fatalf("default binding: %+v", result)
-	}
-	result = callCollab[webhookResult](t, session, "bind_webhook", webhookInput{Path: name, URL: callback.URL, Secret: secret})
-	if !result.Bound || result.Scope != name {
-		t.Fatalf("note binding: %+v", result)
-	}
 	post := func(path string, events ...collab.Event) []collab.Event {
 		t.Helper()
 		list, err := client.PostEvents(t.Context(), n.id, path, events)
@@ -119,21 +91,9 @@ func TestCollaborationMCPWebhookAndRename(t *testing.T) {
 	for i := range comments {
 		comments[i].CreatedAt = comments[0].CreatedAt.Add(time.Duration(i) * time.Nanosecond)
 	}
-	// Separate HTTP transactions exercise the debounce across batches.
+	// Retrying events across batches must not duplicate comments.
 	post(name, comments[0])
 	post(name, comments[1:]...)
-	select {
-	case got := <-deliveries:
-		mac := hmac.New(sha256.New, []byte(secret))
-		mac.Write(got.body)
-		want := webhookPayload{EventID: comments[2].ID, Workspace: n.id, NotePath: name, Author: collab.AuthorUser,
-			Count: 3, LatestQuote: "quote", LatestBody: "three", Timestamp: comments[2].CreatedAt}
-		if got.signature != "sha256="+hex.EncodeToString(mac.Sum(nil)) || got.payload != want {
-			t.Fatalf("callback: %+v %s", got.payload, got.signature)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("webhook timed out")
-	}
 	post(name, comments...)
 	timeline = callCollab[timelineResult](t, session, "get_timeline", timelineInput{Path: name, SinceID: edit.EventID})
 	if len(timeline.Events) != 3 {
@@ -156,28 +116,13 @@ func TestCollaborationMCPWebhookAndRename(t *testing.T) {
 	}
 
 	callCollab[revisionResult](t, session, "write_note", writeInput{Path: second, Content: "initial"})
-	last := comment("fallback")
-	post(second, last)
-	select {
-	case got := <-deliveries:
-		if got.payload.NotePath != second || got.payload.EventID != last.ID || got.signature != "" {
-			t.Fatalf("workspace webhook: %+v", got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("workspace webhook timed out")
-	}
+	post(second, comment("another note"))
 	rev := callCollab[revisionResult](t, session, "write_note", writeInput{Path: second, Content: "new", Revision: cloud.Revision("initial")})
 	timeline = callCollab[timelineResult](t, session, "get_timeline", timelineInput{Path: second})
 	if len(timeline.Events) != 3 || !timeline.Events[1].Addressed || timeline.Events[2].ID != rev.EventID {
 		t.Fatalf("addressed on write: %+v", timeline)
 	}
 	post(second, collab.New(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorUser, Before: "new", After: "local"}))
-	select {
-	case got := <-deliveries:
-		t.Fatalf("unexpected echo or duplicate: %+v", got)
-	case <-time.After(250 * time.Millisecond):
-	}
-
 	const renamed = "archive/note.md"
 	data, err := json.Marshal(map[string]cloud.CaseMove{name: {To: renamed, Revision: edit.Revision}})
 	if err != nil {
@@ -191,29 +136,16 @@ func TestCollaborationMCPWebhookAndRename(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("rename: %d %s", rec.Code, rec.Body)
 	}
-	binding, err := client.GetWebhook(t.Context(), n.id, renamed)
-	if err != nil || binding.Secret != secret || binding.UpdatedAt.IsZero() {
-		t.Fatalf("renamed binding: %+v %v", binding, err)
-	}
 	if events, err := client.GetEvents(t.Context(), n.id, renamed); err != nil || len(events) != 6 {
 		t.Fatalf("renamed events: %+v %v", events, err)
 	}
 	if events, err := client.GetEvents(t.Context(), n.id, name); err != nil || events == nil || len(events) != 0 {
 		t.Fatalf("old timeline: %+v %v", events, err)
 	}
-	if err := client.SetWebhook(t.Context(), n.id, renamed, collab.WebhookBinding{}); err != nil {
-		t.Fatal(err)
-	}
-	if binding, err := client.GetWebhook(t.Context(), n.id, renamed); err != nil || binding.URL != "" {
-		t.Fatalf("deleted binding: %+v %v", binding, err)
-	}
-	if err := client.SetWebhook(t.Context(), n.id, "", collab.WebhookBinding{URL: "http://example.com", Secret: secret}); err == nil {
-		t.Fatal("accepted insecure webhook")
-	}
 }
 
 func TestSyncCollaborationWithIndependentMCPUpdates(t *testing.T) {
-	n, client, session := collabServer(t, 20*time.Millisecond)
+	n, client, session := collabServer(t)
 	files, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -278,10 +210,6 @@ func TestSyncCollaborationWithIndependentMCPUpdates(t *testing.T) {
 	if result := sync(); result.EventsChanged {
 		t.Fatalf("unchanged timeline: %+v", result)
 	}
-	binding := collab.WebhookBinding{URL: "https://example.com/webhook"}
-	if err := client.SetWebhook(t.Context(), n.id, name, binding); err != nil {
-		t.Fatal(err)
-	}
 	if err := files.Rename("drafts", "archive"); err != nil {
 		t.Fatal(err)
 	}
@@ -296,16 +224,13 @@ func TestSyncCollaborationWithIndependentMCPUpdates(t *testing.T) {
 	if events, err := client.GetEvents(t.Context(), n.id, renamed); err != nil || len(events) != 5 {
 		t.Fatalf("synced renamed timeline: %+v %v", events, err)
 	}
-	if got, err := client.GetWebhook(t.Context(), n.id, renamed); err != nil || got.URL != binding.URL {
-		t.Fatalf("synced renamed binding: %+v %v", got, err)
-	}
 	if events, err := client.GetEvents(t.Context(), n.id, name); err != nil || len(events) != 0 {
 		t.Fatalf("old remote timeline: %+v %v", events, err)
 	}
 }
 
 func TestEventHTTPValidatesWorkspaceAndAcceptsSingleEvent(t *testing.T) {
-	n, _, _ := collabServer(t, 20*time.Millisecond)
+	n, _, _ := collabServer(t)
 	const name = "note.md"
 	body := "test"
 	if _, err := n.change(name, "", &body); err != nil {
@@ -338,4 +263,50 @@ func TestEventHTTPValidatesWorkspaceAndAcceptsSingleEvent(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&got); rec.Code != http.StatusOK || err != nil || len(got.Events) != 1 || got.Events[0].ID != ev.ID {
 		t.Fatalf("single event POST: %d %+v %v", rec.Code, got, err)
 	}
+}
+
+func TestLegacyCommentWebhooksAreInactive(t *testing.T) {
+	t.Parallel()
+	n, client, session := collabServer(t)
+	callback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected comment callback: %s", r.Method)
+	}))
+	defer callback.Close()
+	raw, err := json.Marshal(map[string]string{"url": callback.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Old notebooks used a zero byte for the workspace default and paths for note overrides.
+	if err := n.db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists([]byte("webhooks"))
+		if err != nil {
+			return err
+		}
+		if err := b.Put([]byte{0}, raw); err != nil {
+			return err
+		}
+		return b.Put([]byte("bound.md"), raw)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler := n.Handler("test")
+	for _, method := range []string{"GET", "PUT", "DELETE"} {
+		req := httptest.NewRequest(method, "/v1/webhook", bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer test")
+		req.Header.Set("Mu-Workspace", n.id)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s /v1/webhook: %d", method, rec.Code)
+		}
+	}
+	for _, name := range []string{"bound.md", "default.md"} {
+		callCollab[revisionResult](t, session, "write_note", writeInput{Path: name, Content: "draft"})
+		comment := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorUser, Body: "review"})
+		if _, err := client.PostEvents(t.Context(), n.id, name, []collab.Event{comment}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Allow the former 2.5-second delivery timer to fire.
+	<-time.After(3 * time.Second)
 }

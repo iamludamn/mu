@@ -667,3 +667,30 @@ func TestTimelineClickAndEdit(t *testing.T) {
 		t.Fatal("document changed")
 	}
 }
+
+func TestTimelineSettlement(t *testing.T) {
+	a, tt, store := collaborationTest(t, "甲乙", true)
+	for _, ev := range []collab.Event{
+		{ID: "a", Author: collab.AuthorUser, Body: "第一处", Quote: "甲", Read: true},
+		{ID: "b", Author: collab.AuthorUser, Body: "第二处", Quote: "乙", Read: true},
+		{ID: "summary", Author: collab.AuthorAgent, Body: "一起处理\n请看正文", Settles: []collab.CommentRef{{ID: "a"}, {ID: "b"}}},
+	} {
+		ev.Kind = collab.KindComment
+		if _, err := store.Append(a.current, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tt.Key(commandKey(), ui.KeyBackslash)
+	if _, found := tt.Find("已处理 2 条评论"); !found {
+		t.Fatal("missing summary count")
+	}
+	if _, found := tt.Find("编辑"); found {
+		t.Fatal("settled comment editable")
+	}
+	if err := tt.Click("一起处理\n请看正文"); err != nil || a.page.commentPulse != "" {
+		t.Fatalf("summary jumped: %v", err)
+	}
+	if err := tt.Click("第二处"); err != nil || a.page.commentPulse != "乙" {
+		t.Fatalf("lost original link: %v", err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iamludamn/mu/internal/cloud"
+	"github.com/iamludamn/mu/internal/collab"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -48,7 +49,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 6 {
+	if err != nil || len(tools.Tools) != 7 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
@@ -83,6 +84,20 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	reply := callCollab[commentResult](t, s, "post_comment", commentInput{Path: link, Body: "**完成**\n`a_b`"})
 	if reply.Event.Body != "完成\na_b" {
 		t.Fatalf("bridge reply: %+v", reply)
+	}
+	var refs []collab.CommentRef
+	for _, id := range []string{"one", "two"} {
+		user := collab.New(collab.Event{ID: id, Kind: collab.KindComment, Author: collab.AuthorUser, Body: id})
+		if _, err := n.addEvents(path, []collab.Event{user}); err != nil {
+			t.Fatal(err)
+		}
+		refs = append(refs, collab.CommentRef{ID: id})
+	}
+	timeline := callCollab[timelineResult](t, s, "get_timeline", timelineInput{Path: link})
+	batch := settleInput{Path: link, Revision: timeline.Revision, Comments: refs, Body: "**done**"}
+	summary := callCollab[commentResult](t, s, "settle_comments", batch)
+	if summary.Event.Body != "done" || len(summary.Event.Settles) != 2 || callCollab[commentResult](t, s, "settle_comments", batch).Event.ID != summary.Event.ID {
+		t.Fatalf("bridge settlement: %+v", summary)
 	}
 	s.Close()
 	if err := <-done; err != nil {

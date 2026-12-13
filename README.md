@@ -166,7 +166,21 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
 | `get_timeline` | `path`, optional `since_id` | Current note, revision and events. Marks only returned user comments as read |
+| `settle_comments` | `path`, `revision`, `comments`, `body` | Marks the selected user comments as handled and posts one plain text summary in one transaction |
 | `post_comment` | `path`, `body`, optional `reply_to` | Posts a multiline plain text reply. Use bare URLs and line breaks. Set `reply_to` to answer a specific user comment ID |
+
+**When handling feedback**, call `get_timeline`, make the requested changes directly in the article with `write_note` when needed, then call `settle_comments` once. Give the reader one short summary of the outcome. Leave unresolved comments out and avoid individual replies. Reserve `post_comment` for a separate question or a single direct reply.
+
+```json
+{
+  "path": "draft.md",
+  "revision": "<revision returned by write_note>",
+  "comments": [{"id": "first", "version": 0}, {"id": "third", "version": 2}],
+  "body": "Updated the scope and retry policy.\nThe rollout date is still open."
+}
+```
+
+Use the latest note revision (from `get_timeline` if unchanged) and each selected user's comment ID and version (0 if omitted). Reading alone never marks feedback handled. Empty, duplicate, missing, unread, already handled or outdated selections fail as a whole. Retry a lost response with the same selection and summary to recover the original reply. On conflict, reread and review before choosing again. Upgrade the server and stdio helper and reconnect to discover the tool.
 
 Select text and choose **评论**. Press Enter for a new line, then ⌘Enter or Ctrl+Enter to send. Select the same passage again to edit your comment until an agent reads it or replies to it. You can also choose **编辑** beside an unread, unanswered comment in the timeline. Save with **保存**, ⌘Enter or Ctrl+Enter. Escape cancels the draft.
 

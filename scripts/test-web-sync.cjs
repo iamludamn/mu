@@ -331,6 +331,36 @@ async function checkComments(browser, origin) {
     assert.equal(await first.getByRole('button', {name:'保存'}).isDisabled(), true);
     await first.getByRole('button', {name:'取消'}).click();
     assert.equal(await comment.innerText(), '修改\n中');
+    // Standalone timelines are local. Load a saved batch like the desktop
+    // timeline and check that its originals still resolve independently.
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const open = indexedDB.open('mu-web-notebook:' + new URL('.', location.href).pathname);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('events', 'readwrite');
+        const cursor = tx.objectStore('events').openCursor();
+        cursor.onsuccess = () => {
+          const comments = cursor.result.value;
+          const settles = comments.map(({id, version = 0}) => ({id, version}));
+          cursor.result.update([...comments, {kind:'comment', author:'agent', id:'summary',
+            body:'已统一修改。\n请看正文。', plainText:true, createdAt:new Date().toISOString(), settles}]);
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }));
+    await page.reload();
+    await page.locator('.cm-content').waitFor();
+    if (await page.locator('.mu-timeline').evaluate(el => el.hidden)) await page.keyboard.press('Control+Backslash');
+    await page.getByText('已处理 2 条评论', {exact:true}).waitFor();
+    assert.equal(await page.getByText('已处理', {exact:true}).count(), 2);
+    assert.equal(await page.locator('.mu-timeline header button').count(), 0);
+    await page.getByText('已统一修改。', {exact:false}).click();
+    assert.equal(await located.count(), 0);
+    await comment.click();
+    await located.waitFor();
+    assert.deepEqual(await page.locator('.mu-timeline article p').allInnerTexts(), ['修改\n中', '另一处', '已统一修改。\n请看正文。']);
+    console.log('PASS one batch summary, read-only originals and individual locations');
     console.log('PASS sidebar text selection, duplicate anchor, multiline editing, cancel and IME');
     console.log('PASS multiline comments, IME guard, shortcuts, cancel, edit and distinct repeated quotes');
   } finally {

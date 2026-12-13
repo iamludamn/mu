@@ -172,9 +172,13 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   }
 
   function renderComment(item, event, time) {
-    const target = event.author === 'user' ? event : commentsByID.get(event.replyTo)
+    // A batch has no single destination. Its originals remain individually clickable.
+    const parent = event.replyTo || (event.settles?.length === 1 && event.settles[0].id)
+    const target = event.author === 'user' ? event : commentsByID.get(parent)
     const head = tag('header')
     head.append(time)
+    if (event.author === 'user' && event.addressed) head.append(tag('small', '已处理'))
+    if (event.author === 'agent' && event.settles?.length) head.append(tag('small', `已处理 ${event.settles.length} 条评论`))
     item.append(head)
     item.classList.toggle('author-user', event.author === 'user')
     if (openComment(event)) {
@@ -322,8 +326,11 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
       e.kind === 'comment' && (e.author === 'agent' || e.author === 'user'))
     commentsByID = new Map(events.filter(e => e.author === 'user').map(e => [e.id, e]))
     for (const reply of events) {
-      const parent = reply.author === 'agent' && commentsByID.get(reply.replyTo)
-      if (parent) parent.addressed = true
+      if (reply.author !== 'agent' || reply.kind !== 'comment') continue
+      for (const {id} of reply.settles || [{id:reply.replyTo}]) {
+        const parent = commentsByID.get(id)
+        if (parent) parent.addressed = true
+      }
     }
     const agents = events.filter(e => e.author === 'agent').map(e => e.id)
     if (!seenAgents.has(current) || !panel.hidden) seenAgents.set(current, new Set(agents))

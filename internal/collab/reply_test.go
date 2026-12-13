@@ -1,6 +1,9 @@
 package collab
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestPlainAgentReply(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
@@ -13,12 +16,12 @@ func TestPlainAgentReply(t *testing.T) {
 	} {
 		ev := Event{Kind: KindComment, Author: AuthorAgent, Body: tc.in}
 		got := ev.PlainReply()
-		if got.Body != tc.want || !got.PlainText || got.PlainReply() != got {
+		if got.Body != tc.want || !got.PlainText || !reflect.DeepEqual(got.PlainReply(), got) {
 			t.Errorf("%q: got %q, want %q", tc.in, got.Body, tc.want)
 		}
 		ev.Author = AuthorUser
 		ev.Quote = tc.in
-		if ev.PlainReply() != ev {
+		if !reflect.DeepEqual(ev.PlainReply(), ev) {
 			t.Fatal("changed user comment")
 		}
 	}

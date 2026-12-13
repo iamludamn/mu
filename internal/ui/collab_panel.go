@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -252,6 +253,11 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 	item.FillWidth().MinWidth(0).Gap(3).Opacity(opacity).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, stamp).FontSize(10.5).FontWeight(500).TextColor(stampInk).Grow(1)
+			if ev.Addressed {
+				ui.Text(c, "已处理").FontSize(11).TextColor(collabMuted)
+			} else if len(ev.Settles) > 0 {
+				ui.Text(c, "已处理 "+strconv.Itoa(len(ev.Settles))+" 条评论").FontSize(11).TextColor(collabMuted)
+			}
 			if ev.OpenComment() && a.editing == nil {
 				quietButton(c.Key("edit"), "编辑").KeepFocus().Padding(2, 4).OnClick(func() {
 					a.closeDiff()
@@ -270,9 +276,13 @@ func (a *App) streamEvent(c *ui.Context, ev collab.Event) {
 		case collab.KindComment:
 			ink := ui.Hex("#4D4D4D")
 			target := ev
+			parentID := ev.ReplyTo
+			if len(ev.Settles) == 1 {
+				parentID = ev.Settles[0].ID
+			}
 			if ev.Author == collab.AuthorUser {
 				ink = collabInk
-			} else if parent := a.commentsByID[ev.ReplyTo]; parent != nil {
+			} else if parent := a.commentsByID[parentID]; parent != nil {
 				target = *parent
 			}
 			linked := target.Author == collab.AuthorUser && target.Quote != ""

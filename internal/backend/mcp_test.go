@@ -31,7 +31,7 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 6 {
+	if err != nil || len(tools.Tools) != 7 {
 		t.Fatalf("list tools: %v, %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
@@ -72,6 +72,15 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 
 func checkPlainReplyTool(t *testing.T, tools []*mcp.Tool) {
 	t.Helper()
+	found := false
+	for _, tool := range tools {
+		if tool.Name == "settle_comments" && strings.Contains(tool.Description, "plain text") && strings.Contains(tool.Description, "write_note") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing settlement workflow")
+	}
 	for _, tool := range tools {
 		if tool.Name != "post_comment" {
 			continue

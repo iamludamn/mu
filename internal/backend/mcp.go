@@ -60,17 +60,28 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		_, err := n.change(in.Path, in.Revision, nil)
 		return nil, struct{}{}, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
+	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read, not handled. Edit the note first when needed, then use settle_comments once for the handled comments."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
 		result, err := n.timeline(in.Path, in.SinceID)
 		collab.FormatReplies(result.Events)
 		return nil, result, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "post_comment", Description: "Post a plain text reply with real line breaks. Do not use Markdown formatting, backticks or Markdown links. Set reply_to to the specific user comment ID being answered."}, func(_ context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, commentResult, error) {
+	addTool(s, forward, &mcp.Tool{Name: "post_comment", Description: "Prefer settle_comments for one summary after editing. Only for an individual or general message, post a plain text reply with real line breaks. Do not use Markdown formatting, backticks or Markdown links. Set reply_to to the specific user comment ID being answered."}, func(_ context.Context, _ *mcp.CallToolRequest, in commentInput) (*mcp.CallToolResult, commentResult, error) {
 		ev := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: strings.TrimSpace(in.Body), ReplyTo: in.ReplyTo}).PlainReply()
 		_, err := n.addEvents(in.Path, []collab.Event{ev})
 		return nil, commentResult{ev}, err
 	})
+	addTool(s, forward, &mcp.Tool{Name: "settle_comments", Description: "Preferred workflow: get_timeline, edit the article with write_note when needed, then call once with only the user comments you handled. Atomically mark them addressed and post one short plain text summary. Do not reply to each comment. Retry unchanged after a lost response. On conflict reread the timeline."}, func(_ context.Context, _ *mcp.CallToolRequest, in settleInput) (*mcp.CallToolResult, commentResult, error) {
+		ev, err := n.settleComments(in)
+		return nil, commentResult{ev}, err
+	})
 	return s
+}
+
+type settleInput struct {
+	Path     string              `json:"path" jsonschema:"Workspace-relative Markdown path or Mu share URL"`
+	Revision string              `json:"revision" jsonschema:"Current note revision from write_note or get_timeline"`
+	Comments []collab.CommentRef `json:"comments" jsonschema:"Nonempty list of distinct read but unaddressed user comments from this note. Supply id and version for each."`
+	Body     string              `json:"body" jsonschema:"One concise plain text summary for the whole batch. Use real line breaks and bare URLs. No Markdown or backticks."`
 }
 
 func (n *Notebook) mcpHandler(endpoint string) http.Handler {

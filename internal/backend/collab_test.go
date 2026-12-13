@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -390,5 +391,134 @@ func TestCommentEditsAcrossDevicesAndAgentReads(t *testing.T) {
 	got = sync(a)
 	if len(got) != 7 || !got[1].Addressed || !got[2].OpenComment() || !got[5].OpenComment() {
 		t.Fatalf("targeted reply: %+v", got)
+	}
+}
+
+func TestSettleCommentsMCP(t *testing.T) {
+	n, c, s := collabServer(t)
+	const path = "draft.md"
+	write := func(path, body, rev string) revisionResult {
+		return callCollab[revisionResult](t, s, "write_note", writeInput{Path: path, Content: body, Revision: rev})
+	}
+	start := write(path, "before", "")
+	write("other.md", "other", "")
+	user := func(id string, version uint64) collab.Event {
+		return collab.New(collab.Event{ID: id, Version: version, Kind: collab.KindComment, Author: collab.AuthorUser, Body: id})
+	}
+	post := func(path string, ev ...collab.Event) []collab.Event {
+		t.Helper()
+		items, err := c.PostEvents(t.Context(), n.id, path, ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return items
+	}
+	post("other.md", user("foreign", 0))
+	post(path, user("a", 0), user("b", 2), user("skip", 0))
+	before := callCollab[timelineResult](t, s, "get_timeline", timelineInput{Path: path})
+	edit := write(path, "after", before.Revision)
+	original := post(path, user("late", 0))
+	a, b := collab.CommentRef{ID: "a"}, collab.CommentRef{ID: "b", Version: 2}
+	in := settleInput{Path: path, Revision: edit.Revision, Comments: []collab.CommentRef{b, a}, Body: "**已修改**\n`a_b`"}
+	reject := func(in settleInput) {
+		t.Helper()
+		res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "settle_comments", Arguments: in})
+		if err != nil || !res.IsError {
+			t.Fatalf("expected tool error for %+v, got %+v %v", in, res, err)
+		}
+	}
+	for _, refs := range [][]collab.CommentRef{{}, {a, a}, {a, {ID: "foreign"}}, {a, {ID: "late"}}, {a, {ID: "b", Version: 1}}, {a, {ID: start.EventID}}, {a, {ID: "missing"}}} {
+		bad := in
+		bad.Comments = refs
+		reject(bad)
+	}
+	bad := in
+	bad.Revision = start.Revision
+	reject(bad)
+	bad = in
+	bad.Body = " "
+	reject(bad)
+	if got := post(path); !reflect.DeepEqual(got, original) {
+		t.Fatalf("partial commit: %+v", got)
+	}
+	result := callCollab[commentResult](t, s, "settle_comments", in).Event
+	if result.Body != "已修改\na_b" || !result.PlainText || len(result.Settles) != 2 || result.ReplyTo != "" {
+		t.Fatalf("reply %+v", result)
+	}
+	bad = in
+	bad.Comments = []collab.CommentRef{a, {ID: "skip"}}
+	reject(bad)
+	bad = in
+	bad.Body = "different"
+	reject(bad)
+	bad = in
+	bad.Comments = []collab.CommentRef{{ID: result.ID}}
+	reject(bad)
+	write(path, "later", edit.Revision)
+	in.Comments = []collab.CommentRef{a, b}
+	if retry := callCollab[commentResult](t, s, "settle_comments", in); retry.Event.ID != result.ID {
+		t.Fatal("retry duplicated reply")
+	}
+	got := post(path)
+	if len(got) != len(original)+2 {
+		t.Fatalf("unexpected events: %+v", got)
+	}
+	for _, ev := range got {
+		if ev.Author == collab.AuthorUser && (ev.Addressed != (ev.ID == "a" || ev.ID == "b") || ev.Read != (ev.ID != "late")) {
+			t.Fatalf("wrong status: %+v", ev)
+		}
+	}
+	if other := post("other.md"); len(other) != 2 || !other[1].OpenComment() {
+		t.Fatal(other)
+	}
+	db := filepath.Join(t.TempDir(), "sync.db")
+	local, err := collab.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := local.MergeSynced(path, n.id, "rev", got, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := local.Close(); err != nil {
+		t.Fatal(err)
+	}
+	local, err = collab.Open(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer local.Close()
+	if saved, err := local.Events(path); err != nil || !reflect.DeepEqual(saved, got) {
+		t.Fatalf("reopened sync: %+v %v", saved, err)
+	}
+}
+
+func TestConcurrentSettlement(t *testing.T) {
+	n, _, _ := collabServer(t)
+	const path = "a.md"
+	body := "content"
+	rev, err := n.change(path, "", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if _, err := n.addEvents(path, []collab.Event{collab.New(collab.Event{ID: id, Kind: collab.KindComment, Author: collab.AuthorUser, Read: true, Body: id})}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 2)
+	for _, id := range []string{"a", "c"} {
+		go func() {
+			_, err := n.settleComments(settleInput{Path: path, Revision: rev, Comments: []collab.CommentRef{{ID: id}, {ID: "b"}}, Body: id})
+			done <- err
+		}()
+	}
+	if (<-done == nil) == (<-done == nil) {
+		t.Fatal("expected exactly one committed batch")
+	}
+	got, err := n.timeline(path, "")
+	if err != nil || len(got.Events) != 4 || !got.Events[1].Addressed || got.Events[0].Addressed == got.Events[2].Addressed {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

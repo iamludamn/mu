@@ -2,8 +2,12 @@ package backend
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/iamludamn/mu/internal/cloud"
 	"github.com/iamludamn/mu/internal/collab"
@@ -87,6 +91,66 @@ func (n *Notebook) addEvents(name string, incoming []collab.Event) (eventList, e
 		return err
 	})
 	return result, err
+}
+
+// Serialize selection validation, addressing and the one reply with note writes,
+// timeline reads and sync. The exact selection and plain body identify retries.
+func (n *Notebook) settleComments(in settleInput) (collab.Event, error) {
+	if err := store.ValidateNotePath(in.Path); err != nil {
+		return collab.Event{}, err
+	}
+	refs := slices.Clone(in.Comments)
+	slices.SortFunc(refs, func(a, b collab.CommentRef) int { return strings.Compare(a.ID, b.ID) })
+	reply := collab.New(collab.Event{Kind: collab.KindComment, Author: collab.AuthorAgent, Body: strings.TrimSpace(in.Body), Settles: refs}).PlainReply()
+	if len(refs) == 0 || strings.TrimSpace(reply.Body) == "" || in.Revision == "" {
+		return collab.Event{}, errors.New("provide comments, a nonempty summary and the current note revision")
+	}
+	if len(reply.Body) > cloud.MaxNoteBytes {
+		return collab.Event{}, errSize
+	}
+	err := n.db.Update(func(tx *bolt.Tx) error {
+		key := []byte(in.Path)
+		revision := tx.Bucket(revisions).Get(key)
+		if revision == nil {
+			return fs.ErrNotExist
+		}
+		items, err := readEvents(tx, key)
+		if err != nil {
+			return err
+		}
+		users := make(map[string]*collab.Event)
+		for i := range items {
+			ev := &items[i]
+			if ev.Kind != collab.KindComment {
+				continue
+			}
+			if ev.Author == collab.AuthorUser {
+				users[ev.ID] = ev
+			} else if slices.Equal(ev.Settles, refs) && ev.Body == reply.Body {
+				// A later note edit must not turn a successful retry into a second post.
+				reply = *ev
+				return nil
+			}
+		}
+		if string(revision) != in.Revision {
+			return errors.New("note changed, reread get_timeline before settling")
+		}
+		for i, ref := range refs {
+			if i > 0 && refs[i-1].ID == ref.ID {
+				return fmt.Errorf("duplicate comment %q", ref.ID)
+			}
+			ev := users[ref.ID]
+			if ev == nil || !ev.Read || ev.Addressed || ev.Version != ref.Version {
+				return fmt.Errorf("comment %q is missing, unread, already addressed or changed; reread get_timeline", ref.ID)
+			}
+		}
+		merged, _, _, err := collab.MergeEvents(items, []collab.Event{reply})
+		if err != nil {
+			return err
+		}
+		return saveEvents(tx, key, merged)
+	})
+	return reply, err
 }
 
 func writeJSON(w http.ResponseWriter, result any) {

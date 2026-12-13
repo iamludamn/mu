@@ -25,6 +25,11 @@ const (
 	AuthorAgent Author = "agent"
 )
 
+type CommentRef struct {
+	ID      string `json:"id"`
+	Version uint64 `json:"version" jsonschema:"Comment version from get_timeline. Use 0 when absent."`
+}
+
 type Event struct {
 	ID        string    `json:"id"`
 	Kind      EventKind `json:"kind"`
@@ -45,6 +50,8 @@ type Event struct {
 	Version     uint64 `json:"version,omitempty"`
 	BaseVersion uint64 `json:"baseVersion,omitempty"`
 	Addressed   bool   `json:"addressed,omitempty"`
+	// Settles links one Agent summary to the exact user comment versions it handled.
+	Settles []CommentRef `json:"settles,omitempty"`
 }
 
 const SummaryMaxRunes = 60
@@ -116,7 +123,7 @@ func (ev Event) normalized() Event {
 		ev.QuoteStart, ev.Read, ev.Version, ev.BaseVersion = 0, false, 0, 0
 	}
 	if ev.Kind != KindComment || ev.Author != AuthorAgent {
-		ev.ReplyTo = ""
+		ev.ReplyTo, ev.Settles = "", nil
 	}
 	if ev.Kind != KindUpdate || ev.Author != AuthorAgent {
 		ev.Reverted = false
@@ -155,6 +162,7 @@ func MergeEvents(existing, incoming []Event) (merged, added []Event, changed boo
 			return nil, nil, false, ErrEvent
 		}
 		ev = ev.normalized()
+		ev.Settles = slices.Clone(ev.Settles)
 		if i, ok := index[ev.ID]; ok {
 			old := &merged[i]
 			if old.Kind == KindComment && old.Author == AuthorUser && ev.Kind == old.Kind && ev.Author == old.Author {
@@ -179,14 +187,23 @@ func MergeEvents(existing, incoming []Event) (merged, added []Event, changed boo
 		return merged, added, false, nil
 	}
 	for _, reply := range added {
-		if reply.ReplyTo == "" {
-			continue
+		targets := reply.Settles
+		if reply.ReplyTo != "" {
+			if len(targets) != 0 {
+				return nil, nil, false, ErrEvent
+			}
+			targets = []CommentRef{{ID: reply.ReplyTo}}
 		}
-		i, ok := index[reply.ReplyTo]
-		if !ok || merged[i].Kind != KindComment || merged[i].Author != AuthorUser {
-			return nil, nil, false, ErrEvent
+		for _, ref := range targets {
+			i, ok := index[ref.ID]
+			if !ok || merged[i].Kind != KindComment || merged[i].Author != AuthorUser {
+				return nil, nil, false, ErrEvent
+			}
+			if len(reply.Settles) > 0 && merged[i].Version != ref.Version {
+				return nil, nil, false, ErrEvent
+			}
+			merged[i].Addressed = true
 		}
-		merged[i].Addressed = true
 	}
 	slices.SortFunc(merged, func(a, b Event) int {
 		if order := a.CreatedAt.Compare(b.CreatedAt); order != 0 {

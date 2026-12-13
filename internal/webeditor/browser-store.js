@@ -288,6 +288,15 @@ async function changeEvent(tx, op, data) {
     const existing = input.id && events.find(item => item.id === input.id);
     if (existing) return existing;
     event = {...input, id: input.id || crypto.randomUUID(), createdAt: input.createdAt || new Date().toISOString()};
+    if (event.kind === 'comment' && event.author === 'agent') {
+      const targets = event.settles || (event.replyTo ? [{id:event.replyTo}] : []);
+      const users = new Map(events.filter(e => e.kind === 'comment' && e.author === 'user').map(e => [e.id, e]));
+      for (const {id, version} of targets) {
+        const user = users.get(id);
+        if (!user || (event.settles && (user.version || 0) !== version)) fail('event', 'Missing or changed comment.');
+        user.addressed = true;
+      }
+    }
     events.push(event);
     events.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   } else {

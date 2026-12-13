@@ -48,6 +48,44 @@ function staticFiles() {
   });
 }
 
+async function checkDocumentBlocks(browser, origin) {
+  // Render the skill's actual examples as a single note so docs and presets
+  // cannot silently diverge. Use isolated browser storage, as in the sync test.
+  const guide = await fs.readFile(path.join(root, 'skills/mu-html/references/blocks.md'), 'utf8');
+  const groups = [...guide.matchAll(/^```html\n([^]*?)\n```/gm)].map(match => match[1]);
+  assert.equal(groups.length, 3);
+  const page = await browser.newPage({viewport:{width:1120, height:2200}});
+  try {
+    await page.goto(origin);
+    await page.getByRole('button', {name:'New note', exact:true}).click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    const notes = groups.map(group => '```mu-html height=480\n<div class="flow">\n' + group + '\n</div>\n```');
+    await page.keyboard.insertText('Document blocks\n\n' + notes.join('\n\n') + '\n');
+    await page.getByLabel('Note body').blur();
+    const frames = page.locator('.mu-html-preview iframe');
+    await frames.nth(2).contentFrame().locator('.columns').waitFor();
+    for (const width of [1120, 390]) {
+      await page.setViewportSize({width, height:2200});
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      for (const item of await frames.all()) {
+        assert.equal(await item.getAttribute('sandbox'), '');
+        assert.ok(await item.contentFrame().locator('.flow').evaluate(group =>
+          group.offsetHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
+      }
+      const numbers = frames.nth(0).contentFrame();
+      assert.equal(await numbers.locator('.bars progress').evaluate(el => el.position), .7);
+      assert.equal(await numbers.locator('.metrics').evaluate(el => getComputedStyle(el).display), 'grid');
+      const events = frames.nth(1).contentFrame();
+      assert.equal(await events.locator('.trace li').evaluate(el => getComputedStyle(el).display), 'grid');
+      const columns = frames.nth(2).contentFrame().locator('.columns');
+      assert.equal(await columns.evaluate(el => el.firstElementChild.offsetTop === el.lastElementChild.offsetTop), width > 480);
+    }
+    console.log('PASS Mu document patterns from the skill, numeric semantics and column reflow');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkTextSelection(browser, origin) {
   const page = await browser.newPage({viewport:{width:800, height:800}});
   try {
@@ -593,6 +631,7 @@ async function runTest() {
     }, 'the authenticated notebook');
     const webOrigin = 'http://127.0.0.1:' + await bind(web);
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
+    await checkDocumentBlocks(browser, webOrigin);
     await checkTextSelection(browser, webOrigin);
     await checkComments(browser, webOrigin);
     await checkLibrary(browser, webOrigin);

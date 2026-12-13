@@ -1,6 +1,7 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
+import { blockTheme } from './html-blocks.js'
 import { umlTheme } from './html-uml.js'
 import { htmlTheme } from './html-theme.js'
 import { actionButton } from './controls.js'
@@ -28,7 +29,7 @@ function frameDocument(doc, source) {
   }
   return `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-    <style>${htmlTheme}${umlTheme}</style>
+    <style>${htmlTheme}${blockTheme}${umlTheme}</style>
     <body>${template.innerHTML}`
 }
 

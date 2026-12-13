@@ -846,6 +846,51 @@ async function runTest() {
     assert.deepEqual(requests, []);
     assert.deepEqual(errors, []);
     console.log('PASS isolated HTML, source editing, ordinary code and revisioned MCP restyling');
+
+    // Exercise the exact Markdown distributed with the skill through MCP.
+    await buttons('Back to library').click();
+    const design = await fs.readFile(path.join(root, 'skills/mu-html/references/mail-delivery.md'), 'utf8');
+    await tool('write_note', {path:'Delivery.md', content:design});
+    await pressSync();
+    await buttons('Delivery.md').click();
+    // Keep all five examples mounted in CodeMirror's virtual viewport.
+    for (const width of [1120, 390]) {
+      await page.setViewportSize({width, height:3200});
+      await frame.nth(4).contentFrame().getByText('聚合').waitFor();
+      for (const item of await frame.all()) {
+        assert.equal(await item.getAttribute('sandbox'), '');
+        const fits = await item.contentFrame().locator('figure').evaluate(el =>
+          el.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth);
+        assert.ok(fits, 'Diagram fits the frame at ' + width);
+      }
+      const sequence = frame.nth(1).contentFrame();
+      const directions = await sequence.locator('.edge').evaluateAll(edges => edges.map(el => {
+        const line = getComputedStyle(el, '::before');
+        const marker = getComputedStyle(el, '::after');
+        return [line.borderTopStyle, parseFloat(marker.left) > 0, marker.clipPath.startsWith('polygon(')];
+      }));
+      assert.deepEqual(directions, Array(3).fill([['solid',true,true], ['dashed',false,true]]).flat());
+      const component = frame.nth(2);
+      assert.equal(await component.evaluate(el => el.clientHeight), width === 390 ? 324 : 78);
+      const connected = await component.contentFrame().locator('.stack').evaluate(el => {
+        const [left, edge, right] = [...el.children].map(node => node.getBoundingClientRect());
+        return innerWidth <= 480 ? left.bottom === edge.top && edge.bottom === right.top
+          : left.right === edge.left && edge.right === right.left;
+      });
+      assert.ok(connected, 'The edge meets both component borders');
+      const custom = frame.nth(3).contentFrame().locator('.changed');
+      assert.equal(await custom.evaluate(el => getComputedStyle(el).borderTopColor), 'rgb(82, 113, 142)');
+      const markers = await frame.nth(4).contentFrame().locator('.edge').evaluateAll(edges => edges.map(el =>
+        [getComputedStyle(el, '::before').borderTopStyle,
+          getComputedStyle(el, '::after').clipPath.includes('evenodd'),
+          getComputedStyle(el, '::after').left === '0px']));
+      assert.deepEqual(markers, [
+        ['solid',false,false], ['dashed',false,false], ['solid',true,false],
+        ['dashed',true,false], ['solid',true,true], ['solid',false,true],
+      ]);
+    }
+    assert.deepEqual(errors, []);
+    console.log('PASS Mu UML skill via MCP, relation markers, custom styles and narrow layout');
   } catch (error) {
     if (page && !page.isClosed()) {
       const visible = await page.locator('body').innerText({timeout:1000}).catch(() => '');

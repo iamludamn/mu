@@ -73,25 +73,25 @@ Mu saves 500 ms after the last edit, and immediately when you switch notes, leav
 
 ### Render HTML components in notes
 
-Paste this block into the desktop or web editor. Move the caret outside the block to see the card. Choose the **</>** icon (**Source** on narrow screens) to edit the HTML. Choose **Preview** or press **Esc** to return. Ordinary `html` and `css` fences stay code examples.
+Paste this block into a Mu note. Move the caret outside the fence to preview it. Choose the **Edit HTML** code icon in the right margin to edit the source. Choose **Preview** or press **Esc** to return. Ordinary `html` and `css` fences stay code examples.
 
-```mu-html height=132
-<style>.release { --accent: #106756; }</style>
-<article class="card release">
-  <header>
-    <h2>Editor rollout</h2>
-    <span class="badge success">On track</span>
-  </header>
-  <p class="muted">Three of four milestones complete</p>
-  <progress value="3" max="4" aria-label="Rollout"></progress>
-</article>
+```mu-html height=78 narrow=324
+<figure class="uml stack" aria-label="Mail delivery dependencies">
+  <article class="component"><header>Client</header><small>Compose</small></article>
+  <div class="edge dependency"><span>Submit</span></div>
+  <article class="component"><header>Service</header><small>Queue</small></article>
+  <div class="edge dependency"><span>Send</span></div>
+  <article class="component"><header>Gateway</header><small>SMTP</small></article>
+</figure>
 ```
 
-The built-in theme supplies `.card`, `.muted`, `.badge`, `.badge.success` and `.badge.outline`. Tables and progress bars are styled automatically. A card’s `header` or `footer` aligns its children across the row. Use `--accent` for the progress fill, `--border` for dividers or `--radius` for corners. Your ordinary CSS rules take precedence over Mu’s defaults.
+Open the [mail delivery design](skills/mu-html/references/mail-delivery.md) in Mu for class, sequence and component diagrams, all six relationship styles and a local color override. These are static HTML and CSS building blocks. Mu draws the lines between adjacent grid items. Authors control placement, message order and branching with ordinary markup and CSS. See the [skill](skills/mu-html/SKILL.md) for the classes and variables.
 
-Each closed, top-level `mu-html` fence gets its own sandboxed frame. CSS in `<style>` or `style` attributes applies only to that frame. Use static headings, text, sections, lists, tables, progress bars and meters. Mu strips unsupported elements with their contents, including links, scripts, images, forms, SVG and embedded pages, and blocks external resources. Use plain Markdown outside the block for navigation and attachments. Previews scroll internally and default to 200 px. Set `height` to 64–800 px. Blocks larger than 65,536 UTF-16 units including fences stay in source form. Library cards and other Markdown readers do not run the preview.
+The default theme uses Mu’s prose and table sizes, thin rules and unfilled containers. Use `.card`, `.muted`, `.badge` and `.badge.success` for summaries. Tables and progress bars have built-in styles. Ordinary CSS rules outside a cascade layer override the presets without `!important`.
 
-To style a component with an agent, [connect Mu MCP](#connect-an-mcp-client) with write access and install the [mu-html skill](skills/mu-html/SKILL.md). For Codex, copy the entire `skills/mu-html` directory into `~/.codex/skills/` and start a new session. Try “Use $mu-html to change the release card accent in Release.md to #aa3300. Keep its text and layout.” The skill reads the note and updates its CSS through revision-checked `edit_note` (Cloudflare) or `write_note` (Go). The resulting Markdown syncs like any other edit.
+Each closed, top-level `mu-html` fence gets its own sandboxed frame. CSS in `<style>` or `style` attributes applies only to that frame. Use static headings, text, sections, lists, tables, progress bars and meters. Mu strips unsupported elements with their contents, including links, scripts, images, forms, SVG and embedded pages, and blocks external resources. Use plain Markdown outside the block for navigation and attachments. Previews scroll internally and default to 200 px. Set `height` to 64–800 px. Optionally append `narrow=324` to reserve a different height at frame widths up to 480 px, for example when `.uml.stack` turns a horizontal row into a column. Both heights are explicit and independent of content. Regular UML rows reserve at least 300 px on narrow screens and sequences reserve 100 px per participant. In smaller spaces, scroll horizontally within the diagram. Blocks larger than 65,536 UTF-16 units including fences stay in source form. Library cards and other Markdown readers do not run the preview.
+
+To style a component with an agent, [connect Mu MCP](#connect-an-mcp-client) with write access and install the [mu-html skill](skills/mu-html/SKILL.md). For Codex, copy the entire `skills/mu-html` directory into `~/.codex/skills/` and start a new session. Try “Use $mu-html to add a sequence diagram for mail delivery to Design.md. Keep all existing text.” The skill reads the note and updates its CSS through revision-checked `edit_note` (Cloudflare) or `write_note` (Go). The resulting Markdown syncs like any other edit.
 
 ## Cloud sync and MCP
 

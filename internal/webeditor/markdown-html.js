@@ -1,6 +1,7 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
 import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
+import { umlTheme } from './html-uml.js'
 import { htmlTheme } from './html-theme.js'
 import { actionButton } from './controls.js'
 
@@ -27,14 +28,14 @@ function frameDocument(doc, source) {
   }
   return `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-    <style>${htmlTheme}</style>
+    <style>${htmlTheme}${umlTheme}</style>
     <body>${template.innerHTML}`
 }
 
 function toggle(inSource, onClick) {
   const button = actionButton(inSource ? 'Preview HTML' : 'Edit HTML', inSource ? 'eye' : 'code', onClick)
   button.classList.add('mu-html-toggle')
-  button.append(inSource ? 'Preview' : 'Source')
+  if (inSource) button.append('Preview')
   // Keep focus in the editor until the click has changed the selection.
   button.addEventListener('mousedown', event => event.preventDefault())
   return button
@@ -52,13 +53,14 @@ class PreviewButton extends WidgetType {
 export const previewButton = Decoration.widget({ widget: new PreviewButton(), side: -1 })
 
 class HTMLPreview extends WidgetType {
-  constructor(source, height) {
+  constructor(source, height, narrow) {
     super()
     this.source = source
     this.height = height
+    this.narrow = narrow
   }
-  eq(other) { return this.source === other.source && this.height === other.height }
-  get estimatedHeight() { return this.height + 8 }
+  eq(other) { return this.source === other.source && this.height === other.height && this.narrow === other.narrow }
+  get estimatedHeight() { return this.height + 16 }
   toDOM(view) {
     const doc = view.dom.ownerDocument
     const box = doc.createElement('div')
@@ -68,6 +70,10 @@ class HTMLPreview extends WidgetType {
     frame.setAttribute('sandbox', '')
     frame.referrerPolicy = 'no-referrer'
     frame.height = this.height
+    if (this.narrow) {
+      frame.className = 'mu-html-responsive'
+      frame.style.setProperty('--mu-narrow-height', this.narrow + 'px')
+    }
     frame.srcdoc = frameDocument(doc, this.source)
     const edit = toggle(false, () => {
       const start = view.state.doc.lineAt(view.posAtDOM(box))
@@ -81,7 +87,11 @@ class HTMLPreview extends WidgetType {
 
 export function htmlFence(start, end) {
   if (end.number <= start.number + 1 || end.to - start.from > 65536) return null
-  return /^ {0,3}(?:`{3,}|~{3,})mu-html(?: +height=(\d{2,3}))?\s*$/.exec(start.text)
+  return /^ {0,3}(?:`{3,}|~{3,})mu-html(?: +height=(\d{2,3}))?(?: +narrow=(\d{2,3}))?\s*$/.exec(start.text)
+}
+
+function previewHeight(value) {
+  return Math.max(64, Math.min(800, Number(value)))
 }
 
 function previews(state) {
@@ -91,8 +101,11 @@ function previews(state) {
     const start = state.doc.lineAt(node.from), end = state.doc.lineAt(node.to)
     const match = htmlFence(start, end)
     if (!match) continue
-    const height = Math.max(64, Math.min(800, Number(match[1] ?? 200)))
-    const widget = new HTMLPreview(state.sliceDoc(start.to + 1, end.from), height)
+    const widget = new HTMLPreview(
+      state.sliceDoc(start.to + 1, end.from),
+      previewHeight(match[1] ?? 200),
+      match[2] && previewHeight(match[2]),
+    )
     ranges.push(Decoration.replace({ block: true, widget }).range(start.from, end.to))
   }
   return Decoration.set(ranges)

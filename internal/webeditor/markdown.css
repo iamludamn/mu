@@ -257,25 +257,28 @@
 @property --mu-prose-digit { syntax: '<length>'; inherits: true; initial-value: 10px }
 .cm-content { --mu-prose-digit: 1ch }
 
-.mu-html-preview { position: relative; padding-block: 4px }
+.mu-html-preview { position: relative; padding-block: 8px; container: mu-frame / inline-size }
 .mu-html-preview iframe { display: block; width: 100%; border: 0 }
+@container mu-frame (width <= 480px) {
+  .mu-html-preview iframe.mu-html-responsive { height: var(--mu-narrow-height) }
+}
 .mu-icon-button.mu-html-toggle {
   width: auto; height: 28px; padding: 0 8px; gap: 6px;
   font: 500 12px/1 system-ui; border-radius: 6px;
 }
 .mu-html-toggle:is(:hover, :focus-visible) { color: var(--mu-ink) }
-.mu-html-preview .mu-html-toggle { display: flex; margin: 3px 0 0 auto }
+.mu-html-preview .mu-html-toggle {
+  position: absolute; left: calc(100% + 3px); top: 8px;
+  width: 28px; margin: 0; padding: 0;
+}
 @container mu-writing (width >= 820px) {
-  .mu-html-preview .mu-html-toggle {
-    position: absolute; left: calc(100% + 8px); top: 4px;
-    width: 30px; margin: 0; font-size: 0; gap: 0;
-  }
-  .mu-html-preview .mu-html-toggle svg { width: 17px; height: 17px }
+  .mu-html-preview .mu-html-toggle { left: calc(100% + 8px) }
+  .mu-html-preview:not(:hover, :focus-within) .mu-html-toggle { opacity: .55 }
 }
 .mu-editor-parent .cm-content > .mu-html-source {
   position: relative; padding: 8px 100px 8px 14px;
-  background: var(--mu-canvas); border-bottom: 1px solid var(--mu-line);
-  border-start-start-radius: 10px; border-start-end-radius: 10px;
+  border-bottom: 1px solid var(--mu-line);
+  border-start-start-radius: 6px; border-start-end-radius: 6px;
 }
 .mu-editor-parent .cm-content > .mu-html-source + .mu-md-code { padding-top: 12px }
 .mu-html-source .mu-html-toggle { position: absolute; right: 6px; top: 4px }

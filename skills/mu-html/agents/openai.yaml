@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mu HTML"
+  short_description: "Create and style HTML components in Mu notes"
+  default_prompt: "Use $mu-html to style a component in my Mu note."

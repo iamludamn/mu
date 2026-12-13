@@ -1,6 +1,8 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { syntaxTree } from '@codemirror/language'
-import { Decoration, EditorView, WidgetType } from '@codemirror/view'
+import { Decoration, EditorView, keymap, WidgetType } from '@codemirror/view'
+import { htmlTheme } from './html-theme.js'
+import { actionButton } from './controls.js'
 
 // Parse in inert template content. Only static HTML and presentation attributes
 // cross into srcdoc. In particular, sandbox alone doesn't prevent self-navigation
@@ -25,9 +27,29 @@ function frameDocument(doc, source) {
   }
   return `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-    <style>:root{color-scheme:light dark}body{margin:0;font:15px/1.5 system-ui;overflow-wrap:anywhere}*{box-sizing:border-box}</style>
+    <style>${htmlTheme}</style>
     <body>${template.innerHTML}`
 }
+
+function toggle(inSource, onClick) {
+  const button = actionButton(inSource ? 'Preview HTML' : 'Edit HTML', inSource ? 'eye' : 'code', onClick)
+  button.classList.add('mu-html-toggle')
+  button.append(inSource ? 'Preview' : 'Source')
+  // Keep focus in the editor until the click has changed the selection.
+  button.addEventListener('mousedown', event => event.preventDefault())
+  return button
+}
+
+class PreviewButton extends WidgetType {
+  eq() { return true }
+  toDOM(view) {
+    const button = toggle(true, () => showPreview(view, view.posAtDOM(button)))
+    button.title = 'Preview HTML (Esc)'
+    return button
+  }
+}
+
+export const previewButton = Decoration.widget({ widget: new PreviewButton(), side: -1 })
 
 class HTMLPreview extends WidgetType {
   constructor(source, height) {
@@ -36,7 +58,7 @@ class HTMLPreview extends WidgetType {
     this.height = height
   }
   eq(other) { return this.source === other.source && this.height === other.height }
-  get estimatedHeight() { return this.height + 32 }
+  get estimatedHeight() { return this.height + 8 }
   toDOM(view) {
     const doc = view.dom.ownerDocument
     const box = doc.createElement('div')
@@ -47,10 +69,7 @@ class HTMLPreview extends WidgetType {
     frame.referrerPolicy = 'no-referrer'
     frame.height = this.height
     frame.srcdoc = frameDocument(doc, this.source)
-    const edit = doc.createElement('button')
-    edit.type = 'button'
-    edit.textContent = 'Edit HTML'
-    edit.addEventListener('click', () => {
+    const edit = toggle(false, () => {
       const start = view.state.doc.lineAt(view.posAtDOM(box))
       view.focus()
       view.dispatch({ effects: focus.of(true), selection: { anchor: start.to + 1 }, scrollIntoView: true })
@@ -60,13 +79,18 @@ class HTMLPreview extends WidgetType {
   }
 }
 
+export function htmlFence(start, end) {
+  if (end.number <= start.number + 1 || end.to - start.from > 65536) return null
+  return /^ {0,3}(?:`{3,}|~{3,})mu-html(?: +height=(\d{2,3}))?\s*$/.exec(start.text)
+}
+
 function previews(state) {
   const ranges = []
   for (let node = syntaxTree(state).topNode.firstChild; node; node = node.nextSibling) {
     if (node.name !== 'FencedCode' || node.lastChild?.name !== 'CodeMark') continue
     const start = state.doc.lineAt(node.from), end = state.doc.lineAt(node.to)
-    const match = /^ {0,3}(?:`{3,}|~{3,})mu-html(?: +height=(\d{2,3}))?\s*$/.exec(start.text)
-    if (!match || end.number <= start.number + 1 || end.to - start.from > 65536) continue
+    const match = htmlFence(start, end)
+    if (!match) continue
     const height = Math.max(64, Math.min(800, Number(match[1] ?? 200)))
     const widget = new HTMLPreview(state.sliceDoc(start.to + 1, end.from), height)
     ranges.push(Decoration.replace({ block: true, widget }).range(start.from, end.to))
@@ -95,4 +119,33 @@ const blocks = StateField.define({
   provide: field => EditorView.decorations.from(field, value => value.decorations),
 })
 
-export const htmlPreviews = [blocks, EditorView.focusChangeEffect.of((_, focused) => focus.of(focused))]
+// Move focus to the rendered block's edit button. A caret left on the
+// boundary of a block replacement would span the full height of the iframe.
+function showPreview(view, start) {
+  view.contentDOM.blur()
+  view.dispatch({ effects: focus.of(false) })
+  for (const box of view.contentDOM.querySelectorAll('.mu-html-preview')) {
+    if (view.posAtDOM(box) === start) {
+      box.querySelector('button').focus({ preventScroll: true })
+      break
+    }
+  }
+  return true
+}
+
+export const htmlPreviews = [
+  blocks,
+  EditorView.focusChangeEffect.of((_, focused) => focus.of(focused)),
+  keymap.of([{
+    key: 'Escape',
+    run(view) {
+      const { state } = view
+      const { head } = state.selection.main
+      let start
+      state.field(blocks).all.between(head, head, (from, to) => {
+        if (from < head && head < to) start = from
+      })
+      return start != null && showPreview(view, start)
+    },
+  }]),
+]

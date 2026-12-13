@@ -796,8 +796,9 @@ async function runTest() {
     });
     const component = [
       content, '', '```mu-html height=120',
-      '<style>body{background:url(https://blocked.invalid/bg)} .status{color:#123456}</style>',
-      '<div class="status" onclick="alert(1)">Ready</div>',
+      '<style>body{background:url(https://blocked.invalid/bg)} span{color:#123456}</style>',
+      '<article class="card"><span class="status badge success" onclick="alert(1)">Ready</span></article>',
+      '<table><tr><td>Checks</td><td>42</td></tr></table>',
       '<script>document.body.remove()</script><img src="https://blocked.invalid/image">',
       '<meta http-equiv="refresh" content="0;url=https://blocked.invalid/">',
       '<a href="https://blocked.invalid/">Navigate</a><iframe></iframe>',
@@ -814,7 +815,19 @@ async function runTest() {
     assert.equal(await status.evaluate(el => getComputedStyle(el).color), 'rgb(18, 52, 86)');
     assert.equal(await frame.contentFrame().locator('script, img, meta[content^="0"], a, iframe, [onclick]').count(), 0);
     assert.equal(await body.locator('.status').count(), 0);
+    assert.equal(await status.evaluate(el => getComputedStyle(el).display), 'inline-flex');
+    assert.equal(await frame.contentFrame().locator('.card').evaluate(el => getComputedStyle(el).borderTopWidth), '1px');
+    assert.ok(await frame.contentFrame().locator('table').evaluate(el => el.offsetWidth === el.parentElement.clientWidth));
     assert.ok((await body.innerText()).includes('<b>Example</b>'));
+    await buttons('Edit HTML').click();
+    await frame.waitFor({state:'detached'});
+    await buttons('Preview HTML').click();
+    await status.waitFor();
+    assert.ok(await buttons('Edit HTML').evaluate(el => el === document.activeElement));
+    await page.keyboard.press('Enter');
+    await buttons('Preview HTML').waitFor();
+    await page.keyboard.press('Escape');
+    await status.waitFor();
     await buttons('Edit HTML').click();
     await frame.waitFor({state:'detached'});
     await page.keyboard.insertText('<span>Local</span>');

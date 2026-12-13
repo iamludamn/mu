@@ -12,7 +12,7 @@ import { rust } from '@codemirror/legacy-modes/mode/rust'
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { decorateTable, tableCommands, tableMenu } from './markdown-table.js'
-import { htmlPreviews } from './markdown-html.js'
+import { htmlFence, htmlPreviews, previewButton } from './markdown-html.js'
 import { writingExtensions } from './markdown-writing.js'
 import './markdown.css'
 
@@ -268,6 +268,12 @@ function presentation(options) {
           } else if (name === 'FencedCode' || name === 'CodeBlock') {
             const fenced = name === 'FencedCode'
             const closed = fenced && node.lastChild?.name === 'CodeMark' && end.number > start.number
+            const htmlSource = closed && node.parent?.name === 'Document' && htmlFence(start, end)
+            if (htmlSource && selected) {
+              lineStyle(start.number, 'mu-html-source')
+              add(previewButton, start.from)
+              if (!touches(start.from, start.to)) lineStyle(start.number, 'mu-html-label')
+            }
             const count = end.number - start.number + 1 - Number(fenced) - Number(closed)
             blockEdges(start, end, 'code')
             if (!fenced) blockEdges(start, end, 'indent')

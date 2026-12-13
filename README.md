@@ -73,16 +73,21 @@ Mu saves 500 ms after the last edit, and immediately when you switch notes, leav
 
 ### Render HTML components in notes
 
-Paste this block into the desktop or web editor. Move the caret outside the block to see the card. Choose **Edit HTML** to change its Markdown source. Ordinary `html` and `css` fences stay code examples.
+Paste this block into the desktop or web editor. Move the caret outside the block to see the card. Choose the **</>** icon (**Source** on narrow screens) to edit the HTML. Choose **Preview** or press **Esc** to return. Ordinary `html` and `css` fences stay code examples.
 
-```mu-html height=120
-<style>
-.release { --accent: #106756; border-left: 4px solid var(--accent);
-  padding: 16px; background: #edf7f3; color: #183430; }
-.release strong { color: var(--accent); }
-</style>
-<section class="release"><strong>Ready</strong><div>All checks passed</div></section>
+```mu-html height=132
+<style>.release { --accent: #106756; }</style>
+<article class="card release">
+  <header>
+    <h2>Editor rollout</h2>
+    <span class="badge success">On track</span>
+  </header>
+  <p class="muted">Three of four milestones complete</p>
+  <progress value="3" max="4" aria-label="Rollout"></progress>
+</article>
 ```
+
+The built-in theme supplies `.card`, `.muted`, `.badge`, `.badge.success` and `.badge.outline`. Tables and progress bars are styled automatically. A card’s `header` or `footer` aligns its children across the row. Use `--accent` for the progress fill, `--border` for dividers or `--radius` for corners. Your ordinary CSS rules take precedence over Mu’s defaults.
 
 Each closed, top-level `mu-html` fence gets its own sandboxed frame. CSS in `<style>` or `style` attributes applies only to that frame. Use static headings, text, sections, lists, tables, progress bars and meters. Mu strips unsupported elements with their contents, including links, scripts, images, forms, SVG and embedded pages, and blocks external resources. Use plain Markdown outside the block for navigation and attachments. Previews scroll internally and default to 200 px. Set `height` to 64–800 px. Blocks larger than 65,536 UTF-16 units including fences stay in source form. Library cards and other Markdown readers do not run the preview.
 

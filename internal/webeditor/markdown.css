@@ -140,8 +140,10 @@
   user-select: none;
 }
 .cm-line.mu-md-fence { color: var(--mu-muted) }
-.cm-line.mu-bordered-first { margin-top: 8px }
-.cm-line.mu-bordered-last { margin-bottom: 8px }
+/* CodeMirror measures line boxes without margins for pointer hit testing.
+   Keep breathing room inside the surrounding blank or prose lines. */
+.cm-line:is(.mu-prose-line, :has(> br:only-child)):has(+ .mu-bordered-first) { padding-bottom: 8px }
+.mu-bordered-last + .cm-line:is(.mu-prose-line, :has(> br:only-child)) { padding-top: 8px }
 .cm-line.mu-heading-fold { line-height: 0; font-size: 0; height: 0; overflow: hidden }
 .mu-footnote { font: 11px ui-monospace, Menlo, monospace; color: var(--mu-focus); padding-inline-end: 5px; vertical-align: super }
 .cm-line.mu-md-rule {
@@ -247,10 +249,6 @@
 }
 .mu-editor-parent .cm-content { box-sizing: border-box }
 .mu-md-under { text-decoration: underline; text-underline-offset: 2px }
-.cm-content > .mu-bordered-first:first-child,
-.cm-content > :is(.mu-md-h1,.mu-md-h2,.mu-md-h3,.mu-md-h4,.mu-md-h5,.mu-md-h6) + .mu-bordered-first { margin-top: 0 }
-.cm-content > .mu-bordered-last:is(:last-child,:has(+ :is(.mu-md-h1,.mu-md-h2,.mu-md-h3,.mu-md-h4,.mu-md-h5,.mu-md-h6,.mu-bordered-first))) { margin-bottom: 0 }
-
 /* MyGo leaves a 12px text inset at the right and wraps at a whole body-digit advance. */
 .mu-editor-parent .cm-content > .cm-line:not(.mu-md-quote,.mu-md-code,.mu-md-fence,.mu-table-row,.mu-md-rule,.mu-image-row) {
   max-width: round(down, calc(100% - 12px), var(--mu-prose-digit));

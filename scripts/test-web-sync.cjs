@@ -48,8 +48,8 @@ function staticFiles() {
   });
 }
 
-function cellPoint(page, cell, offset) {
-  return page.locator('.mu-table-cell').nth(cell).evaluate((el, n) => {
+function textPoint(locator, offset) {
+  return locator.evaluate((el, n) => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let text = walker.nextNode();
     while (n > text.length) { n -= text.length; text = walker.nextNode(); }
@@ -73,7 +73,7 @@ async function checkTextSelection(browser, origin) {
     await page.locator('.mu-table-cell').nth(7).waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const frame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    const point = (cell, offset) => cellPoint(page, cell, offset);
+    const point = (cell, offset) => textPoint(page.locator('.mu-table-cell').nth(cell), offset);
     async function drag(start, end, expected, count) {
       await page.mouse.move(...start);
       await page.mouse.down();
@@ -149,7 +149,7 @@ async function checkTableComments(browser, origin) {
     await page.keyboard.insertText('候选架构决策记录（ADR）\n\n' +
       '| ADR | 业务场景与约束 | 推导的设计决策 | 代价或验证点 |\n| --- | --- | --- | --- |\n' +
       '| 001 | 员工与 Agent 共用同一邮箱 | 独立协议接入服务 | 权限传递、API 边界 |\n' +
-      '| 002 | 消息投递 | **多端**同步 | 验证 |\n\n> 引用内容\n\n- 其他文字 [链接内容](https://example.org)\n\n结束');
+      '| 002 | 消息投递 | **多端**同步 | 验证 |\n\n> 引用内容\n\n- 其他文字 [链接内容](https://example.org)\n\n普通段落测试内容\n\n结束');
     const cells = page.locator('.mu-table-cell');
     await cells.nth(11).waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => true));
@@ -166,7 +166,7 @@ async function checkTableComments(browser, origin) {
       assert.equal(await page.locator('.mu-selected-text').count(), 0);
       assert.deepEqual(await geometry(), grid);
     };
-    const point = (i, n) => cellPoint(page, i, n);
+    const point = (i, n) => textPoint(cells.nth(i), n);
     const drag = async (start, end, count) => {
       await page.mouse.move(...start);
       await page.mouse.down();
@@ -225,7 +225,10 @@ async function checkTableComments(browser, origin) {
         return Math.abs(m.left - r.left) < 1 && Math.abs(m.right - r.right) < 1;
       });
     }), 'preview link retains only the commented part of its label');
-    console.log('PASS comment highlights in edited headers, across cells, in formatted cells and preview links');
+    const prose = page.getByText('普通段落测试内容', {exact:true});
+    await drag(await textPoint(prose, 2), await textPoint(prose, 6), 6);
+    assert.ok((await page.locator('.mu-timeline').textContent()).includes('「段落测试」'));
+    console.log('PASS comment highlights in headers, across cells, in formatted cells, preview links and subsequent prose');
   } finally {
     await page.close();
   }

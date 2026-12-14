@@ -47,7 +47,7 @@ export function createShell(root, actions) {
   back.classList.add("mu-to-library");
   back.append(node("span", "", "Library"));
   const copyLabel = actions.importMarkdown ? "Copy note link" : "Copy file path";
-  const share = actionButton("Share via Mu MCP", "export", async () => {
+  const share = actionButton("Share via Mu MCP", "copy", async () => {
     clearTimeout(copyTimer);
     if (!model.conflict) clearError();
     share.disabled = true;
@@ -71,7 +71,7 @@ export function createShell(root, actions) {
     share.replaceChildren(icon(image), node("span", "", text));
     share.title = text === "Share" ? "Copy a link to this note for Mu MCP" : text;
   }
-  function resetShare() { setShare("export", "Share"); }
+  function resetShare() { setShare("copy", "Share"); }
   resetShare();
   const title = actionButton("Switch notes", null, e => picker(e.currentTarget));
   title.className = "mu-note-title";

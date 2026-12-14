@@ -9,9 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 	"unicode/utf8"
 )
@@ -300,55 +298,21 @@ func TestSeedOnlyOnFirstUseOfEmptyDirectory(t *testing.T) {
 	}
 }
 
-func TestDebounceAndFlush(t *testing.T) {
-	s := workspace(t)
-	must(t, s.Create("a.md", "one"))
-	synctest.Test(t, func(t *testing.T) {
-		var saved atomic.Int32
-		d := s.Draft("a.md", "one", func() { saved.Add(1) })
-		d.Edit("two")
-		time.Sleep(400 * time.Millisecond)
-		d.Edit("three")
-		time.Sleep(499 * time.Millisecond)
-		synctest.Wait()
-		if got := read(t, s, "a.md"); got != "one" || !d.State().Dirty || saved.Load() != 0 {
-			t.Fatal(got, d.State(), saved.Load())
-		}
-		time.Sleep(time.Millisecond)
-		synctest.Wait()
-		if got := read(t, s, "a.md"); got != "three" || d.State().Dirty || saved.Load() != 1 {
-			t.Fatal(got, d.State(), saved.Load())
-		}
-		d.Edit("four")
-		must(t, d.Flush())
-		must(t, s.Rename("a.md", "b.md"))
-		time.Sleep(time.Second)
-		synctest.Wait()
-		if got := read(t, s, "b.md"); got != "four" || saved.Load() != 1 {
-			t.Fatal(got, saved.Load())
-		}
-		if _, err := s.Read("a.md"); !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-	})
-}
-
 func TestFailedSavePreservesBothVersions(t *testing.T) {
 	s := workspace(t)
 	must(t, s.Create("a.md", "original"))
-	d := s.Draft("a.md", "original", nil)
 	must(t, os.WriteFile(filepath.Join(s.Dir(), "a.md"), []byte("external"), 0o644))
-	d.Edit("mine")
-	if err := d.Flush(); !errors.Is(err, ErrConflict) || !d.State().Dirty {
-		t.Fatal(err, d.State())
+	if _, err := s.Save("a.md", "original", "mine"); !errors.Is(err, ErrConflict) {
+		t.Fatal(err)
 	}
 	if got := read(t, s, "a.md"); got != "external" {
 		t.Fatal(got)
 	}
 	must(t, os.WriteFile(filepath.Join(s.Dir(), "a.md"), []byte("original"), 0o644))
-	must(t, d.Flush())
-	if got := read(t, s, "a.md"); got != "mine" || d.State().Dirty {
-		t.Fatal(got, d.State())
+	_, err := s.Save("a.md", "original", "mine")
+	must(t, err)
+	if got := read(t, s, "a.md"); got != "mine" {
+		t.Fatal(got)
 	}
 }
 
@@ -443,47 +407,19 @@ func TestPortableSessionSurvivesContainerRelocation(t *testing.T) {
 	}
 }
 
-func TestDeleteWhileAutosaveIsPending(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		s := workspace(t)
-		must(t, s.Mkdir("journal"))
-		name := "journal/a.md"
-		must(t, s.Create(name, "original"))
-		d := s.Draft(name, "original", nil)
-		d.Edit("pending")
-		if err := d.Delete("another"); !errors.Is(err, ErrPath) || !d.State().Dirty {
-			t.Fatal(err, d.State())
-		}
-		must(t, d.Delete("journal"))
-		must(t, s.Mkdir("journal"))
-		must(t, s.Create(name, "original"))
-		time.Sleep(time.Second)
-		synctest.Wait()
-		if read(t, s, name) != "original" || d.State().Dirty {
-			t.Fatal("a cancelled timer wrote to the new note")
-		}
-	})
-}
-
 func TestConflictCanBeSavedAsNewNote(t *testing.T) {
 	s := workspace(t)
 	must(t, s.Create("a.md", "initial"))
-	d := s.Draft("a.md", "initial", nil)
 	must(t, os.WriteFile(filepath.Join(s.Dir(), "a.md"), []byte("external"), 0o644))
-	d.Edit("draft")
-	if err := d.Flush(); !errors.Is(err, ErrConflict) {
+	if _, err := s.Save("a.md", "initial", "draft"); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	d.Edit("initial")
-	if !d.State().Dirty {
-		t.Fatal("disk differs even after undo")
-	}
-	if err := d.SaveAs("a.md"); !errors.Is(err, fs.ErrExist) {
+	if err := s.Create("a.md", "draft"); !errors.Is(err, fs.ErrExist) {
 		t.Fatal(err)
 	}
-	must(t, d.SaveAs("copy.md"))
-	d.Edit("recovered")
-	must(t, d.Flush())
+	must(t, s.Create("copy.md", "draft"))
+	_, err := s.Save("copy.md", "draft", "recovered")
+	must(t, err)
 	if read(t, s, "a.md") != "external" || read(t, s, "copy.md") != "recovered" {
 		t.Fatal("wrong file after saving a copy")
 	}

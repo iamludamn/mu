@@ -19,29 +19,6 @@ func textHash(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func NewFinalEdit(path, previous, text string) FinalEdit {
-	start := 0
-	for start < len(previous) && start < len(text) && previous[start] == text[start] {
-		start++
-	}
-	for start > 0 && start < len(text) && !utf8.RuneStart(text[start]) {
-		start--
-	}
-	a, b := len(previous), len(text)
-	for a > start && b > start && previous[a-1] == text[b-1] {
-		a--
-		b--
-	}
-	for b < len(text) && !utf8.RuneStart(text[b]) {
-		a++
-		b++
-	}
-	return FinalEdit{
-		Path: path, BaseHash: textHash(previous), ResultHash: textHash(text),
-		Start: start, End: a, Insert: text[start:b],
-	}
-}
-
 func (edit FinalEdit) apply(current string) (string, error) {
 	hash := textHash(current)
 	if hash == edit.ResultHash {

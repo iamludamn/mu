@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 
 root = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser(description=__doc__)
@@ -16,8 +15,6 @@ args = parser.parse_args()
 
 client = root / "internal/webeditor"
 output = root / "dist/web" if args.standalone else root / "internal/webhost/assets/client"
-if not args.standalone:
-    subprocess.run([sys.executable, str(root / "scripts/patch-mygo.py")], cwd=root, check=True)
 subprocess.run(["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"], cwd=client, check=True)
 if not args.standalone:
     subprocess.run(["npm", "run", "build:render"], cwd=client, check=True)

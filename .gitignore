@@ -1,15 +1,10 @@
 /bin/
 /.mygo/
-/.mygo-patched/
 /go.work
 /go.work.sum
 /dist/
 /notes/
 /mu.db
-/internal/webhost/assets/app.wasm
-/internal/webhost/assets/wasm_exec.js
-/internal/webhost/assets/audio-worklet.js
-/internal/webhost/assets/fonts/
 /mygo.ts
 
 /desktop/node_modules/

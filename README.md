@@ -47,7 +47,6 @@ Click **Open in browser** in the upper-right toolbar or press **⌘⇧B** on Mac
 For command-line use, start the same workspace service and open the private local URL it prints. The URL is valid while that process is running. The editor, fonts and notes are available offline. Close any other Mu process that owns the same folder before starting a second service.
 
 ```sh
-python3 scripts/patch-mygo.py
 python3 scripts/build-web.py
 go build -o bin/mdnote ./cmd/app
 ./bin/mdnote -web -dir "$HOME/Documents/Notes"
@@ -117,7 +116,7 @@ For a Linux host, the [self-hosting guide](docs/self-hosting.md) covers the syst
 ### Start the backend
 
 ```sh
-python3 scripts/patch-mygo.py
+python3 scripts/build-web.py
 go build -o bin/mu-server ./cmd/mu-server
 go build -o bin/mu-sync ./cmd/mu-sync
 # Supply the same private MU_SYNC_TOKEN on the server and authorized clients.
@@ -286,10 +285,11 @@ Tap the page to bring up the system keyboard. Notes appear in **Files → On My 
 
 ## Development checks
 
-The web build installs the locked client dependencies, bundles the editor and stages its fonts for the local workspace server.
+The desktop and standalone clients share the CodeMirror editor in `internal/webeditor`. Electron hosts the maintained Mac app. The separate MyGo WebView targets also load this JavaScript client. Go uses the pinned MyGo module for those windows, system credentials and Markdown parsing.
+
+Use the Go module directly. If an older checkout has a generated `go.work` pointing to `.mygo-patched`, move that workspace file aside or set `GOWORK=off`. Preserve any custom workspace entries. The web build installs the locked client dependencies, bundles the editor and PNG renderer and stages the fonts for the local workspace server.
 
 ```sh
-python3 scripts/patch-mygo.py
 python3 scripts/build-web.py
 node --test internal/webeditor/*.test.js
 go vet ./...
@@ -300,7 +300,8 @@ go build -o bin/mdnote ./cmd/app
 On the Mac, the packaged editor check uses an isolated notebook and a hidden window. It covers typing, IME, Markdown saves, navigation, card previews and the command palette.
 
 ```sh
-python3 desktop/test/packaged-mac.py /Applications/Mu.app
+npm --prefix desktop ci
+npm --prefix desktop run package
 ```
 
 To check the standalone browser and desktop sync protocol together, build with
@@ -308,7 +309,7 @@ To check the standalone browser and desktop sync protocol together, build with
 as described in the [browser benchmark setup](scripts/bench-web/README.md), then run
 `node scripts/test-web-sync.cjs /path/to/chromium`. The test uses a temporary notebook and sync token. It checks the card layout on desktop and touch screens, migration of old preferences, search, offline sync, MCP writes and the resulting Markdown on disk.
 
-The [previous client benchmarks](scripts/bench-web/README.md) record the native and Go/WebAssembly implementations.
+See [browser benchmarks](scripts/bench-web/README.md) for input timing and frame-by-frame outline checks.
 
 ### Automatically update the development Mac
 

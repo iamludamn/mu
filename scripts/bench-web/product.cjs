@@ -23,9 +23,8 @@ const warmup = 5;
 const passes = samples + warmup;
 
 // Measure inside the page so automation and SSH transport are outside the
-// interval. The Go browser surface registers its draw callback through rAF.
+// interval. Sample the first animation frame after the input event.
 function installFrameProbe() {
-  const schedule = window.requestAnimationFrame.bind(window);
   let armed;
   window.muFrameProbe = {
     arm(event) {
@@ -39,41 +38,30 @@ function installFrameProbe() {
   };
   for (const kind of ['keydown', 'beforeinput', 'compositionupdate', 'compositionend']) {
     document.addEventListener(kind, event => {
-      if (armed?.event === event.type && armed.start === undefined) armed.start = performance.now();
-    }, true);
-  }
-  window.requestAnimationFrame = callback => schedule(t => {
-    const current = armed?.start === undefined ? null : armed;
-    try {
-      return callback(t);
-    } finally {
-      if (current) {
+      if (armed?.event !== event.type || armed.start !== undefined) return;
+      const current = armed;
+      current.start = performance.now();
+      requestAnimationFrame(() => {
         armed = undefined;
         clearTimeout(current.timer);
         current.resolve(performance.now() - current.start);
-      }
-    }
-  });
+      });
+    }, true);
+  }
 }
 
-// Verify the worklet gets sound even though Chromium's physical output is muted.
-// Stop scanning once we see signal, before collecting steady-state samples.
+// Observe playback on the live context without sending sound to the speakers.
 function installAudioProbe() {
   window.muAudioSignal = false;
   window.muAudioRan = false;
-  const resume = AudioContext.prototype.resume;
-  AudioContext.prototype.resume = function (...args) {
-    const resumed = resume.apply(this, args);
-    resumed.then(() => { if (this.state === 'running') window.muAudioRan = true; }, () => {});
-    return resumed;
-  };
-  const post = MessagePort.prototype.postMessage;
-  MessagePort.prototype.postMessage = function (message, ...args) {
-    if (message instanceof Float32Array && message.some(value => value !== 0)) {
-      window.muAudioSignal = true;
-      MessagePort.prototype.postMessage = post;
+  const start = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...args) {
+    const result = start.apply(this, args);
+    if (this.context instanceof AudioContext) {
+      window.muAudioRan ||= this.context.state === 'running';
+      window.muAudioSignal ||= this.buffer.getChannelData(0).some(value => value !== 0);
     }
-    return post.call(this, message, ...args);
+    return result;
   };
 }
 
@@ -117,7 +105,7 @@ async function measure(page, url, directory, bodies, modifier) {
   await page.addInitScript(installFrameProbe);
   if (soundOption) await page.addInitScript(installAudioProbe);
   const ready = () => page.waitForFunction(() =>
-    typeof muFinishEditing === 'function' && document.activeElement?.matches('textarea[inputmode="text"]'));
+    typeof muFinishEditing === 'function' && document.activeElement?.matches('.cm-content'));
   await page.goto(url);
   await ready();
   const cdp = await page.context().newCDPSession(page);
@@ -194,18 +182,17 @@ async function run() {
   const work = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mu-web-bench-')));
   const directory = path.join(work, 'notes');
   const mac = process.platform === 'darwin';
-  const configDir = mac ? path.join(os.homedir(), 'Library', 'Application Support') : path.join(work, 'config');
+  const configDir = mac ? path.join(work, 'Library', 'Application Support') : path.join(work, 'config');
   const marker = path.join(configDir, 'Mu', 'workspaces', createHash('sha256').update(directory).digest('hex'));
-  let browser, host, ownsMarker = false;
+  let browser, host;
   try {
     await fs.mkdir(directory);
     const bodies = sizes.map(n => '# Test note\n\n' + section.repeat(n) + '这里继续写一段');
     for (const [i, body] of bodies.entries()) await fs.writeFile(path.join(directory, sizes[i] + '.md'), body);
     await fs.mkdir(path.dirname(marker), {recursive: true});
     await fs.writeFile(marker + '.json', JSON.stringify({current: sizes[0] + '.md', zoomStep: 2, keySound: sound || 'Off', order: 1}), {flag: 'wx'});
-    ownsMarker = true;
     host = spawn(path.resolve(binary), ['-web', '-dir', directory, '-web-listen', '127.0.0.1:0'], {
-      env: {...process.env, XDG_CONFIG_HOME: configDir}, stdio: ['ignore', 'pipe', 'inherit'],
+      env: {...process.env, HOME: work, CFFIXED_USER_HOME: work, XDG_CONFIG_HOME: configDir}, stdio: ['ignore', 'pipe', 'inherit'],
     });
     const url = await hostURL(host);
     browser = await chromium.launch({headless: true, executablePath, args: ['--mute-audio']});
@@ -218,9 +205,6 @@ async function run() {
       const stopped = once(host, 'exit');
       host.kill('SIGINT');
       await stopped;
-    }
-    if (ownsMarker) {
-      for (const suffix of ['', '.json', '.sync.db', '.collab.db']) await fs.rm(marker + suffix, {force: true});
     }
     await fs.rm(work, {recursive: true, force: true});
   }

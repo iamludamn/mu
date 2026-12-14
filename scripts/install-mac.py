@@ -36,9 +36,6 @@ def install(sha):
         run("git", "-C", REPO, "worktree", "prune", "--expire", "now")
         run("git", "-C", REPO, "worktree", "add", "--detach", source, sha)
         try:
-            patch_script = source / "scripts/patch-mygo.py"
-            if patch_script.is_file():
-                run(sys.executable, str(patch_script), str(source), cwd=source)
             run("go", "test", "./...", cwd=source)
             desktop = source / "desktop"
             if (desktop / "package-lock.json").is_file():

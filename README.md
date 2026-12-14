@@ -240,7 +240,7 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Open the command palette | `⌘K` | `Ctrl+K` |
 | Toggle the outline sidebar | `⌘⇧O` | `Ctrl+Shift+O` |
 | Create a note | `⌘N` | `Ctrl+N` |
-| File → New Window (Mac desktop, same library) | `⌘⌥N` | — |
+| Open another window on the same library (Mac desktop) | `⌘⌥N` | — |
 | Save now | `⌘S` | `Ctrl+S` |
 | Return to the library | `⌘[` | `Ctrl+[` |
 | Toggle the event timeline | `⌘\` | `Ctrl+\` |
@@ -253,6 +253,8 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Nest / lift list items | `Tab` / `Shift+Tab` | `Tab` / `Shift+Tab` |
 | Strikethrough | `⌘⇧S` | `Ctrl+Shift+S` |
 | Underline | `⌘U` | `Ctrl+U` |
+
+On macOS, right-click Mu’s Dock icon while Mu is running and choose **New Window**, or press `⌘⌥N` in Mu. The new window opens the library and leaves the original window in place.
 
 The palette searches note titles and commands. Use the arrow keys to choose a result, Enter to open it, and Esc to dismiss. Zoom ranges from 75% to 200% and applies to the whole interface. Underline is saved as `<u>…</u>`.
 

@@ -69,8 +69,13 @@ async function checkStartup({ createEditor, setMenu, closeEditor, quitEditors })
 
 async function checkWindows(dir, original, quitEditors) {
   const file = Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu;
-  const item = file.items.find(item => item.label === 'New Window');
-  assert.equal(item.accelerator, 'Cmd+Alt+N');
+  const dock = app.dock.getMenu();
+  assert.equal(dock.items.length, 1);
+  const item = dock.items[0];
+  assert.match(item.label, /^(新建窗口|New Window)$/);
+  assert.ok(!file.items.some(entry => entry.label === item.label || entry.label === 'New Window' ||
+    entry.accelerator === 'Cmd+Alt+N'));
+  console.log('PASS native Dock menu', item.label, 'and no New Window in File');
   const read = name => readFileSync(path.join(dir, name + '.md'), 'utf8');
   const open = async (win, name) => {
     const c = win.webContents;
@@ -80,22 +85,32 @@ async function checkWindows(dir, original, quitEditors) {
     await waitFor(c, `document.activeElement?.matches('.cm-content') && !document.activeElement.closest('[inert]') &&
       document.activeElement.textContent.includes('${name}')`);
   };
-  const create = async name => {
+  const create = async (name, trigger) => {
+    const count = BrowserWindow.getAllWindows().length;
     const created = new Promise(resolve => app.once('browser-window-created', (_, win) => {
       win.webContents.once('did-finish-load', () => resolve(win));
     }));
-    item.click(item, original, {});
+    trigger();
     const win = await created;
     assert.ok(!win.isVisible() && !win.isFocused());
     assert.equal(win.webContents.getURL(), original.webContents.getURL() + '#library');
     win.webContents.debugger.attach();
     await open(win, name);
+    assert.equal(BrowserWindow.getAllWindows().length, count + 1);
     return win;
   };
   const type = (win, text) => win.webContents.debugger.sendCommand('Input.insertText', {text});
   const save = win => win.webContents.executeJavaScript('window.muFinishWindow()');
   const closed = win => new Promise(resolve => win.once('closed', resolve));
-  const first = await create('Alpha'), second = await create('Beta');
+  const first = await create('Alpha', () => item.click(item, undefined, {}));
+  const second = await create('Beta', () => {
+    // Send to Electron itself. DevTools key events bypass before-input-event.
+    for (const type of ['keyDown', 'keyUp']) {
+      first.webContents.sendInputEvent({ type, keyCode: 'N', modifiers: ['meta', 'alt'] });
+    }
+  });
+  assert.ok(await first.webContents.executeJavaScript("document.querySelector('.cm-content').textContent.includes('Alpha')"));
+  console.log('PASS Dock callback and local Cmd+Option+N each opened one library window');
   const view = Menu.getApplicationMenu().items.find(item => item.label === 'View').submenu;
   const zoom = view.items.find(item => item.label === 'Zoom In');
   const scale = "document.getElementById('mu').style.getPropertyValue('--mu-zoom')";

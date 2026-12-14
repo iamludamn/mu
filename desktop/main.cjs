@@ -106,13 +106,18 @@ function runInEditor(win, script) {
   }
 }
 
+function newWindow(url, options) {
+  if (quitting || stopping || hostLost) return;
+  createEditor(url, { ...options, library: true }).catch(error => {
+    if (startupCheck) return failCheck(error);
+    if (!stopping) dialog.showErrorBox('Mu could not open a window', safeDiagnostic(error.message));
+  });
+}
+
 function setMenu(url, options = {}) {
-  function newWindow() {
-    if (quitting || stopping || hostLost) return;
-    createEditor(url, { ...options, library: true }).catch(error => {
-      if (startupCheck) return failCheck(error);
-      if (!stopping) dialog.showErrorBox('Mu could not open a window', safeDiagnostic(error.message));
-    });
+  if (mac) {
+    const label = app.getPreferredSystemLanguages()[0]?.startsWith('zh') ? '新建窗口' : 'New Window';
+    app.dock.setMenu(Menu.buildFromTemplate([{ label, click: () => newWindow(url, options) }]));
   }
   const zoom = (label, accelerator, step) => ({
     label, accelerator, click: (_, win) => runInEditor(win, 'window.muAdjustZoom?.(' + step + ')'),
@@ -120,8 +125,7 @@ function setMenu(url, options = {}) {
   const file = [editorItem('New Note', 'CmdOrCtrl+N', 'new'), editorItem('Save', 'CmdOrCtrl+S', 'save'),
     editorItem('Open in Browser', 'CmdOrCtrl+Shift+B', 'browser'),
     { type: 'separator' }, { role: 'close', accelerator: 'CmdOrCtrl+W' }];
-  if (mac) file.splice(1, 0, { label: 'New Window', accelerator: 'Cmd+Alt+N', click: newWindow });
-  else file.push({ role: 'quit', accelerator: 'Ctrl+Q' });
+  if (!mac) file.push({ role: 'quit', accelerator: 'Ctrl+Q' });
   const menu = [
     { label: 'File', submenu: file },
     { label: 'Edit', submenu: [
@@ -225,8 +229,16 @@ async function createEditor(url, { library = false, ...session } = {}) {
   // Mu consumes modified keydowns inside its input surface. Handle window
   // shortcuts before that event reaches the renderer (including hidden menus).
   win.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.shift || input.alt ||
+    if (input.type !== 'keyDown' || input.shift ||
         !(mac ? input.meta && !input.control : input.control && !input.meta)) return;
+    if (input.alt) {
+      // Option-N can produce a dead key. Match the physical key in Mu only.
+      if (mac && input.code === 'KeyN' && !input.isComposing) {
+        event.preventDefault();
+        if (!input.isAutoRepeat) newWindow(url, session);
+      }
+      return;
+    }
     switch (input.key.toLowerCase()) {
       case 'w':
         event.preventDefault();

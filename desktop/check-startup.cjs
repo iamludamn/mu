@@ -227,6 +227,46 @@ async function checkWrapBoundary(contents) {
   }
 }
 
+async function checkTitleBar(win, y) {
+  const contents = win.webContents;
+  const hit = require(path.join(process.resourcesPath, 'bin', 'titlebar.node'));
+  const handle = win.getNativeWindowHandle();
+  const { x, buttons } = await contents.executeJavaScript(`(() => {
+    const center = el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; };
+    return { x: center(document.querySelector('.mu-note-nav .mu-spacer')),
+      buttons: [...document.querySelectorAll('.mu-note-nav button')].filter(b => b.checkVisibility()).map(center) };
+  })()`);
+  const width = win.getContentBounds().width;
+  if (!hit(handle, x, y) || hit(handle, x, y, 20) || hit(handle, x, 2) || hit(handle, x, 110) ||
+      [2, 23, 46, 69, ...buttons, width - 2].some(left => hit(handle, left, y))) {
+    throw Error('Unexpected native title bar hit region.');
+  }
+
+  // CDP bypasses AppKit like the client-area events in full screen. Count
+  // requests without ever entering a Space or activating this hidden window.
+  let exits = 0;
+  const count = () => exits++;
+  contents.ipc.on('mu:exit-full-screen', count);
+  try {
+    const send = (type, x, y) => contents.debugger.sendCommand('Input.dispatchMouseEvent',
+      { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 2 });
+    await click(contents, x, y);
+    await send('mousePressed', x, y);
+    await send('mouseReleased', x, y);
+    await send('mousePressed', x, y);
+    await send('mouseMoved', x + 20, y);
+    await send('mouseReleased', x + 20, y);
+    await send('mousePressed', x, 2);
+    await send('mouseReleased', x, 2);
+    await contents.executeJavaScript('void 0');
+    if (exits !== 1 || win.isVisible()) throw Error('Unexpected full-screen exit count: ' + exits);
+  } finally {
+    contents.ipc.removeListener('mu:exit-full-screen', count);
+  }
+  console.log('PASS native blank title bar, controls, edges, editor and full-screen exit gesture',
+    JSON.stringify({ x, y, buttons, width }));
+}
+
 async function checkToolbar(win) {
   const contents = win.webContents;
   const outer = win.getBounds();
@@ -252,6 +292,7 @@ async function checkToolbar(win) {
         back.height > 0 && Math.abs(back.y - back.height / 2) <= 1)) {
     throw Error('The editor toolbar does not align with the window buttons: ' + JSON.stringify(back));
   }
+  await checkTitleBar(win, back.y);
   const expectedRadius = Number.parseInt(process.getSystemVersion(), 10) >= 26 ? 12 : 8;
   if (back.paperX !== 4 || back.paperY !== 4 || back.radius !== expectedRadius || back.scrollbar !== 'none') {
     throw Error('Unexpected note sheet bezel or scrollbar: ' + JSON.stringify(back));

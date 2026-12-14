@@ -41,6 +41,15 @@ function configureSession(contents, url, {
   const origin = new URL(url).origin;
   const isPage = raw => typeof raw === 'string' && raw.split('#', 1)[0] === url;
   const fromEditor = event => event.senderFrame === contents.mainFrame && isPage(contents.getURL());
+  if (mac) {
+    const win = BrowserWindow.fromWebContents(contents);
+    const base = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..');
+    require(path.join(base, 'bin', 'titlebar.node'))(win.getNativeWindowHandle());
+    // In full screen Electron treats the whole window as client content.
+    contents.ipc.on('mu:exit-full-screen', event => {
+      if (fromEditor(event) && win.isFullScreen()) win.setFullScreen(false);
+    });
+  }
   // Saving and verifying a share can outlast focus. Keep this a write-only
   // operation scoped to the trusted editor, with no clipboard reads via IPC.
   contents.ipc.handle('mu:copy-text', async (event, text) => {

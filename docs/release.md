@@ -2,7 +2,7 @@
 
 ## macOS Electron client
 
-On an Apple silicon Mac, install the locked Node dependencies and build the desktop client:
+Use an Apple silicon Mac with Xcode Command Line Tools and a Node distribution that includes its Node-API headers. The build compiles a small AppKit module for native title bar double-clicks. Install the locked Node dependencies and build the desktop client.
 
 ```sh
 npm --prefix desktop ci

@@ -38,6 +38,12 @@ function run(program, args, options = {}) {
 
 async function buildHelper(directory) {
   await mkdir(directory, { recursive: true })
+  if (platform === 'darwin' && process.platform === 'darwin') {
+    const headers = path.resolve(process.execPath, '../../include/node')
+    run('xcrun', ['clang', '-arch', arch === 'x64' ? 'x86_64' : arch, '-fobjc-arc', '-mmacosx-version-min=12.0',
+      '-bundle', '-undefined', 'dynamic_lookup', '-framework', 'AppKit', '-I', headers,
+      'desktop/titlebar.m', '-o', path.join(directory, 'titlebar.node')])
+  }
   run(python, ['scripts/build-web.py'])
   const binary = path.join(directory, platform === 'win32' ? 'mu-workspace.exe' : 'mu-workspace')
   const flags = ['-s', '-w', ...Object.entries({

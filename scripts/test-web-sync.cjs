@@ -5,7 +5,7 @@
 const {chromium} = require('playwright-core');
 const assert = require('node:assert/strict');
 const {spawn, execFile} = require('node:child_process');
-const {randomBytes} = require('node:crypto');
+const {randomBytes, createHash} = require('node:crypto');
 const {once} = require('node:events');
 const fs = require('node:fs/promises');
 const http = require('node:http');
@@ -37,12 +37,12 @@ async function waitUntil(check, description, timeout = 15000) {
 // authenticated sync. Only the generated static files can be served here.
 const types = {'.html':'text/html', '.js':'application/javascript', '.css':'text/css',
   '.svg':'image/svg+xml', '.otf':'font/otf', '.ttf':'font/ttf', '.woff2':'font/woff2'};
-function staticFiles() {
+function staticFiles(overrides = new Map()) {
   return http.createServer(async (req, res) => {
     try {
       const relative = decodeURIComponent(new URL(req.url, 'http://localhost').pathname.slice(1)) || 'index.html';
       if (relative.split('/').some(part => !part || part.startsWith('.')) || relative.includes('\\')) throw Error();
-      const data = await fs.readFile(path.join(output, relative));
+      const data = overrides.get(relative) ?? await fs.readFile(path.join(output, relative));
       res.writeHead(200, {'content-type':types[path.extname(relative)] || 'application/octet-stream'}).end(data);
     } catch { res.writeHead(404).end(); }
   });
@@ -1015,6 +1015,69 @@ async function checkLibrary(browser, origin) {
   }
 }
 
+// Serve several releases at the same URL, with a second unsaved tab open.
+async function checkWebUpdate(browser) {
+  const index = await fs.readFile(path.join(output, 'index.html'), 'utf8');
+  const worker = await fs.readFile(path.join(output, 'sw.js'), 'utf8');
+  const legacy = `
+    self.oninstall = e => e.waitUntil(caches.open('legacy').then(c => c.addAll(['./', './app.js', './app.css'])));
+    self.onactivate = e => e.waitUntil(clients.claim());
+    self.onfetch = e => e.respondWith(caches.match(e.request).then(r => r || fetch(e.request)));
+  `;
+  const files = new Map();
+  const server = staticFiles(files);
+  const digest = data => createHash('sha256').update(data).digest('base64');
+  const script = digest(await fs.readFile(path.join(output, 'app.js')));
+  const style = digest(await fs.readFile(path.join(output, 'app.css')));
+  function publish(version) {
+    const js = `window.build = ${version}; navigator.serviceWorker.register('./sw.js');`;
+    const css = `:root { --build: ${version}; }`;
+    files.set('app.js', js);
+    files.set('app.css', css);
+    files.set('sw.js', version ? worker : legacy);
+    files.set('index.html', version ? index.replaceAll(script, digest(js)).replaceAll(style, digest(css))
+      : '<textarea></textarea><link rel="stylesheet" href="./app.css"><script src="./app.js"></script>');
+  }
+  publish(0);
+  const context = await browser.newContext();
+  try {
+    const url = 'http://127.0.0.1:' + await bind(server) + '/';
+    const draft = await context.newPage();
+    await draft.goto(url);
+    await draft.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await draft.locator('textarea').fill('unsaved');
+    const page = await context.newPage();
+    await page.goto(url);
+    const reload = async version => {
+      await page.reload();
+      assert.deepEqual(await page.evaluate(() => [window.build,
+        Number(getComputedStyle(document.documentElement).getPropertyValue('--build'))]), [version, version]);
+      assert.equal(await draft.locator('textarea').inputValue(), 'unsaved');
+    };
+    publish(1);
+    await page.evaluate(async () => {
+      navigator.serviceWorker.addEventListener('controllerchange', () => { window.upgraded = true; });
+      await (await navigator.serviceWorker.ready).update();
+    });
+    await page.waitForFunction(() => window.upgraded);
+    await reload(1);
+    publish(2);
+    await reload(2);
+    publish(3);
+    files.set('app.css', '/* stale */');
+    await reload(2);
+    await context.setOffline(true);
+    await reload(2);
+    await context.setOffline(false);
+    publish(3);
+    await reload(3);
+    console.log('PASS legacy worker migration, one-refresh updates, unsaved sibling tab, mixed build rejection and offline fallback');
+  } finally {
+    await context.close();
+    server.close();
+  }
+}
+
 async function runTest() {
   await fs.access(path.join(output, 'app.js'));
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'mu-web-sync-'));
@@ -1041,6 +1104,7 @@ async function runTest() {
     }, 'the authenticated notebook');
     const webOrigin = 'http://127.0.0.1:' + await bind(web);
     browser = await chromium.launch({headless: true, executablePath: process.argv[2], args: ['--mute-audio']});
+    await checkWebUpdate(browser);
     await checkEditingGeometry(browser, webOrigin);
     await checkTableComments(browser, webOrigin);
     await checkDocumentBlocks(browser, webOrigin);

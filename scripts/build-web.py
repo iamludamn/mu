@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Mu's shared editor for the Go workspace host or a static website."""
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -24,12 +25,25 @@ subprocess.run(["npm", "run", "build", "--", f"--outfile={output / 'app.js'}"], 
 shutil.copytree(root / "internal/theme/fonts", output / "fonts", dirs_exist_ok=True)
 if args.standalone:
     shutil.copyfile(root / "assets/icon.svg", output / "icon.svg")
-    shutil.copyfile(client / "index.html", output / "index.html")
-    assets = ["index.html", "app.js", "app.css", "icon.svg"]
-    assets += sorted(str(path.relative_to(output)) for path in (output / "fonts").glob("*.otf"))
-    digest = hashlib.sha256()
-    for filename in assets:
-        digest.update(filename.encode() + hashlib.sha256((output / filename).read_bytes()).digest())
-    manifest = {"version": digest.hexdigest(), "assets": assets}
-    worker = (client / "offline-worker.js").read_text()
-    (output / "sw.js").write_text(worker.replace("MU_OFFLINE_BUILD", json.dumps(manifest), 1))
+    # Keep the server's fixed filenames, but pin each request to its contents.
+    assets = []
+
+    def asset(filename):
+        digest = hashlib.sha256((output / filename).read_bytes()).digest()
+        checksum = base64.b64encode(digest).decode()
+        url = f"./{filename}?sha256={checksum}"
+        assets.append(url)
+        return url, "sha256-" + checksum
+
+    css = (output / "app.css").read_text()
+    for font in sorted((output / "fonts").glob("*.otf")):
+        filename = font.relative_to(output).as_posix()
+        css = css.replace("./" + filename, asset(filename)[0])
+    (output / "app.css").write_text(css)
+    page = (client / "index.html").read_text()
+    for filename in ("app.js", "app.css", "icon.svg"):
+        url, integrity = asset(filename)
+        page = page.replace(f'"./{filename}"', f'"{url}" integrity="{integrity}"')
+    manifest = f'<!-- mu-assets {json.dumps(assets)} -->'
+    (output / "index.html").write_text(page.replace("</head>", manifest + "\n</head>"))
+    shutil.copyfile(client / "offline-worker.js", output / "sw.js")

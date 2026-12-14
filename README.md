@@ -19,6 +19,8 @@ In the library, open **Cloud sync**. Enter the same server URL and bearer token 
 
 Host the site over HTTPS or use localhost. For a separate website origin, use a Mu sync server or Cloudflare Worker with browser CORS support from this revision. A reverse proxy serving the site and the sync API at the same origin also works. The browser stores its connection and cache in IndexedDB for this site, directory and browser profile. Use **Disconnect** to remove the saved credential. Once the site has cached its assets, you can reopen it offline and sync later.
 
+Refresh the standalone site to load an update. Mu checks the entry page and verifies changed files before switching builds. Offline or incomplete updates keep the last complete version. Other open tabs stay on their current version until refreshed. When upgrading from the original cache-first worker, the first refresh may install the new worker in the background. Refresh once more after installation. Keep site data intact to preserve unsynced edits.
+
 Library **Settings → Import Markdown** accepts one or more UTF-8 files. To download a note, choose **Export Markdown** from its menu. Pasted images are embedded in the Markdown; external attachment files, empty folders and browser-local comments do not travel through Markdown sync. Clearing site data removes the browser copy and any edits that have not yet synced.
 
 ## Run on desktop

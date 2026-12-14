@@ -604,7 +604,9 @@ export function createShell(root, actions) {
   }
 
   function renderOutline(headings) {
-    const fingerprint = headings.map(h => [h.level, h.line, h.title].join("\n")).join("\t");
+    const pending = headings === null;
+    headings ??= [];
+    const fingerprint = pending ? null : headings.map(h => [h.level, h.line, h.title].join("\n")).join("\t");
     if (previousHeadings === fingerprint && rail.childNodes.length) return;
     previousHeadings = fingerprint;
     const hasTitle = headings[0]?.level === 1;
@@ -623,7 +625,8 @@ export function createShell(root, actions) {
         outlineList.append(button);
       }
     }
-    if (!headings.length) outlineList.append(node("p", "", "No headings"));
+    outlineList.setAttribute("aria-busy", String(pending));
+    if (!headings.length) outlineList.append(node("p", "", pending ? "Building outline…" : "No headings"));
     const ticks = Math.min(8, Math.max(1, headings.length));
     rail.replaceChildren(...Array.from({length: ticks}, () => node("i")));
   }
@@ -685,7 +688,7 @@ export function createShell(root, actions) {
       outline.inert = !open; timelineParent.inert = !model.collabOpen;
       rail.setAttribute("aria-expanded", String(open));
       events.setAttribute("aria-expanded", String(!!model.collabOpen));
-      renderOutline(model.headings || []);
+      renderOutline(model.headings);
       updateActiveHeading();
       if (revealOutline) outlineRows[activeHeading]?.button.scrollIntoView({block:"nearest",container:"nearest"});
     }

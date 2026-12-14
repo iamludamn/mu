@@ -1,7 +1,7 @@
 import {EditorSelection, EditorState} from '@codemirror/state';
 import {drawSelection, EditorView, keymap, layer, placeholder, RectangleMarker, ViewPlugin} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
-import {ensureSyntaxTree} from '@codemirror/language';
+import {Outline} from './outline.js';
 import {htmlPreviewRange} from './markdown-html.js';
 import {commentRanges} from './collaboration.js';
 import {cellTextOffset} from './markdown-table.js';
@@ -180,6 +180,7 @@ export class NoteEditor {
       extensions: [
         EditorView.contentAttributes.of({'aria-label': 'Note body', spellcheck: 'false'}),
         EditorView.lineWrapping, history(), drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
+        ViewPlugin.define(view => this.outline = new Outline(view, rows => hooks.outlineChanged(this, rows))),
         windowCaret, textSelection, placeholder('Write your first line…'),
         markdownExtensions({
           openLink: hooks.openLink, resolveImage: ref => imageURL(this.path, ref),
@@ -208,21 +209,7 @@ export class NoteEditor {
       selection:{anchor:0}, userEvent:'input'});
     this.endings = new LineEndings(raw);
   }
-  headings() {
-    const {state} = this.view;
-    const tree = ensureSyntaxTree(state, state.doc.length, 20);
-    const result = [];
-    tree?.iterate({enter(node) {
-      const match = /^(?:ATX|Setext)Heading(\d)$/.exec(node.name);
-      if (match) {
-        const line = state.doc.lineAt(node.from);
-        result.push({line: line.number, level: Number(match[1]),
-          title: line.text.replace(/^\s*#{1,6}\s+|\s+#+\s*$/g, '')});
-        return false;
-      }
-    }});
-    return result;
-  }
+  headings() { return this.outline.read(); }
   paste(event) {
     const parts = pastedParts(event.clipboardData);
     if (!parts.length) return false;

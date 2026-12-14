@@ -274,6 +274,11 @@ async function start() {
     note = new NoteEditor(shell.editorParent, path, raw, {
       sound:() => session.keySound, changed, report, openImage:(src, location) => previewImage(src, location, note?.view),
       openLink: ref => attempt(() => openLink(ref)),
+      outlineChanged(draft, headings) {
+        if (draft !== note || model.home || model.headings === headings) return;
+        model.headings = headings;
+        render();
+      },
     }, selection);
     model.headings = note.headings();
     shell.clearError();
@@ -359,7 +364,7 @@ async function start() {
     bind(path, text); await updateSession();
   }
   async function goHome() {
-    await finish(); model.home = true; model.title = '';
+    await finish(); note?.outline.destroy(); model.home = true; model.title = '';
     collab.noteChanged();
     await catalog.refresh(); render(); await updateSession();
   }
@@ -374,7 +379,10 @@ async function start() {
     }
     if (fragment) {
       const slug = decodeURIComponent(fragment);
-      const h = note.headings().find(h => h.title.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-') === slug);
+      const draft = note;
+      const headings = await draft.outline.whenReady();
+      if (!headings || draft !== note || model.home) return;
+      const h = headings.find(h => h.title.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s+/g, '-') === slug);
       if (h) actions.jump(h.line);
     }
   }

@@ -267,7 +267,7 @@ async function start() {
     model.current = ''; model.title = ''; model.headings = []; model.home = true; model.conflict = false;
     shell.clearError(); collab.noteChanged(); editContext();
   }
-  function bind(path, raw, selection, focus = true) {
+  function bind(path, raw) {
     clearTimeout(timer);
     note?.view.destroy();
     model.current = path; model.home = false; model.title = ''; model.conflict = false;
@@ -279,11 +279,17 @@ async function start() {
         model.headings = headings;
         render();
       },
-    }, selection);
+    });
     model.headings = note.headings();
     shell.clearError();
     collab.noteChanged(); render(); editContext();
-    if (focus) note.view.focus();
+    note.view.focus();
+  }
+  function applyRemote(draft, text) {
+    const changes = draft.applyRemote(text);
+    draft.pendingReload = false;
+    model.headings = draft.headings();
+    collab.noteUpdated(changes);
   }
   function changed(draft) {
     if (draft !== note) return;
@@ -313,8 +319,12 @@ async function start() {
         if (draft === note && snapshot === draft.view.state.doc) {
           recovery.clear(draft);
           if (disk === undefined) unbind();
-          else bind(draft.path, disk, Math.min(disk.replace(/\r\n/g,'\n').length, draft.view.state.selection.main.head),
-            draft.view.hasFocus);
+          else {
+            applyRemote(draft, disk);
+            model.conflict = false;
+            shell.clearError();
+          }
+          render(); editContext();
           await updateSession();
           return;
         }
@@ -435,6 +445,10 @@ async function start() {
     refresh = refresh.catch(() => {}).then(poll);
     return refresh;
   }
+  function canReload(draft) {
+    return !busy && !model.home && !model.conflict && !frozen && draft === note &&
+      draft?.pendingReload && draft.canReload;
+  }
   async function poll() {
     const state = await rpc('workspace.poll');
     boot.State.Cloud = state.Cloud;
@@ -442,8 +456,11 @@ async function start() {
     collab.update(state);
     if (busy) return;
     editContext(true);
-    if (state.Files === fileRevision) return;
+    if (state.Files === fileRevision && !canReload(note)) return;
     const delta = await catalog.refresh();
+    // The catalog consumes this delta even if composition, a save or a
+    // navigation overlaps the read. Retry against the latest disk version.
+    if (note && delta.Changed?.some(e => e.Path === note.path)) note.pendingReload = true;
     if (busy) return;
     if (delta.Removed?.length) {
       reconcileLibrary();
@@ -452,12 +469,12 @@ async function start() {
     const draft = note;
     if (draft && !model.home && !draft.dirty && !draft.naming) {
       if (delta.Removed?.includes(draft.path)) { unbind(); await updateSession(); }
-      else if (delta.Changed?.some(e => e.Path === draft.path)) {
-        const baseline = draft.baseline;
-        const text = await rpc('store.read', {path:draft.path});
-        if (!busy && note === draft && !draft.dirty && baseline === draft.baseline && text !== baseline) {
-          bind(draft.path, text, Math.min(text.replace(/\r\n/g,'\n').length, draft.view.state.selection.main.head),
-            draft.view.hasFocus);
+      else if (canReload(draft)) {
+        const {path, baseline} = draft;
+        const text = await rpc('store.read', {path});
+        if (canReload(draft) && draft.path === path && draft.baseline === baseline) {
+          if (text !== baseline) applyRemote(draft, text);
+          else draft.pendingReload = false;
         }
       }
     }

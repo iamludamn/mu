@@ -1290,6 +1290,47 @@ async function runTest() {
       assert.ok(!error && result && !result.isError, JSON.stringify(error ?? result?.content));
       return JSON.parse(result.content[0].text);
     }
+    // Exercise a background pull without opening the sync dialog (which
+    // deliberately moves focus and dismisses the comment form).
+    {
+      const path = 'Reading.md';
+      let content = Array.from({length:100}, (_, i) => 'Reading paragraph ' + i).join('\n\n');
+      let {revision} = await tool('write_note', {path, content});
+      await pressSync();
+      await buttons(path).click();
+      const scroller = page.locator('.cm-scroller');
+      await body.waitFor();
+      await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      const line = body.getByText('Reading paragraph 95', {exact:true});
+      await line.click();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Shift+ArrowLeft');
+      await page.keyboard.press('Shift+ArrowLeft');
+      const original = await body.elementHandle();
+      const top = (await line.boundingBox()).y;
+      const pull = async (prefix, previous, marker) => {
+        content = prefix + content.replace(previous, marker);
+        ({revision} = await tool('write_note', {path, content, revision}));
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await body.getByText(marker, {exact:true}).waitFor({timeout:40000});
+        assert.ok(await original.evaluate(el => el.isConnected));
+        assert.ok(Math.abs((await line.boundingBox()).y - top) <= 1);
+      };
+      await pull('Inserted above\n\n', 'Reading paragraph 96', 'Remote marker');
+      assert.ok(await body.evaluate(el => el === document.activeElement));
+      assert.equal(await page.evaluate(() => getSelection().toString()), '95');
+      await page.locator('.mu-comment-trigger').click();
+      const draft = page.getByLabel('写下评论');
+      await draft.fill('Preserve this draft');
+      await pull('Another insertion\n\n', 'Remote marker', 'Another marker');
+      assert.ok(await draft.evaluate(el => el === document.activeElement));
+      assert.equal(await draft.inputValue(), 'Preserve this draft');
+      await draft.press('Control+Enter');
+      await draft.waitFor({state:'hidden'});
+      await buttons('Back to library').click();
+      assert.equal((await tool('read_note', {path})).revision, revision);
+      console.log('PASS live MCP changes preserve reading position, selection, focus and comment draft');
+    }
     const pathOnServer = 'Release.md';
     const content = '# Release\n\n- [ ] Check the build';
     const created = await tool('write_note', {path:pathOnServer, content});

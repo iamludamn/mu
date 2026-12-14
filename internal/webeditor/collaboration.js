@@ -91,7 +91,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
   root.append(trigger)
   let events = [], commentsByID = new Map(), revision, generation = 0, cloud = {}
   const seenAgents = new Map()
-  let blockButton
+  let blockButton, commentAnchor
   let editing, commentBox, review, cloudBox, cloudStatus, dismissed, pulse, pulseTimer, scrollToNewest = false
 
   const attempt = fn => async () => {
@@ -393,7 +393,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     if (!commentBox) return
     dismissed = editor()?.state.selection.main
     commentBox.remove()
-    commentBox = undefined
+    commentBox = commentAnchor = undefined
     const anchor = blockButton
     blockButton = undefined
     anchor?.removeAttribute('aria-expanded')
@@ -429,6 +429,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     const form = tag('form', null, 'mu-comment-box')
     form.setAttribute('aria-label', '评论')
     const start = range?.from ?? view.state.selection.main.from, doc = view.state.doc.toString()
+    const targetRange = {from:start, to:start + quote.length}
     const original = events.findLast(e => openComment(e) && e.quote === quote && quoteOffset(doc, e) === start)
     const body = tag('textarea')
     body.rows = 1
@@ -457,8 +458,9 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
         await flush()
         // Saving an untitled note may finalize its filename without replacing the editor.
         if (!path() || editor() !== view || commentBox !== form) return
-        if (view.state.sliceDoc(start, start + quote.length) !== quote) throw new Error('选区已改变，请重新选择。')
-        const target = range ? blockSource(rawText(), view.state.doc, start, range.to) : {quoteStart:start + 1, quote}
+        const {from, to} = targetRange
+        if (view.state.sliceDoc(from, to) !== quote) throw new Error('选区已改变，请重新选择。')
+        const target = range ? blockSource(rawText(), view.state.doc, from, to) : {quoteStart:from + 1, quote}
         await rpc('timeline.comment', { Path: path(), Event: {
           id: original?.id, version: original?.version, ...target, body: text,
         } })
@@ -471,6 +473,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     trigger.hidden = true
     blockButton = anchor
     anchor?.setAttribute('aria-expanded', 'true')
+    commentAnchor = targetRange
     commentBox = form
     root.append(form)
     if (!positionComment(form)) { closeComment(); return }
@@ -620,6 +623,15 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     } catch (error) { box.remove(); report(error) }
   }
 
+  function noteUpdated(changes) {
+    if (commentAnchor) {
+      commentAnchor.from = changes.mapPos(commentAnchor.from, 1)
+      commentAnchor.to = changes.mapPos(commentAnchor.to, -1)
+    }
+    requestAnimationFrame(positionTrigger)
+    void attempt(refresh)()
+  }
+
   function noteChanged() {
     generation++
     editing = undefined
@@ -645,5 +657,5 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     }
   }
 
-  return { panel, toggle, openCloud, comment, update, noteChanged, noteRenamed: attempt(refresh) }
+  return { panel, toggle, openCloud, comment, update, noteChanged, noteUpdated, noteRenamed: attempt(refresh) }
 }

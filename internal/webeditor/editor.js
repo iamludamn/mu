@@ -1,7 +1,8 @@
-import {EditorSelection, EditorState} from '@codemirror/state';
+import {EditorSelection, EditorState, Transaction} from '@codemirror/state';
 import {drawSelection, EditorView, keymap, layer, placeholder, RectangleMarker, ViewPlugin} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {Outline} from './outline.js';
+import {remoteUpdate} from './remote.js';
 import {htmlPreviewRange} from './markdown-html.js';
 import {commentRanges} from './collaboration.js';
 import {cellTextOffset} from './markdown-table.js';
@@ -168,13 +169,13 @@ const windowCaret = ViewPlugin.fromClass(class {
 });
 
 export class NoteEditor {
-  constructor(parent, path, raw, hooks, selection) {
+  constructor(parent, path, raw, hooks) {
     this.path = path;
     this.baseline = raw;
     this.endings = new LineEndings(raw);
     this.pastes = new Set();
     this.hooks = hooks;
-    const caret = selection ?? (/^#\s/.test(raw) ? 2 : 0);
+    const caret = /^#\s/.test(raw) ? 2 : 0;
     this.view = new EditorView({parent, state: EditorState.create({
       doc: raw, selection: {anchor: caret},
       extensions: [
@@ -190,7 +191,7 @@ export class NoteEditor {
         EditorView.domEventHandlers({paste: event => this.paste(event)}),
         ViewPlugin.define(view => listenForKeySounds(view.contentDOM, kind => playSound(hooks.sound(), kind))),
         EditorView.updateListener.of(update => {
-          if (!update.docChanged) return;
+          if (!update.docChanged || update.transactions.some(tr => tr.annotation(Transaction.remote))) return;
           this.endings.apply(update);
           for (const marker of this.pastes) {
             marker.from = update.changes.mapPos(marker.from, -1);
@@ -204,6 +205,22 @@ export class NoteEditor {
   }
   get dirty() { return this.view.state.doc !== this.clean; }
   text() { return this.endings.stringify(this.view.state.doc); }
+  get canReload() {
+    return !this.dirty && !this.saving && !this.naming && !this.pastes.size && !this.view.compositionStarted;
+  }
+  applyRemote(raw) {
+    const {view} = this;
+    const update = remoteUpdate(view.state, raw);
+    if (!update.changes.empty) {
+      // The reader can be far from the caret. Keep the top line and its
+      // intra-line offset, even at the bottom when an agent appends text.
+      view.dispatch({...update, effects: view.scrollSnapshot().map(update.changes)});
+    }
+    this.endings = new LineEndings(raw);
+    this.baseline = raw;
+    this.clean = view.state.doc;
+    return update.changes;
+  }
   restoreSnapshot(raw) {
     this.view.dispatch({changes:{from:0, to:this.view.state.doc.length, insert:raw},
       selection:{anchor:0}, userEvent:'input'});

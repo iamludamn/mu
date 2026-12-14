@@ -9,17 +9,21 @@ const { safeDiagnostic, startWorkspace, workspaceDir } = require('./helper.cjs')
 app.once('ready', () => { nativeTheme.themeSource = 'light'; });
 
 const mac = process.platform === 'darwin';
+const startupCheck = mac && app.commandLine.hasSwitch('mu-check-startup');
 const macWindowOptions = {
   titleBarStyle: 'hidden', titleBarOverlay: true,
   trafficLightPosition: { x: 16, y: 18 },
 };
-let window;
+// Most recently focused last. Each editor has its own renderer and close
+// handshake, but all use one workspace capability and Electron session.
+const editors = new Set();
+const checkingClose = new Set();
+function currentEditor() { return [...editors].at(-1); }
 let workspace;
 let quitting = false;
 let stopping = false;
 let stopped = false;
 let hostLost = false;
-let checkingClose = false;
 let browserOpened = false;
 let exitCode = 0;
 
@@ -41,8 +45,8 @@ function configureSession(contents, url, {
   const origin = new URL(url).origin;
   const isPage = raw => typeof raw === 'string' && raw.split('#', 1)[0] === url;
   const fromEditor = event => event.senderFrame === contents.mainFrame && isPage(contents.getURL());
+  const win = BrowserWindow.fromWebContents(contents);
   if (mac) {
-    const win = BrowserWindow.fromWebContents(contents);
     const base = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..');
     require(path.join(base, 'bin', 'titlebar.node'))(win.getNativeWindowHandle());
   }
@@ -67,7 +71,8 @@ function configureSession(contents, url, {
       throw Error('Could not open Mu in the default browser.');
     }
   });
-  const allowClipboard = (sender, permission) => sender === contents && isPage(sender.getURL()) &&
+  const allowClipboard = (sender, permission) => !!sender && editors.has(BrowserWindow.fromWebContents(sender)) &&
+    isPage(sender.getURL()) &&
     ['clipboard-read', 'clipboard-sanitized-write', 'clipboard-write'].includes(permission);
   contents.session.setPermissionCheckHandler((sender, permission, requestingOrigin) =>
     allowClipboard(sender, permission) && URL.parse(requestingOrigin)?.origin === origin);
@@ -84,7 +89,7 @@ function configureSession(contents, url, {
     if (isPage(contents.getURL()) && external && external.origin !== origin &&
         ['https:', 'http:', 'mailto:'].includes(external.protocol)) {
       shell.openExternal(external.href).catch(() => {
-        if (window) void dialog.showMessageBox(window, { message: 'Could not open the link in its default application.' });
+        if (!win.isDestroyed()) void dialog.showMessageBox(win, { message: 'Could not open the link in its default application.' });
       });
     }
     return { action: 'deny' };
@@ -92,23 +97,31 @@ function configureSession(contents, url, {
 }
 
 function editorItem(label, accelerator, action) {
-  return { label, accelerator, click: () => runInEditor('window.muMenuAction?.(' + JSON.stringify(action) + ')') };
+  return { label, accelerator, click: (_, win) => runInEditor(win, 'window.muMenuAction?.(' + JSON.stringify(action) + ')') };
 }
 
-function runInEditor(script) {
-  if (window && !window.isDestroyed()) {
-    window.webContents.executeJavaScript(script).catch(() => {});
+function runInEditor(win, script) {
+  if (editors.has(win) && !win.isDestroyed()) {
+    win.webContents.executeJavaScript(script).catch(() => {});
   }
 }
 
-function setMenu() {
+function setMenu(url, options = {}) {
+  function newWindow() {
+    if (quitting || stopping || hostLost) return;
+    createEditor(url, { ...options, library: true }).catch(error => {
+      if (startupCheck) return failCheck(error);
+      if (!stopping) dialog.showErrorBox('Mu could not open a window', safeDiagnostic(error.message));
+    });
+  }
   const zoom = (label, accelerator, step) => ({
-    label, accelerator, click: () => runInEditor('window.muAdjustZoom?.(' + step + ')'),
+    label, accelerator, click: (_, win) => runInEditor(win, 'window.muAdjustZoom?.(' + step + ')'),
   });
   const file = [editorItem('New Note', 'CmdOrCtrl+N', 'new'), editorItem('Save', 'CmdOrCtrl+S', 'save'),
     editorItem('Open in Browser', 'CmdOrCtrl+Shift+B', 'browser'),
     { type: 'separator' }, { role: 'close', accelerator: 'CmdOrCtrl+W' }];
-  if (!mac) file.push({ role: 'quit', accelerator: 'Ctrl+Q' });
+  if (mac) file.splice(1, 0, { label: 'New Window', accelerator: 'Cmd+Alt+N', click: newWindow });
+  else file.push({ role: 'quit', accelerator: 'Ctrl+Q' });
   const menu = [
     { label: 'File', submenu: file },
     { label: 'Edit', submenu: [
@@ -135,8 +148,8 @@ async function finishApp() {
 }
 
 async function closeEditor(win) {
-  if (checkingClose) return;
-  checkingClose = true;
+  if (checkingClose.has(win)) return;
+  checkingClose.add(win);
   let timer;
   try {
     if (hostLost) throw new Error('The workspace service has stopped.');
@@ -148,12 +161,13 @@ async function closeEditor(win) {
     ]);
     if (result.error) throw new Error(String(result.error));
     // Browser tabs and cloud sync both need the worker after the window closes.
-    if (mac && (result.connected || browserOpened) && !quitting && !win.isDestroyed()) {
+    if (mac && editors.size === 1 && (result.connected || browserOpened) && !quitting && !win.isDestroyed()) {
       win.hide();
       return;
     }
   } catch (error) {
     if (!win.isDestroyed()) {
+      if (startupCheck) return failCheck(error);
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning', message: 'Mu could not save the note.',
         detail: safeDiagnostic(error.message),
@@ -163,7 +177,7 @@ async function closeEditor(win) {
     }
   } finally {
     clearTimeout(timer);
-    checkingClose = false;
+    checkingClose.delete(win);
   }
   // Saving has been acknowledged (or the user explicitly discarded the draft).
   // Destroy bypasses another native close event and a duplicate unload prompt.
@@ -176,16 +190,38 @@ async function openWorkspace(dir) {
   workspace = startWorkspace(path.join(base, 'bin', executable), dir);
   const url = await workspace.ready;
   if (stopping) return;
+  workspace.exited.then(() => {
+    if (stopping) return;
+    hostLost = true;
+    const win = currentEditor();
+    if (win) void dialog.showMessageBox(win, {
+      type: 'error', message: 'The workspace service stopped unexpectedly.',
+      detail: 'Copy any unsaved text before closing and reopening Mu.',
+    });
+  });
+  setMenu(url);
+  await createEditor(url);
+}
+
+async function createEditor(url, { library = false, ...session } = {}) {
+  const base = app.isPackaged ? process.resourcesPath : path.resolve(__dirname, '..');
   const icon = path.join(base, app.isPackaged ? '' : 'assets', 'icon.png');
   const win = new BrowserWindow({
     title: 'Mu', show: false, backgroundColor: '#ffffff', autoHideMenuBar: true,
     ...windowBounds(screen.getPrimaryDisplay().workAreaSize),
     ...(mac ? macWindowOptions : { icon }),
-    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, preload: path.join(__dirname, 'preload.cjs') },
+    ...(startupCheck ? { focusable: false, width: 900, height: 700 } : {}),
+    webPreferences: {
+      backgroundThrottling: !startupCheck, sandbox: true, nodeIntegration: false,
+      contextIsolation: true, preload: path.join(__dirname, 'preload.cjs'),
+    },
   });
-  window = win;
-  configureSession(win.webContents, url);
-  setMenu();
+  editors.add(win);
+  win.on('focus', () => { editors.delete(win); editors.add(win); });
+  win.on('closed', () => {
+    editors.delete(win);
+    if (quitting) currentEditor()?.close();
+  });
   // Mu consumes modified keydowns inside its input surface. Handle window
   // shortcuts before that event reaches the renderer (including hidden menus).
   win.webContents.on('before-input-event', (event, input) => {
@@ -202,19 +238,22 @@ async function openWorkspace(dir) {
         break;
     }
   });
-  workspace.exited.then(() => {
-    if (!stopping && !win.isDestroyed()) {
-      hostLost = true;
-      void dialog.showMessageBox(win, {
-        type: 'error', message: 'The workspace service stopped unexpectedly.',
-        detail: 'Copy any unsaved text before closing and reopening Mu.',
-      });
-    }
-  });
   win.on('close', event => { event.preventDefault(); void closeEditor(win); });
-  win.on('closed', () => { window = undefined; void finishApp(); });
-  win.once('ready-to-show', () => win.show());
-  await win.loadURL(url);
+  if (!startupCheck) win.once('ready-to-show', () => win.show());
+  try {
+    configureSession(win.webContents, url, session);
+    await win.loadURL(library ? url + '#library' : url);
+    return win;
+  } catch (error) {
+    if (!win.isDestroyed()) win.destroy();
+    throw error;
+  }
+}
+
+function quitEditors() {
+  // Close serially so a failed save can cancel the rest of the quit.
+  quitting = true;
+  currentEditor()?.close();
 }
 
 function start() {
@@ -229,6 +268,7 @@ function start() {
   app.setPath('sessionData', userData);
   if (!app.requestSingleInstanceLock()) { app.quit(); return; }
   function restoreWindow() {
+    const window = currentEditor();
     if (window && !quitting) {
       if (window.isMinimized()) window.restore();
       window.show();
@@ -239,9 +279,8 @@ function start() {
   if (mac) app.on('activate', restoreWindow);
   app.on('before-quit', event => {
     if (stopped) return;
-    quitting = true;
     event.preventDefault();
-    if (window) window.close();
+    if (editors.size) quitEditors();
     else void finishApp();
   });
   app.on('window-all-closed', () => { void finishApp(); });
@@ -256,14 +295,18 @@ function failStartup(error) {
   const detail = safeDiagnostic(error.message);
   const hint = /timeout|locked/i.test(detail) ? '\nClose any other copy of Mu that is using this folder and try again.' : '';
   dialog.showErrorBox('Mu could not open the workspace', detail + hint);
-  if (window) window.destroy();
-  else void finishApp();
+  void finishApp();
 }
 
-if (mac && app.commandLine.hasSwitch('mu-check-startup')) {
-  require('./check-startup.cjs').checkStartup(configureSession, macWindowOptions, closeEditor).then(
+function failCheck(error) {
+  console.error('Mu startup check:', safeDiagnostic(error.message));
+  app.exit(1);
+}
+
+if (startupCheck) {
+  require('./check-startup.cjs').checkStartup({ createEditor, setMenu, closeEditor, quitEditors }).then(
     () => app.exit(0),
-    error => { console.error('Mu startup check:', safeDiagnostic(error.message)); app.exit(1); },
+    failCheck,
   );
 } else {
   try { start(); }

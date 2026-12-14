@@ -25,6 +25,8 @@ async function start() {
   const recovery = await createRecovery(boot.Directory, rpc, globalThis, {beacon:!browserNotebook});
   const recovered = await recovery.restore();
   const session = {...boot.Session};
+  // An additional desktop window starts in the library without changing the saved session.
+  if (window.muDesktop && location.hash === '#library') session.home = true;
   // Retire old browser preferences without resetting the rest of the workspace.
   delete session.appearance;
   delete session.list;

@@ -26,6 +26,8 @@ def check(bundle, screenshot=None):
         note = notes / "Desk.md"
         original = "# Desk\n\nReady."
         note.write_text(original)
+        for name in ("Alpha", "Beta"):
+            (notes / (name + ".md")).write_text("# " + name)
         config = home / "Library/Application Support/Mu/workspaces"
         config.mkdir(parents=True)
         marker = hashlib.sha256(str(notes).encode()).hexdigest()
@@ -38,7 +40,7 @@ def check(bundle, screenshot=None):
             args.append("--mu-capture-toolbar")
         proc = subprocess.Popen(args, cwd=home, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
         try:
-            code = proc.wait(timeout=40)
+            code = proc.wait(timeout=60)
             if code:
                 raise RuntimeError(f"Packaged Mu startup check exited with status {code}")
             saved = note.read_text()

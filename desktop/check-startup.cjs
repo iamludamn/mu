@@ -1,9 +1,9 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { app, BrowserWindow, clipboard, nativeTheme, screen } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, nativeTheme, screen } = require('electron');
 const { createHash } = require('node:crypto');
-const { realpathSync, writeFileSync } = require('node:fs');
+const { readFileSync, realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
@@ -11,7 +11,7 @@ const { startWorkspace, workspaceDir } = require('./helper.cjs');
 
 // A hidden window still gets Chromium compositor frames for the CodeMirror editor.
 // The activation policy keeps the process out of the Dock and prevents focus.
-async function checkStartup(configureSession, macWindowOptions, closeEditor) {
+async function checkStartup({ createEditor, setMenu, closeEditor, quitEditors }) {
   app.setActivationPolicy('prohibited');
   const home = process.env.MU_STARTUP_CHECK_HOME;
   if (!home || process.env.HOME !== home || process.env.CFFIXED_USER_HOME !== home ||
@@ -32,20 +32,13 @@ async function checkStartup(configureSession, macWindowOptions, closeEditor) {
   let win;
   try {
     const url = await workspace.ready;
-    win = new BrowserWindow({
-      ...macWindowOptions,
-      show: false, focusable: false, paintWhenInitiallyHidden: true,
-      width: 900, height: 700,
-      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true,
-        ...macWindowOptions.webPreferences, preload: path.join(__dirname, 'preload.cjs'), backgroundThrottling: false },
-    });
-    const contents = win.webContents;
     const launches = [], copies = [];
-    configureSession(contents, url, {
+    const options = {
       openBrowser: async target => { launches.push(target); },
       writeText: async text => { copies.push(text); },
-    });
-    await win.loadURL(url);
+    };
+    win = await createEditor(url, options);
+    const contents = win.webContents;
     await waitFor(contents, '!!document.querySelector(\'.cm-content[contenteditable="true"] .cm-line:last-child\') && typeof window.muFinishWindow === "function"');
     if (app.commandLine.hasSwitch('mu-capture-toolbar')) {
       const screenshot = await contents.capturePage({ x: 0, y: 0, width: win.getContentBounds().width, height: 160 }, { stayHidden: true });
@@ -66,10 +59,84 @@ async function checkStartup(configureSession, macWindowOptions, closeEditor) {
     await closeEditor(win);
     if (win.isDestroyed()) throw Error('Closing the window stopped the browser workspace.');
     console.log('PASS packaged browser button, shortcut, note handoff and background workspace');
+    setMenu(url, options);
+    await checkWindows(dir, win, quitEditors);
   } finally {
     await workspace.stop();
     if (win && !win.isDestroyed()) win.destroy();
   }
+}
+
+async function checkWindows(dir, original, quitEditors) {
+  const file = Menu.getApplicationMenu().items.find(item => item.label === 'File').submenu;
+  const item = file.items.find(item => item.label === 'New Window');
+  assert.equal(item.accelerator, 'Cmd+Alt+N');
+  const read = name => readFileSync(path.join(dir, name + '.md'), 'utf8');
+  const open = async (win, name) => {
+    const c = win.webContents;
+    const card = `document.querySelector('.mu-card-open[aria-label="${name}.md"]')`;
+    await waitFor(c, card + '?.checkVisibility()');
+    await c.executeJavaScript(card + '.click()');
+    await waitFor(c, `document.activeElement?.matches('.cm-content') && !document.activeElement.closest('[inert]') &&
+      document.activeElement.textContent.includes('${name}')`);
+  };
+  const create = async name => {
+    const created = new Promise(resolve => app.once('browser-window-created', (_, win) => {
+      win.webContents.once('did-finish-load', () => resolve(win));
+    }));
+    item.click(item, original, {});
+    const win = await created;
+    assert.ok(!win.isVisible() && !win.isFocused());
+    assert.equal(win.webContents.getURL(), original.webContents.getURL() + '#library');
+    win.webContents.debugger.attach();
+    await open(win, name);
+    return win;
+  };
+  const type = (win, text) => win.webContents.debugger.sendCommand('Input.insertText', {text});
+  const save = win => win.webContents.executeJavaScript('window.muFinishWindow()');
+  const closed = win => new Promise(resolve => win.once('closed', resolve));
+  const first = await create('Alpha'), second = await create('Beta');
+  const view = Menu.getApplicationMenu().items.find(item => item.label === 'View').submenu;
+  const zoom = view.items.find(item => item.label === 'Zoom In');
+  const scale = "document.getElementById('mu').style.getPropertyValue('--mu-zoom')";
+  zoom.click(zoom, first, {});
+  await waitFor(first.webContents, scale + " === '1.1'");
+  assert.equal(await second.webContents.executeJavaScript(scale), '1');
+  await type(first, 'one ');
+  await type(second, 'two ');
+  assert.equal(await save(first), '');
+  assert.equal(await save(second), '');
+  assert.equal(read('Alpha'), '# one Alpha');
+  assert.equal(read('Beta'), '# two Beta');
+  assert.ok(await original.webContents.executeJavaScript("document.querySelector('.cm-content').textContent.includes('图片导出')"));
+  await second.webContents.executeJavaScript("document.querySelector('.mu-to-library').click()");
+  await open(second, 'Alpha');
+  await type(first, 'live ');
+  assert.equal(await save(first), '');
+  await waitFor(second.webContents, "document.querySelector('.cm-content').textContent.includes('one live Alpha')");
+  await type(second, 'pending ');
+  await type(first, 'saved ');
+  assert.equal(await save(first), '');
+  assert.ok(await save(second));
+  assert.equal(read('Alpha'), '# one live saved Alpha');
+  await waitFor(second.webContents, "document.querySelector('.mu-save-conflict').checkVisibility()");
+  assert.ok(await second.webContents.executeJavaScript("document.querySelector('.cm-content').textContent.includes('pending')"));
+  const edit = Menu.getApplicationMenu().items.find(item => item.label === 'Edit').submenu;
+  const undo = edit.items.find(item => item.label === 'Undo');
+  undo.click(undo, second, {});
+  await waitFor(second.webContents, "!document.querySelector('.mu-save-conflict').checkVisibility()");
+  await type(first, 'close ');
+  const done = closed(first);
+  first.close();
+  await done;
+  assert.equal(read('Alpha'), '# one live saved close Alpha');
+  await waitFor(second.webContents, "document.querySelector('.cm-content').textContent.includes('close Alpha')");
+  await type(second, 'quit ');
+  const all = Promise.all([closed(second), closed(original)]);
+  quitEditors();
+  await all;
+  assert.ok(read('Alpha').includes('quit '));
+  console.log('PASS packaged New Window, targeted zoom and undo, shared library, independent edits, live updates, conflict, close and quit saves');
 }
 
 async function waitFor(contents, condition) {

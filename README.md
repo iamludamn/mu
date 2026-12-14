@@ -240,6 +240,7 @@ Read a note before updating or deleting it. A stale revision returns an error, a
 | Open the command palette | `⌘K` | `Ctrl+K` |
 | Toggle the outline sidebar | `⌘⇧O` | `Ctrl+Shift+O` |
 | Create a note | `⌘N` | `Ctrl+N` |
+| File → New Window (Mac desktop, same library) | `⌘⌥N` | — |
 | Save now | `⌘S` | `Ctrl+S` |
 | Return to the library | `⌘[` | `Ctrl+[` |
 | Toggle the event timeline | `⌘\` | `Ctrl+\` |

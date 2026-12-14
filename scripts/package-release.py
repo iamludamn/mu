@@ -73,6 +73,7 @@ def linux_cloud_permissions(member):
 
 
 def cloud(work, output):
+    run("python3", "scripts/build-web.py")
     for target in CLOUD_TARGETS:
         system, arch = target.split("-")
         env = dict(os.environ, CGO_ENABLED="0", GOOS=system, GOARCH=arch)

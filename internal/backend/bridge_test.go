@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -49,7 +50,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 8 {
+	if err != nil || len(tools.Tools) != 9 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
@@ -68,10 +69,16 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	}
 	const path = "project/设计.md"
 	call("list_notes", struct{}{}, true)
+	if os.Getenv("MU_CHROMIUM") != "" {
+		call("export_mu_html", exportInput{HTML: "<p>Preview offline</p>"}, false)
+	}
 	offline.Store(false)
 	call("write_note", writeInput{Path: path, Content: "A"}, false)
 	link := host.URL + "/app/#note=" + path
 	call("read_note", pathInput{Path: link}, false)
+	if os.Getenv("MU_CHROMIUM") != "" {
+		call("export_mu_html", exportInput{Path: link, Format: "markdown"}, false)
+	}
 	call("read_note", pathInput{Path: "https://other.test/app/#note=" + path}, true)
 	call("write_note", writeInput{Path: link, Revision: cloud.Revision("A"), Content: "B"}, false)
 	call("write_note", writeInput{Path: path, Revision: cloud.Revision("A"), Content: "stale"}, true)

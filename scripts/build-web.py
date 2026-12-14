@@ -18,6 +18,8 @@ output = root / "dist/web" if args.standalone else root / "internal/webhost/asse
 if not args.standalone:
     subprocess.run([sys.executable, str(root / "scripts/patch-mygo.py")], cwd=root, check=True)
 subprocess.run(["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"], cwd=client, check=True)
+if not args.standalone:
+    subprocess.run(["npm", "run", "build:render"], cwd=client, check=True)
 subprocess.run(["npm", "run", "build", "--", f"--outfile={output / 'app.js'}"], cwd=client, check=True)
 shutil.copytree(root / "internal/theme/fonts", output / "fonts", dirs_exist_ok=True)
 if args.standalone:

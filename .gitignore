@@ -18,3 +18,4 @@
 /internal/webhost/assets/client/app.css
 /internal/webhost/assets/client/*.LEGAL.txt
 /internal/webhost/assets/client/fonts/
+/internal/render/client/bundle.js

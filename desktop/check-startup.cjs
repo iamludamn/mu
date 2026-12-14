@@ -1,6 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, clipboard, nativeTheme } = require('electron');
+const assert = require('node:assert/strict');
+const { app, BrowserWindow, clipboard, nativeTheme, screen } = require('electron');
 const { createHash } = require('node:crypto');
 const { realpathSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -231,40 +232,31 @@ async function checkTitleBar(win, y) {
   const contents = win.webContents;
   const hit = require(path.join(process.resourcesPath, 'bin', 'titlebar.node'));
   const handle = win.getNativeWindowHandle();
-  const { x, buttons } = await contents.executeJavaScript(`(() => {
-    const center = el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; };
-    return { x: center(document.querySelector('.mu-note-nav .mu-spacer')),
-      buttons: [...document.querySelectorAll('.mu-note-nav button')].filter(b => b.checkVisibility()).map(center) };
-  })()`);
-  const width = win.getContentBounds().width;
-  if (!hit(handle, x, y) || hit(handle, x, y, 20) || hit(handle, x, 2) || hit(handle, x, 110) ||
-      [2, 23, 46, 69, ...buttons, width - 2].some(left => hit(handle, left, y))) {
-    throw Error('Unexpected native title bar hit region.');
-  }
+  const original = win.getBounds();
+  const area = screen.getDisplayMatching(original).workArea;
+  const frames = [];
+  for (const target of [area, original]) {
+    const { x, buttons, width } = await contents.executeJavaScript(`(() => {
+      const center = el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; };
+      return { x: center(document.querySelector('.mu-note-nav .mu-spacer')), width: innerWidth,
+        buttons: [...document.querySelectorAll('.mu-note-nav button')].filter(b => b.checkVisibility()).map(center) };
+    })()`);
+    if (!hit(handle, x, y, 3) || hit(handle, x, y, 4) || hit(handle, x, 2) || hit(handle, x, 110) ||
+        [2, 23, 46, 69, ...buttons, width - 2].some(left => hit(handle, left, y))) {
+      throw Error('Unexpected native title bar hit region.');
+    }
 
-  // CDP bypasses AppKit like the client-area events in full screen. Count
-  // requests without ever entering a Space or activating this hidden window.
-  let exits = 0;
-  const count = () => exits++;
-  contents.ipc.on('mu:exit-full-screen', count);
-  try {
-    const send = (type, x, y) => contents.debugger.sendCommand('Input.dispatchMouseEvent',
-      { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 2 });
-    await click(contents, x, y);
-    await send('mousePressed', x, y);
-    await send('mouseReleased', x, y);
-    await send('mousePressed', x, y);
-    await send('mouseMoved', x + 20, y);
-    await send('mouseReleased', x + 20, y);
-    await send('mousePressed', x, 2);
-    await send('mouseReleased', x, 2);
-    await contents.executeJavaScript('void 0');
-    if (exits !== 1 || win.isVisible()) throw Error('Unexpected full-screen exit count: ' + exits);
-  } finally {
-    contents.ipc.removeListener('mu:exit-full-screen', count);
+    // Exercise the same AppKit action as the event monitor without sending
+    // input to the desktop. Recompute button locations after each resize.
+    assert.ok(hit(handle, x, y, 0, true));
+    await waitFor(contents, `innerWidth === ${target.width} && innerHeight === ${target.height}`);
+    const frame = win.getBounds();
+    assert.deepEqual(frame, target);
+    assert.ok(!win.isFullScreen() && !win.isVisible() && !win.isFocused());
+    frames.push({ x, y, buttons, width, frame, fullScreen: win.isFullScreen() });
   }
-  console.log('PASS native blank title bar, controls, edges, editor and full-screen exit gesture',
-    JSON.stringify({ x, y, buttons, width }));
+  console.log('PASS native title bar fill, restore, drag threshold, controls, edges and editor',
+    JSON.stringify({ original, area, frames }));
 }
 
 async function checkToolbar(win) {

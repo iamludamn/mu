@@ -13,6 +13,10 @@ The output in `dist/electron/` includes a runnable app directory and an archive.
 
 The packager starts the signed app in the background and verifies typing, line breaks, composition, selection, Markdown persistence and toolbar navigation. The development Mac installer repeats this check after stamping the commit and re-signing the bundle, before replacing the installed app.
 
+On macOS, double-clicking blank title bar space fills the current display’s work area. Double-clicking again restores the previous position and size. AppKit handles both actions. The green button, menu and keyboard shortcut remain available for native full screen. Double-clicking the title bar in full screen leaves that mode unchanged.
+
+The hidden startup check exercises the native double-click handler, compares the filled frame with the display work area and verifies exact restoration. It also checks the drag threshold and excludes window controls, toolbar buttons, resize edges and editor content. It does not send desktop input or switch Spaces.
+
 ## Previous multi-platform release procedure
 
 The instructions below describe the earlier System WebView release. Current desktop maintenance and release verification target macOS.

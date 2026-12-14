@@ -366,6 +366,9 @@ async function checkToolbar(win) {
         back.height > 0 && Math.abs(back.y - back.height / 2) <= 1)) {
     throw Error('The editor toolbar does not align with the window buttons: ' + JSON.stringify(back));
   }
+  assert.deepEqual(await contents.executeJavaScript(`[...document.querySelectorAll('.mu-note-nav button')]
+    .filter(el => el.checkVisibility()).map(el => el.getAttribute('aria-label'))`),
+    ['Back to library', 'Switch notes', 'Open in browser', 'Share via Mu MCP', '事件流']);
   await checkTitleBar(win, back.y);
   const expectedRadius = Number.parseInt(process.getSystemVersion(), 10) >= 26 ? 12 : 8;
   if (back.paperX !== 4 || back.paperY !== 4 || back.radius !== expectedRadius || back.scrollbar !== 'none') {
@@ -384,6 +387,11 @@ async function checkToolbar(win) {
 }
 
 async function checkLaunch(contents, launches, expected, shortcut = false) {
+  if (expected.endsWith('#library')) {
+    assert.deepEqual(await contents.executeJavaScript(`[...document.querySelectorAll('.mu-library-tools button')]
+      .filter(el => el.checkVisibility()).map(el => el.getAttribute('aria-label'))`), ['New folder', 'Settings']);
+    await contents.executeJavaScript(`document.querySelector('[aria-label="Settings"]').click()`);
+  }
   if (shortcut) await key(contents, 'b', 66, 4 | 8);
   else await contents.executeJavaScript(`[...document.querySelectorAll('[aria-label="Open in browser"]')]
     .find(button => button.checkVisibility()).click()`);

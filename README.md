@@ -15,7 +15,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist/web
 
 Open `http://localhost:8080/` on the same machine. To host the app, publish `dist/web/` to an HTTPS static site or [serve it from your existing Mu sync server](docs/self-hosting.md#serve-the-browser-app-at-the-notebook-url). The build includes the editor, styles, and fonts.
 
-In the library, open **Cloud sync**. Enter the same server URL and bearer token that you use on the Mac, then choose **Connect**. Mu combines the browser and cloud notes on the first sync. Changes travel in both directions after edits, on reconnect and at periodic checks while the app is open. **Sync now** runs a check immediately. The Mac app writes incoming changes to its configured Markdown folder. When the same note has changed on both sides, the browser keeps a conflict copy.
+In the library, open **Settings → Cloud sync**. Enter the same server URL and bearer token that you use on the Mac, then choose **Connect**. Mu combines the browser and cloud notes on the first sync. Changes travel in both directions after edits, on reconnect and at periodic checks while the app is open. **Sync now** runs a check immediately. The Mac app writes incoming changes to its configured Markdown folder. When the same note has changed on both sides, the browser keeps a conflict copy.
 
 Host the site over HTTPS or use localhost. For a separate website origin, use a Mu sync server or Cloudflare Worker with browser CORS support from this revision. A reverse proxy serving the site and the sync API at the same origin also works. The browser stores its connection and cache in IndexedDB for this site, directory and browser profile. Use **Disconnect** to remove the saved credential. Once the site has cached its assets, you can reopen it offline and sync later.
 
@@ -42,7 +42,7 @@ npm --prefix desktop start -- --dir "$HOME/Documents/Notes"
 
 ### Open a desktop notes folder in a browser
 
-Click **Open in browser** in the upper-right toolbar or press **⌘⇧B** on Mac (**Ctrl+Shift+B** on other desktop platforms). Mu saves the active note and opens it in your default browser. From the library, it opens the current folder. Both views edit the same files, even offline. On Mac you can close the window and keep editing in the browser. Quitting Mu with **⌘Q** stops the service. The private address grants access to this workspace and changes on restart. Do not share it.
+Click **Open in browser** in the upper-right toolbar or press **⌘⇧B** on Mac (**Ctrl+Shift+B** on other desktop platforms). Mu saves the active note and opens it in your default browser. In the library, choose **Settings → Open in browser** or use the same shortcut to open the current folder. Both views edit the same files, even offline. On Mac you can close the window and keep editing in the browser. Quitting Mu with **⌘Q** stops the service. The private address grants access to this workspace and changes on restart. Do not share it.
 
 For command-line use, start the same workspace service and open the private local URL it prints. The URL is valid while that process is running. The editor, fonts and notes are available offline. Close any other Mu process that owns the same folder before starting a second service.
 
@@ -59,7 +59,7 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 
 - Click the first **+** card to start writing in the current folder. Mu reserves an untitled file, then names it from your first heading when you finish the title.
 - The library groups notes by their last edit. Cards preview the beginning of each note, including checklists, tables and code blocks.
-- Search filenames and text in the search field. Use the folder filter beside it to select or create a folder. Click **×** on the selected folder to clear the filter. Use **Sort notes** to order by filename or last edit.
+- Search filenames and text in the search field. Click **New folder** at the library root to create a folder. Open a folder card or use **Settings → Filter by folder**. Click **Library** to return to the root. Choose **Settings → Sort notes** to order by filename or last edit.
 - Mu uses a light interface and follows the system’s reduced motion preference.
 - The back arrow returns to the library. Click the title in the editor toolbar to create a note in the same folder or switch to another note.
 - Use the outline button midway down the left edge of the editor or press **⌘⇧O** / **Ctrl+Shift+O** to toggle the outline. Choose a heading to jump there without changing your selection. On narrow windows and touch devices, the editor slides aside and returns when you select a heading or tap the sheet. Mu remembers whether the sidebar is open.
@@ -67,7 +67,7 @@ An empty workspace opens with two linked field notes, [Rain on Three Roofs](inte
 - In a list, press **Shift+Enter** to add a detail under the current item. Press **Enter** on that line to start the next item. **Tab** nests the current item under the previous one, and **Shift+Tab** brings it back one level. Child items and their detail lines move together. You can also select several sibling items and move them together.
 - To turn a phrase into a link, copy an HTTP or HTTPS address, select the words on one line, and press **⌘V** / **Ctrl+V**. Undo restores the selected words.
 - The centered writing column reflows as you resize the window. Quotes center the prose while keeping lists, tables and code aligned. Mu bundles Inter and Source Han Sans for writing and uses the system font for controls.
-- Click **Share** to copy a synced note link. The command palette also offers **Copy file path** on desktop and **Copy note link** in the standalone web app.
+- Click the **Share** icon (an upward arrow from a square) to copy a synced note link. The command palette also offers **Copy file path** on desktop and **Copy note link** in the standalone web app.
 - Link to another note by relative path or to a heading by its anchor. Place an image on its own line for a centered preview. Images can reference a workspace file or an HTTP(S) URL. Inline image references stay editable as Markdown text.
 - Right-click a note or open its **…** menu to rename, move, or delete it. Moving a note accepts a workspace-relative path. Deleting a folder that also contains attachments or hidden files asks you to move those items first.
 
@@ -170,7 +170,7 @@ For a migration, replace the top-level `server` field with the following object 
 
 Restart desktop Mu or bring the iPad app to the foreground. An iPad already connected to the specified source accepts the handoff directly. On the first sync Mu authenticates to the new endpoint, checks the workspace ID, and copies the original revisions and common text in one local transaction before reconciling changes. It reports a mismatch or independent destination history before changing notes. Offline edits and deletions follow the usual merge rules. Leave the migration settings in the desktop profile to keep checking the destination identity.
 
-For interactive setup, open **Cloud sync**, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps GUI-entered tokens in the system credential store when available. **Disconnect** stops syncing a saved connection and removes its token.
+For interactive setup, open **Settings → Cloud sync**, enter the HTTPS server URL and bearer token, and choose **Connect**. For same-machine use, the URL can be `http://127.0.0.1:8787`. Mu keeps GUI-entered tokens in the system credential store when available. **Disconnect** stops syncing a saved connection and removes its token.
 
 The first sync combines the local and cloud notes. While Mu is running, it checks again every 30 seconds. The desktop editor also schedules a sync 1.5 seconds after saving. On macOS, closing a connected notebook window keeps Mu running in the background. Reopen it from the Dock or press ⌘Q to stop the app and local sync. Choose **Sync now** to save the current draft and sync immediately. Offline edits stay in the local folder. For a one-off CLI override, set `MU_SYNC_TOKEN_FILE` or `MU_SYNC_TOKEN` and pass the folder and server explicitly:
 

@@ -24,14 +24,17 @@
   column-gap: 16px; min-height: 44px; margin-bottom: 22px;
 }
 .mu-wordmark { display: block; width: 40px; height: auto; pointer-events: none }
-.mu-library-tools, .mu-filters, .mu-library-utilities {
+.mu-library-tools {
   display: flex; align-items: center; justify-self: end; gap: 4px;
 }
-.mu-library-tools { gap: 16px }
 .mu-library-header .mu-icon-button { width: 34px; height: 34px; color: var(--mu-secondary) }
 .mu-library-header .mu-icon-button svg { width: 18px; height: 18px; stroke-width: 1.7 }
 .mu-library-header .mu-icon-button:is(:hover, [aria-expanded=true]) { background: var(--mu-hover); color: var(--mu-ink) }
-.mu-library .mu-library-header .mu-sync-warning { color: var(--mu-danger) }
+.mu-library-header button.mu-sync-warning { position: relative }
+.mu-library-header .mu-sync-warning::after {
+  content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--mu-danger);
+}
 
 .mu-search {
   display: flex; align-items: center; min-width: 0; height: 36px; padding: 0 12px; gap: 9px;
@@ -219,26 +222,19 @@
   .mu-card-more.mu-icon-button { bottom: 6px; right: 6px }
   .mu-preview { margin-top: 10px }
 }
-@container library (620px <= width < 740px) {
-  .mu-library-tools:has(.mu-open-browser) { gap: 6px }
-  .mu-library-tools:has(.mu-open-browser) .mu-icon-button { width: 30px }
-}
 @container library (width < 620px) {
   .mu-library-body > * { --gutter: 16px }
   .mu-library-header {
     grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-bottom: 14px;
   }
   .mu-wordmark { width: 36px }
-  .mu-library-tools { display: contents }
-  .mu-library-utilities { grid-area: 1 / 2 }
-  .mu-search { grid-area: 2 / 1 }
+  .mu-library-tools { grid-area: 1 / 2 }
+  .mu-search { grid-area: 2 / 1 / auto / -1 }
 }
 @container library (width < 260px) {
   .mu-library-body > * { --gutter: 9px }
   .mu-library-header { gap: 6px }
   .mu-wordmark { width: min(32px, 100%) }
-  .mu-search { grid-column: 1 / -1 }
-  .mu-filters { grid-column: 1 / -1 }
 }
 @container library (height < 360px) {
   .mu-library-header { margin-bottom: 8px }

@@ -66,7 +66,7 @@ Set `MU_PUBLIC_URL=https://notes.example.com` in `server.env` and restart the Mu
 
 ## Serve the browser app at the notebook URL
 
-Build the standalone client with `python3 scripts/build-web.py --standalone`. Install the contents of `dist/web/` in a dedicated directory readable by the service. Set `MU_WEB_DIR` in `server.env` to its absolute path and restart `mu-server.service`. The service serves the editor at `/app/` on the existing HTTPS origin. Open **Cloud sync** in the library and enter the notebook's bearer token to connect. Static assets can load before signing in. Requests for notes still require the bearer token.
+Build the standalone client with `python3 scripts/build-web.py --standalone`. Install the contents of `dist/web/` in a dedicated directory readable by the service. Set `MU_WEB_DIR` in `server.env` to its absolute path and restart `mu-server.service`. The service serves the editor at `/app/` on the existing HTTPS origin. Open **Settings → Cloud sync** in the library and enter the notebook's bearer token to connect. Static assets can load before signing in. Requests for notes still require the bearer token.
 
 ## Check both protocols
 

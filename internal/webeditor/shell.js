@@ -81,13 +81,11 @@ export function createShell(root, actions) {
   const events = actionButton("事件流", "timeline", () => run("toggleCollab"));
   const done = actionButton("Dismiss keyboard", "keyboard", () => document.activeElement?.blur());
   done.classList.add("mu-keyboard-done");
-  const commands = actionButton("Command palette", "command", openPalette);
-  commands.title += " (" + shortcut("K") + ")";
   const separator = node("span", "mu-note-separator", "/");
   separator.setAttribute("aria-hidden", "true");
-  nav.append(back, separator, title, node("span", "mu-spacer mu-drag"), done, commands);
+  nav.append(back, separator, title, node("span", "mu-spacer mu-drag"), done);
   if (actions.openBrowser) nav.append(browserButton(run));
-  nav.append(events, share);
+  nav.append(share, events);
   const conflict = node("section", "mu-save-conflict");
   conflict.setAttribute("aria-label", "Save conflict"); conflict.hidden = true;
   const conflictText = node("p");
@@ -208,6 +206,7 @@ export function createShell(root, actions) {
       }
       const [label, action, selected, detail, image, context] = row;
       const button = actionButton(label, null);
+      if (image === "cloud") button.classList.add("mu-cloud-action");
       const submenu = Array.isArray(action);
       const openSubmenu = () => menu(button, action, null, false, level);
       button.setAttribute("role", selected === undefined ? "menuitem" : "menuitemradio");
@@ -316,13 +315,40 @@ export function createShell(root, actions) {
     }
     menu(anchor, rows, null, true);
   }
-  function settingsMenu(anchor) {
+  function cloudDetail(state = {}) {
+    return state.Notice ? "Check sync" : state.Connected ? "Connected" : "Set up";
+  }
+  function updateCloud(state = {}) {
+    model.cloud = state;
+    const status = state.Notice || state.Status || (state.Connected ? "Cloud sync connected" : "Cloud sync");
+    const settings = libraryView.settings;
+    settings.title = state.Notice ? "Settings · Cloud sync · " + status : "Settings";
+    settings.setAttribute("aria-description", state.Notice ? "Cloud sync · " + status : "");
+    settings.classList.toggle("mu-sync-warning", !!state.Notice);
+    const cloud = root.querySelector(".mu-cloud-action");
+    if (cloud) {
+      cloud.title = status;
+      cloud.setAttribute("aria-description", status);
+      cloud.classList.toggle("mu-sync-warning", !!state.Notice);
+      cloud.querySelector("small").textContent = cloudDetail(state);
+    }
+  }
+  function settingsMenu(anchor, folders) {
     const rows = [
-      ["Keyboard sound", sounds.map(name =>
-        [name, () => run("setSession", {keySound:name}), name === (model.session.keySound || "Off")])],
+      ["Sort notes", [
+        ["Last modified", () => run("setSession", {order:1}), model.session.order === 1],
+        ["File name", () => run("setSession", {order:0}), !model.session.order],
+      ], undefined, "", "sort"],
+      ["Filter by folder", folders, undefined, "", "folder"],
     ];
-    if (actions.importMarkdown) rows.push(null, ["Import Markdown…", () => importPicker.click()]);
+    if (actions.openBrowser) rows.push(["Open in browser", () => run("openBrowser"), undefined, shortcut("⇧B"), "browser"]);
+    if (actions.cloud) rows.push(["Cloud sync", () => run("cloud"), undefined, cloudDetail(model.cloud), "cloud"]);
+    rows.push(null,
+      ["Keyboard sound", sounds.map(name =>
+        [name, () => run("setSession", {keySound:name}), name === (model.session.keySound || "Off")]), undefined, "", "keyboard"]);
+    if (actions.importMarkdown) rows.push(["Import Markdown…", () => importPicker.click(), undefined, "", "document"]);
     menu(anchor, rows);
+    updateCloud(model.cloud);
   }
   function makeModal(label) {
     closePopup(); closeModal();
@@ -674,7 +700,7 @@ export function createShell(root, actions) {
       root.style.setProperty("--mu-zoom", String(zoom));
       layoutWidths();
     }
-    if (home) libraryView.render(model);
+    if (home) { libraryView.render(model); updateCloud(model.cloud); }
     else {
       const entry = model.allEntries.find(e => e.Path === model.current);
       titleText.textContent = model.title || (entry ? noteTitle(entry) : noteTitle({Path: model.current || ""}));
@@ -694,7 +720,7 @@ export function createShell(root, actions) {
     }
     if (paletteUpdate && old.allEntries !== next.allEntries) paletteUpdate();
   }
-  return { editorParent, timelineParent, updateCloud:libraryView.updateCloud, slideOver: () => root.classList.contains("mu-slide-over"), render, showError, clearError, closePopup,
+  return { editorParent, timelineParent, updateCloud, slideOver: () => root.classList.contains("mu-slide-over"), render, showError, clearError, closePopup,
     openCloud: () => run("cloud"), openPalette,
     confirmMove, newFolder: () => pathForm("newFolder", model.folder),
     saveCopy: () => pathForm("saveCopy", model.current || ""),

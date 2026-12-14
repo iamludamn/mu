@@ -1,6 +1,6 @@
 import {GFM, parser} from "@lezer/markdown";
 import wordmark from "../../assets/wordmark.svg";
-import {actionButton, browserButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
+import {actionButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
 import {childFolders, dateInfo, noteGroups, parentFolder, visibleNotes} from "./library-model.js";
 import {folderMotion} from "./library-motion.js";
 import "./library.css";
@@ -67,15 +67,6 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   const logo = node("img", "mu-wordmark");
   logo.src = wordmark;
   logo.alt = "Mu";
-  const cloud = actionButton("Cloud sync", "cloud", () => run("cloud"));
-  const settings = actionButton("Settings", "settings", () => settingsMenu(settings));
-  settings.setAttribute("aria-haspopup", "menu");
-  const utilities = node("div", "mu-library-utilities");
-  if (actions.openBrowser) utilities.append(browserButton(run));
-  if (actions.cloud) utilities.append(cloud);
-  utilities.append(settings);
-
-  const filters = node("div", "mu-filters");
   const searchLabel = node("label", "mu-search");
   const search = node("input");
   search.type = "search";
@@ -86,24 +77,18 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
   search.addEventListener("input", () => filterBy(model.folder));
   searchLabel.append(icon("search"), search);
   const newFolderRow = ["New folder", () => pathForm("newFolder", model.folder), undefined, shortcut("⇧N"), "plus"];
-  const folder = actionButton("Filter by folder", "folder", () => {
+  const folder = actionButton("New folder", "newFolder", newFolderRow[1]);
+  folder.title += " (" + newFolderRow[3] + ")";
+  const settings = actionButton("Settings", "settings", () => {
     const current = model.folder;
     const rows = ["", ...model.folders].map(path => [path || "All folders", () => filterBy(path), path === current]);
-    rows.unshift(newFolderRow, null);
     if (current) rows.push(null, pinAction(current), ["Rename folder", () => pathForm("rename", current, true)],
       ["Delete folder…", () => pathForm("remove", current, true)]);
-    menu(folder, rows);
+    settingsMenu(settings, rows);
   });
-  const sort = actionButton("Sort notes", "sort", () => menu(sort, [
-    ["Last modified", () => run("setSession", {order:1}), model.session.order === 1],
-    ["File name", () => run("setSession", {order:0}), !model.session.order],
-  ]));
-  folder.title = "Folders · " + newFolderRow[3] + " to create";
-  folder.setAttribute("aria-haspopup", "menu");
-  sort.setAttribute("aria-haspopup", "menu");
-  filters.append(folder, sort);
+  settings.setAttribute("aria-haspopup", "menu");
   const tools = node("div", "mu-library-tools");
-  tools.append(filters, utilities);
+  tools.append(folder, settings);
   header.append(logo, searchLabel, tools);
   const crumbs = node("nav", "mu-crumbs");
   crumbs.setAttribute("aria-label", "Folder path");
@@ -238,11 +223,6 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     return card;
   }
 
-  function updateCloud(state = {}) {
-    cloud.title = state.Status || (state.Connected ? "Cloud sync connected" : "Cloud sync");
-    cloud.classList.toggle("mu-sync-warning", !!state.Notice);
-  }
-
   const pending = new WeakMap();
   const observer = new IntersectionObserver(changes => {
     for (const {target, isIntersecting} of changes) {
@@ -279,7 +259,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
 
   function render(next) {
     model = next;
-    updateCloud(model.cloud);
+    folder.hidden = !!model.folder;
     const byDate = model.session.order === 1;
     const changedView = !previous || previous.folder !== model.folder || previous.byDate !== byDate;
     const animateChange = previous && changedView && !matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -334,5 +314,5 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       notes.animate([{opacity:.55}, {opacity:1}], {duration:150, easing:"ease-out"});
     }
   }
-  return {element, render, updateCloud, destroy:() => { motion.cancel(); observer.disconnect(); }};
+  return {element, render, settings, destroy:() => { motion.cancel(); observer.disconnect(); }};
 }

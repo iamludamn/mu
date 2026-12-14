@@ -153,7 +153,8 @@ async function checkDocumentBlocks(browser, origin) {
     await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
     await page.setViewportSize({width:1120,height:800});
     await page.keyboard.insertText('Blank export\n\n```mu-html\n<script>throw Error()</script>\n```\n');
-    await page.getByRole('button', {name:'Command palette'}).click();
+    assert.equal(await page.getByRole('button', {name:'Command palette'}).count(), 0);
+    await page.keyboard.press('Control+k');
     await page.getByRole('button', {name:'Markdown with images…'}).click();
     await page.getByText(/HTML block 1 .*No visible pixels/).waitFor();
     assert.ok(await page.getByRole('button', {name:'Download ZIP'}).isDisabled());
@@ -691,8 +692,12 @@ async function checkLibrary(browser, origin) {
   const button = name => page.getByRole('button', {name, exact:true});
   const item = name => page.getByRole('menuitem', {name, exact:true});
   const option = name => page.getByRole('menuitemradio', {name, exact:true});
+  const openSetting = async name => {
+    await button('Settings').tap();
+    await item(name).tap();
+  };
   const select = async name => {
-    await button('Filter by folder').tap();
+    await openSetting('Filter by folder');
     await option(name).tap();
   };
   try {
@@ -701,14 +706,20 @@ async function checkLibrary(browser, origin) {
     await create.waitFor();
     const controls = await page.locator('.mu-library button:visible').evaluateAll(items =>
       items.map(el => el.getAttribute('aria-label')));
-    assert.deepEqual(controls, ['Filter by folder', 'Sort notes', 'Cloud sync', 'Settings', 'New note']);
+    assert.deepEqual(controls, ['New folder', 'Settings', 'New note']);
     const search = page.getByRole('searchbox', {name:'Search notes by name or text'});
-    const compactSearch = await search.boundingBox(), compactFolder = await button('Filter by folder').boundingBox();
+    const compactSearch = await search.boundingBox(), compactFolder = await button('New folder').boundingBox();
     const compactSettings = await button('Settings').boundingBox();
     assert.ok(compactSettings.y + compactSettings.height < compactSearch.y, 'Phone utilities sit above search');
-    assert.ok(compactSearch.x + compactSearch.width < compactFolder.x && compactFolder.y < compactSearch.y + compactSearch.height);
+    assert.ok(compactFolder.y === compactSettings.y && compactFolder.x + compactFolder.width < compactSettings.x && compactFolder.width >= 44);
     await button('Settings').tap();
     await item('Keyboard sound').waitFor();
+    await item('Cloud sync').waitFor();
+    assert.equal(await item('Open in browser').count(), 0);
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await option('Last modified').getAttribute('aria-checked'), 'true');
+    await page.keyboard.press('ArrowLeft');
     assert.equal(await item('Appearance').count(), 0);
     await page.keyboard.press('Escape');
     assert.ok(await create.evaluate(el => el === el.parentElement.firstElementChild));
@@ -737,10 +748,10 @@ async function checkLibrary(browser, origin) {
     const wide = await page.locator('.mu-library').evaluate(root => {
       const rect = selector => root.querySelector(selector).getBoundingClientRect();
       const logo = rect('.mu-wordmark'), settings = rect('[aria-label="Settings"]');
-      const search = rect('.mu-search'), cloud = rect('[aria-label="Cloud sync"]');
-      const folder = rect('[aria-label="Filter by folder"]'), sort = rect('[aria-label="Sort notes"]');
+      const search = rect('.mu-search');
+      const folder = rect('[aria-label="New folder"]');
       const first = rect('.mu-new-note'), note = rect('.mu-card'), grid = rect('.mu-card-grid');
-      const row = [logo, search, folder, sort, cloud, settings];
+      const row = [logo, search, folder, settings];
       return {
         header: logo.x === first.x && settings.right === grid.right &&
           Math.abs(search.x + search.width / 2 - (grid.x + grid.width / 2)) < 1,
@@ -797,19 +808,19 @@ async function checkLibrary(browser, origin) {
     assert.equal(await background(), 'rgb(255, 255, 255)');
     await page.emulateMedia({colorScheme:'light'});
     assert.equal(await background(), 'rgb(255, 255, 255)');
-    await button('Sort notes').tap();
+    await openSetting('Sort notes');
     await option('Last modified').tap();
     await page.getByText('Today', {exact:true}).waitFor();
     await page.evaluate(() => window.muFinishWindow());
     const saved = await savedSession();
     assert.equal(saved.order, 1);
     assert.ok(!('appearance' in saved || 'list' in saved));
-    await button('Filter by folder').tap();
-    await item('New folder').tap();
+    await button('New folder').tap();
     await page.getByLabel('Relative path').fill('设计');
     await button('Create').tap();
     const clear = button('Library');
     await clear.waitFor();
+    assert.equal(await button('New folder').count(), 0);
     assert.match(await page.getByRole('navigation', {name:'Folder path'}).innerText(), /设计/);
     await create.tap();
     await page.waitForFunction(() => document.activeElement?.matches('.cm-content') && !document.activeElement.closest('[inert]'));
@@ -896,7 +907,7 @@ async function checkLibrary(browser, origin) {
     await search.press('Escape');
     assert.equal(await search.inputValue(), '');
     await select('All folders');
-    await button('Sort notes').tap();
+    await openSetting('Sort notes');
     await option('File name').tap();
     assert.equal(await page.locator('.mu-date-heading').count(), 0);
     assert.equal(await page.locator('.mu-card').count(), 1);
@@ -935,7 +946,7 @@ async function checkLibrary(browser, origin) {
     await search.fill('Build notes');
     await checkEdges(0, 0);
     await search.press('Tab');
-    assert.ok(await button('Filter by folder').evaluate(el => el.matches(':focus-visible')));
+    assert.ok(await button('New folder').evaluate(el => el.matches(':focus-visible')));
     await search.fill('');
     await page.setViewportSize({width:1200, height:830});
     await page.emulateMedia({reducedMotion:'reduce'});
@@ -1118,7 +1129,10 @@ async function runTest() {
     const buttons = name => page.getByRole('button', {name, exact:true});
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const openCloud = () => buttons('Cloud sync').click();
+    const openCloud = async (target = page) => {
+      await target.getByRole('button', {name:'Settings', exact:true}).click();
+      await target.getByRole('menuitem', {name:'Cloud sync', exact:true}).click();
+    };
     const dialog = page.getByRole('dialog', {name:'Cloud sync'});
     const pressSync = async () => {
       await openCloud();
@@ -1169,6 +1183,9 @@ async function runTest() {
     await page.keyboard.press('Enter');
     await page.keyboard.insertText('网页输入。');
     const share = buttons('Share via Mu MCP');
+    assert.deepEqual(await page.locator('.mu-note-nav button:visible').evaluateAll(items =>
+      items.map(el => el.getAttribute('aria-label'))), ['Back to library', 'Switch notes', 'Share via Mu MCP', '事件流']);
+    assert.equal(await share.evaluate(el => el.offsetWidth), await buttons('事件流').evaluate(el => el.offsetWidth));
     await share.click();
     await page.waitForFunction(() => window.copies.length === 1);
     assert.equal(await page.evaluate(() => window.startedOnClick), true);
@@ -1180,7 +1197,7 @@ async function runTest() {
     // Open the exact clipboard text in a browser connected to this notebook.
     const linked = await context.newPage();
     await linked.goto(server + '/app/');
-    await linked.getByRole('button', {name:'Cloud sync', exact:true}).click();
+    await openCloud(linked);
     const settings = linked.getByRole('dialog', {name:'Cloud sync'});
     await settings.getByLabel('Server URL').fill(server);
     await settings.getByLabel('Bearer token').fill(token);
@@ -1245,6 +1262,10 @@ async function runTest() {
     assert.equal(await page.evaluate(() => window.copies.length), 0);
     await buttons('Dismiss message').click();
     await buttons('Back to library').click();
+    await page.locator('.mu-library-tools .mu-sync-warning').waitFor();
+    await buttons('Settings').click();
+    await page.getByRole('menuitem', {name:'Cloud sync', exact:true}).getByText('Check sync').waitFor();
+    await page.keyboard.press('Escape');
     await openNote();
     assert.ok((await documentLines()).includes('来自桌面。离线续写。'));
     const reloaded = await page.reload();

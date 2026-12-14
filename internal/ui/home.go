@@ -113,7 +113,7 @@ func (a *App) folderButton(c *ui.Context) {
 			choose(folder, folder)
 		}
 		m.Separator()
-		if m.Item("New folder").Chosen() {
+		if a.folder == "" && m.Item("New folder").Chosen() {
 			a.form(newFolder, a.parentDir())
 		}
 		if a.folder != "" {

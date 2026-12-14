@@ -231,6 +231,8 @@ Upgrade the server and connected clients together for comment editing. Sync and 
 
 To stop comment webhooks on an existing installation, upgrade and restart `mu-server`. It ignores stored bindings. No database migration or manual unbinding is needed. If you use the stdio bridge, update `mu-workspace` and reconnect the MCP client to refresh its tool list.
 
+Create new notes at the library root or in one top-level folder (for example, `Plans/Today.md`). Existing deeper notes still sync and can be read and edited in place.
+
 Read a note before updating or deleting it. A stale revision returns an error, allowing the client to read and reconcile the latest edit. MCP changes reach connected folders on their next sync.
 
 ## Keyboard shortcuts

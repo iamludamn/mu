@@ -104,7 +104,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     e.preventDefault();
     menu(newNote, [
       ["New note", () => run("newNote"), undefined, shortcut("N"), "compose"],
-      newFolderRow,
+      ...(model.folder ? [] : [newFolderRow]),
     ], {x:e.clientX, y:e.clientY});
   });
   body.append(header, crumbs, notes);
@@ -112,7 +112,8 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
 
   let pinned, dragged;
   const enter = path => run("search", "", path);
-  const canMove = (path, dest) => dest !== parentFolder(path) && dest !== path && !dest.startsWith(path + "/");
+  const canMove = ({path, isFolder}, dest) => dest !== parentFolder(path) &&
+    (!dest || (!isFolder && !dest.includes("/")));
   const move = (path, dest) => run("move", path, (dest ? dest + "/" : "") + path.split("/").at(-1));
 
   function dropTarget(target, dest) {
@@ -129,7 +130,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
       target.classList.remove("mu-drop");
       if (!dragged || !canMove(dragged, dest)) return;
       e.preventDefault();
-      move(dragged, dest);
+      move(dragged.path, dest);
       dragged = null;
     });
   }
@@ -171,7 +172,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
 
   function attachActions(card, button, path, isFolder) {
     function showActions(position) {
-      const targets = ["", ...model.folders].filter(dest => canMove(path, dest))
+      const targets = ["", ...model.folders].filter(dest => canMove({path, isFolder}, dest))
         .map(dest => [dest || "Library root", () => move(path, dest)]);
       const rows = [pinAction(path)];
       if (targets.length) rows.push(["Move to", targets, undefined, "", "folder"]);
@@ -186,7 +187,7 @@ export function createLibrary({actions, run, menu, pathForm, settingsMenu}) {
     card.addEventListener("contextmenu", e => { e.preventDefault(); showActions({x:e.clientX, y:e.clientY}); });
     button.draggable = true;
     button.addEventListener("dragstart", e => {
-      dragged = path;
+      dragged = {path, isFolder};
       e.dataTransfer.setData("application/x-mu-item", path);
       e.dataTransfer.effectAllowed = "move";
     });

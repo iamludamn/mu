@@ -40,8 +40,15 @@ func resolveNoteLink(endpoint string, params *mcp.CallToolParamsRaw) error {
 		Path     string
 		Revision string
 	}
-	if json.Unmarshal(params.Arguments, &input) != nil || !strings.Contains(input.Path, "://") {
-		return nil // Ordinary paths and schema errors are handled by the tool.
+	if json.Unmarshal(params.Arguments, &input) != nil {
+		return nil // Schema errors are handled by the tool.
+	}
+	if !strings.Contains(input.Path, "://") {
+		// Enforce creation rules before either direct execution or stdio forwarding.
+		if params.Name == "write_note" && input.Revision == "" {
+			return store.ValidateNewNotePath(input.Path)
+		}
+		return nil
 	}
 	encoded, ok := strings.CutPrefix(input.Path, strings.TrimRight(endpoint, "/")+"/app/#note=")
 	if !ok || endpoint == "" || strings.ContainsAny(encoded, "&#") {

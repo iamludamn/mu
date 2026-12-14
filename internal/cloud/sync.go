@@ -280,11 +280,12 @@ func keepLocalCopy(files *store.Store, name, body, revision string, remote, chec
 		if rev := remote[candidate]; rev != revision && (rev != "" || checkpoint[candidate] != "") {
 			continue
 		}
-		err := files.Create(candidate, body)
+		// Conflict copies belong beside the original, including in legacy folders.
+		err := files.ApplyNote(candidate, nil, &body)
 		if err == nil {
 			return candidate, nil
 		}
-		if !errors.Is(err, fs.ErrExist) {
+		if !errors.Is(err, fs.ErrExist) && !errors.Is(err, store.ErrConflict) && !errors.Is(err, store.ErrNote) {
 			return "", err
 		}
 		existing, err := files.Read(candidate)

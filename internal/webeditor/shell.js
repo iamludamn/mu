@@ -509,7 +509,7 @@ export function createShell(root, actions) {
       try {
         let name = input.value.trim();
         if (!removing && (!name || name.split("/").some(p => !p || p === "." || p === "..") || /[\\:\x00]/.test(name))) {
-          throw Error("Enter a path relative to the workspace, using / between folders.");
+          throw Error("Enter a valid path relative to the library root.");
         }
         if (kind !== "newFolder" && !isFolder && name && !/\.md$/i.test(name)) name += ".md";
         if (removing) await actions.remove(target);
@@ -580,7 +580,7 @@ export function createShell(root, actions) {
         const choices = query ? recent : recent.filter(e => model.home || e.Path !== model.current).slice(0,3);
         for (const e of choices) add(noteTitle(e), e.Path.split("/").slice(0,-1).join("/"), () => run("open", e.Path), "document", e.Path);
         add("New note", shortcut("N"), () => run("newNote"), "compose");
-        if (model.home) add("New folder", shortcut("⇧N"), () => pathForm("newFolder", model.folder), "folder", "新建文件夹");
+        if (model.home && !model.folder) add("New folder", shortcut("⇧N"), () => pathForm("newFolder", model.folder), "folder", "新建文件夹");
         if (actions.importMarkdown) add("Import Markdown…", "", () => importPicker.click(), "document", "导入");
         if (!model.home) {
           if (actions.exportMarkdown) add("Export Markdown", "", () => run("exportMarkdown", model.current), "document", "下载 导出");
@@ -722,7 +722,7 @@ export function createShell(root, actions) {
   }
   return { editorParent, timelineParent, updateCloud, slideOver: () => root.classList.contains("mu-slide-over"), render, showError, clearError, closePopup,
     openCloud: () => run("cloud"), openPalette,
-    confirmMove, newFolder: () => pathForm("newFolder", model.folder),
+    confirmMove, newFolder: () => { if (!model.folder) pathForm("newFolder"); },
     saveCopy: () => pathForm("saveCopy", model.current || ""),
     destroy() {
       closePopup(); closeModal(); libraryView.destroy(); clearTimeout(copyTimer);

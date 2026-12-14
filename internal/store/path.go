@@ -10,9 +10,10 @@ import (
 )
 
 var (
-	ErrPath     = errors.New("Choose a visible path inside the notes folder without symbolic links")
-	ErrNote     = errors.New("Choose a UTF-8 Markdown (.md) file")
-	ErrConflict = errors.New("Another app changed this note on disk")
+	ErrFolderDepth = errors.New("Folders can only be created at the library root. Put notes in the root or a top-level folder.")
+	ErrPath        = errors.New("Choose a visible path inside the notes folder without symbolic links")
+	ErrNote        = errors.New("Choose a UTF-8 Markdown (.md) file")
+	ErrConflict    = errors.New("Another app changed this note on disk")
 )
 
 const untitled = "Untitled"
@@ -29,6 +30,18 @@ func validPath(name string) error {
 		if strings.HasPrefix(part, ".") {
 			return fmt.Errorf("%w: %s", ErrPath, part)
 		}
+	}
+	return nil
+}
+
+// ValidateNewNotePath applies only to user-created paths. Sync and existing
+// notes may still use older, deeper paths.
+func ValidateNewNotePath(name string) error {
+	if err := ValidateNotePath(name); err != nil {
+		return err
+	}
+	if strings.Count(name, "/") > 1 {
+		return ErrFolderDepth
 	}
 	return nil
 }

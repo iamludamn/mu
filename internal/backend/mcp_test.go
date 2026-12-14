@@ -48,6 +48,15 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 			t.Fatalf("%s: %v, %v", name, result, err)
 		}
 	}
+	const deep = "plans/archive/legacy.md"
+	call("write_note", writeInput{Path: deep, Content: "blocked"}, true)
+	previous := "synced"
+	rev, err := n.change(deep, "", &previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("read_note", pathInput{deep}, false)
+	call("write_note", writeInput{Path: deep, Revision: rev, Content: "edited"}, false)
 	const name = "plans/文 稿+%#&.md"
 	link := server.URL + "/app/#note=plans%2F文%20稿%2B%25%23%26.md"
 	call("write_note", writeInput{Path: name, Content: "monday"}, false)

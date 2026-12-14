@@ -972,23 +972,64 @@ async function checkLibrary(browser, origin) {
     await page.reload();
     await button('设计组/Links.md').waitFor();
     await page.keyboard.press('Control+Shift+n');
-    await page.getByLabel('Relative path').fill('v2');
-    await button('Create').tap();
-    await page.locator('.mu-crumbs [aria-current]').filter({hasText:'v2'}).waitFor();
-    await page.keyboard.press('Escape');
+    assert.equal(await page.getByLabel('Relative path').count(), 0, 'No nested folder shortcut');
+    await button('设计组/Links.md actions').tap();
+    await item('Rename').tap();
+    await page.getByLabel('Relative path').fill('设计组/v2/Links.md');
+    await button('Save').tap();
+    await page.locator('.mu-dialog-error').filter({hasText:'top-level folder'}).waitFor();
+    await button('Cancel').tap();
+
+    // A notebook saved by an older client may already contain deeper paths.
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const open = indexedDB.open('mu-web-notebook:' + new URL('.', location.href).pathname);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction(['files','text'], 'readwrite');
+        const Modified = new Date().toISOString(), path = '设计组/v2/Legacy.md';
+        tx.objectStore('files').add({Path:'Archive', Dir:true, Size:0, Modified});
+        tx.objectStore('files').add({Path:'设计组/v2', Dir:true, Size:0, Modified});
+        tx.objectStore('files').add({Path:path, Dir:false, Size:3, Modified});
+        tx.objectStore('text').add('old', path);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    }));
+    await page.reload();
     await button('设计组/Links.md').dragTo(button('设计组/v2'));
-    await button('Move').tap();
-    await button('设计组/Links.md').waitFor({state:'hidden'});
-    assert.equal(await button('设计组/v2/Links.md').count(), 0);
-    await search.fill('Links.md');
-    await button('设计组/v2/Links.md').waitFor();
+    assert.equal(await button('Move').count(), 0);
+    await search.fill('Legacy.md');
+    await button('设计组/v2/Legacy.md').waitFor();
     await search.fill('');
     await button('设计组/v2').tap();
-    await button('设计组/v2/Links.md').dragTo(clear);
+    await page.getByLabel('Import Markdown', {exact:true}).setInputFiles([
+      {name:'Blocked.md', mimeType:'text/markdown', buffer:Buffer.from('No new deep notes')},
+    ]);
+    await page.locator('.mu-notice').getByText(/top-level folder/).waitFor();
+    await button('Dismiss message').tap();
+    await button('设计组/v2/Legacy.md').tap();
+    await page.locator('.cm-content').press('End');
+    await page.keyboard.insertText(' updated');
+    await button('Back to library').tap();
+    await button('设计组/v2/Legacy.md').getByText('old updated').waitFor();
+    await page.locator('.mu-crumbs').getByRole('button', {name:'设计组', exact:true}).tap();
+    await button('设计组/Links.md').dragTo(clear);
     await button('Move').tap();
-    await button('设计组/v2/Links.md').waitFor({state:'hidden'});
+    await button('设计组/Links.md').waitFor({state:'hidden'});
     await clear.tap();
     await button('Links.md').waitFor();
+
+    await button('Archive').dragTo(button('设计组'));
+    await button('Archive actions').tap();
+    await item('Rename').waitFor();
+    assert.equal(await item('Move to').count(), 0, 'A root folder cannot be moved into another folder');
+    await item('Rename').tap();
+    await page.getByLabel('Relative path').fill('设计组/Archive');
+    await button('Save').tap();
+    await page.locator('.mu-dialog-error').filter({hasText:'top-level folder'}).waitFor();
+    await button('Cancel').tap();
+    await button('Archive').waitFor();
+    console.log('PASS single-level folder creation, move, import and legacy deep-note editing');
 
     // Open the note switcher with a wide writing margin, then in a compact
     // viewport where the menu has to scroll below the toolbar.

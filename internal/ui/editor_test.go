@@ -81,14 +81,11 @@ func TestRestoreSessionAndKeepLibraryFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer files.Close()
-	for _, dir := range []string{"field", "field/rain"} {
-		if err := files.Mkdir(dir); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// Simulate a synced workspace from before the one-folder limit.
 	const nested = "field/rain/audio.md"
+	body := ""
 	for _, p := range []string{nested, "A.md"} {
-		if err := files.Create(p, ""); err != nil {
+		if err := files.ApplyNote(p, nil, &body); err != nil {
 			t.Fatal(err)
 		}
 	}

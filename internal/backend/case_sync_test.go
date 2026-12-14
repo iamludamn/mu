@@ -21,10 +21,10 @@ func TestNestedCaseRenameAndConcurrentEdits(t *testing.T) {
 	a, b, fresh := newDevice(t, server.URL), newDevice(t, server.URL), newDevice(t, server.URL)
 	const original, final = "old/lower/n.md", "Old/Lower/N.md"
 	const body = "title\n\none\n\ntwo\n"
-	must(t, a.files.Mkdir("old"))
-	must(t, a.files.Mkdir("old/lower"))
-	must(t, a.files.Create(original, body))
-	must(t, a.files.Create("old/lower/second.md", "second"))
+	// A pre-existing nested workspace must continue to sync in both directions.
+	must(t, os.MkdirAll(filepath.Join(a.files.Dir(), "old/lower"), 0755))
+	must(t, os.WriteFile(filepath.Join(a.files.Dir(), original), []byte(body), 0644))
+	must(t, os.WriteFile(filepath.Join(a.files.Dir(), "old/lower/second.md"), []byte("second"), 0644))
 	a.sync(t)
 	b.sync(t)
 	must(t, os.WriteFile(filepath.Join(b.files.Dir(), "old/lower/photo.png"), []byte("attachment"), 0600))
@@ -53,6 +53,19 @@ func TestNestedCaseRenameAndConcurrentEdits(t *testing.T) {
 	if string(got) != "attachment" {
 		t.Fatal("attachment changed")
 	}
+
+	// Sync conflict copies must remain possible beside legacy notes.
+	const other = "Old/Lower/second.md"
+	a.edit(t, other, "second", "first writer")
+	b.edit(t, other, "second", "second writer")
+	a.sync(t)
+	result := b.sync(t)
+	if len(result.Copies) != 1 || filepath.Dir(result.Copies[0]) != filepath.FromSlash("Old/Lower") {
+		t.Fatal(result)
+	}
+	fresh.sync(t)
+	fresh.expect(t, result.Copies[0], "second writer")
+	fresh.expect(t, other, "first writer")
 }
 
 func TestAmbiguousCaseNamesDoNotTouchEitherSide(t *testing.T) {

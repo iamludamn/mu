@@ -73,6 +73,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		call("export_mu_html", exportInput{HTML: "<p>Preview offline</p>"}, false)
 	}
 	offline.Store(false)
+	call("write_note", writeInput{Path: "a/b/new.md", Content: "blocked"}, true)
 	call("write_note", writeInput{Path: path, Content: "A"}, false)
 	link := host.URL + "/app/#note=" + path
 	call("read_note", pathInput{Path: link}, false)

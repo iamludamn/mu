@@ -68,6 +68,13 @@ function validate(path, note = false) {
 function parentOf(path) { return path.split('/').slice(0, -1).join('/'); }
 function inFolder(folder, name) { return folder && folder !== '.' ? folder + '/' + name : name; }
 
+// User destinations only. Sync must still reconstruct legacy paths and conflict copies.
+function checkDestination(folder, isFolder = false) {
+  if (folder && folder !== '.' && (isFolder || folder.includes('/'))) {
+    fail('path', 'Folders can only be created at the library root. Put notes in the root or a top-level folder.');
+  }
+}
+
 async function metadata(tx, path) {
   validate(path);
   const entry = await request(tx.objectStore('files').get(path));
@@ -153,6 +160,7 @@ async function writeFile(tx, path, text, isFolder = false) {
 
 async function createFile(tx, path, text, isFolder = false) {
   validate(path, !isFolder);
+  checkDestination(parentOf(path), isFolder);
   await requireFolder(tx, parentOf(path));
   if (await request(tx.objectStore('files').count(path))) fail('exists', path + ' already exists.');
   return writeFile(tx, path, text, isFolder);
@@ -170,12 +178,13 @@ async function scan(tx, known = {}) {
     indexed(entry, entry.Dir ? '' : await request(tx.objectStore('text').get(entry.Path)))))};
 }
 
-async function moveOrRemove(tx, path, to) {
+async function moveOrRemove(tx, path, to, {sync = false} = {}) {
   const entry = await metadata(tx, path);
   if (path === to) return;
   const files = tx.objectStore('files');
   if (to !== undefined) {
     validate(to, !entry.Dir);
+    if (!sync && parentOf(path) !== parentOf(to)) checkDestination(parentOf(to), entry.Dir);
     if (to.startsWith(path + '/')) fail('path', 'A folder cannot move into itself.');
     await requireFolder(tx, parentOf(to));
     if (await request(files.count(to))) fail('exists', to + ' already exists.');
@@ -209,6 +218,7 @@ async function updateFile(tx, op, data) {
   switch (op) {
     case 'store.importMarkdown': {
       const folder = data.folder || '';
+      checkDestination(folder);
       await requireFolder(tx, folder);
       const added = [];
       for (const file of data.files) {
@@ -223,6 +233,7 @@ async function updateFile(tx, op, data) {
     case 'store.mkdir': await createFile(tx, path, '', true); return;
     case 'store.create': await createFile(tx, path, text); return;
     case 'store.untitled': {
+      checkDestination(path);
       await requireFolder(tx, path);
       const name = await availableName(files, path, 'Untitled.md', n => ' ' + n);
       return indexed(await writeFile(tx, name, '# '), '# ');
@@ -393,7 +404,7 @@ export async function browserRPC(op, data = {}) {
       return transaction(tables, 'readwrite', async tx => {
         if ((await metadata(tx, data.path)).Dir) fail('note', 'Choose a Markdown file.');
         await ensureParents(tx, data.to);
-        await moveOrRemove(tx, data.path, data.to);
+        await moveOrRemove(tx, data.path, data.to, {sync:true});
       });
     case 'workspace.open':
       return transaction(['meta'], 'readonly', async tx => ({

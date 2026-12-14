@@ -188,7 +188,10 @@ func (s *Store) Create(name, text string) error {
 	if err := s.check(name); err != nil {
 		return err
 	}
-	if !isNote(name) || !utf8.ValidString(text) {
+	if err := ValidateNewNotePath(name); err != nil {
+		return err
+	}
+	if !utf8.ValidString(text) {
 		return ErrNote
 	}
 	return s.create(name, text)
@@ -202,6 +205,9 @@ func (s *Store) CreateUntitled(dir string) (Entry, error) {
 		if err := s.check(dir); err != nil {
 			return Entry{}, err
 		}
+	}
+	if strings.Contains(dir, "/") {
+		return Entry{}, ErrFolderDepth
 	}
 	for n := 1; ; n++ {
 		base := untitled
@@ -243,6 +249,9 @@ func (s *Store) Mkdir(name string) error {
 	defer s.mu.Unlock()
 	if err := s.check(name); err != nil {
 		return err
+	}
+	if strings.Contains(name, "/") {
+		return ErrFolderDepth
 	}
 	return s.root.Mkdir(name, 0o755)
 }
@@ -374,6 +383,11 @@ func (s *Store) Rename(oldName, newName string) error {
 	}
 	if oldName == newName {
 		return nil
+	}
+	// Preserve same-directory renames (including sync case corrections) in
+	// legacy trees, but never move another item into a nested location.
+	if parent := path.Dir(newName); parent != path.Dir(oldName) && parent != "." && (info.IsDir() || strings.Contains(parent, "/")) {
+		return ErrFolderDepth
 	}
 	if dest, err := s.root.Lstat(newName); !errors.Is(err, fs.ErrNotExist) {
 		if err != nil {

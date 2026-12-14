@@ -44,6 +44,11 @@ function registerGuide(server) {
   }, ({file = 'SKILL.md'}) => ({content:[{type:'text', text:guide.get(file)}]}));
 }
 
+function newNotePath(path) {
+  if (path.split('/').length > 2) throw new Error('Create notes at the root or in one top-level folder.');
+  return path;
+}
+
 function toolsFor(book, scopes, origin) {
   const prefix = origin + '/app/#note=';
   function resolve(value) {
@@ -77,9 +82,9 @@ function toolsFor(book, scopes, origin) {
     });
 
   if (!scopes.includes('notes:write')) return server;
-  register(server, 'create_note', 'Create a new Markdown note. Fails if the path already exists.' + skillHint,
+  register(server, 'create_note', 'Create a new Markdown note at the root or in one top-level folder. Fails if the path already exists.' + skillHint,
     {path:filePath, content: z.string()}, annotations(false), async ({path, content}) =>
-      ({revision: await book.changeNote(path, '', content)}));
+      ({revision: await book.changeNote(newNotePath(path), '', content)}));
   register(server, 'edit_note', 'Append verbatim, replace unique text, or replace a named ATX heading’s body. Preview returns a unified diff without writing.' + skillHint,
     {path, revision, operation: z.enum(['append', 'replace_text', 'replace_section']), content: z.string(),
       find: z.string().min(1).optional(), section: z.string().min(1).optional(), preview: z.boolean().optional()},
@@ -98,11 +103,11 @@ function toolsFor(book, scopes, origin) {
     });
 
   if (scopes.includes('notes:legacy')) {
-    register(server, 'write_note', 'Create or replace a whole note. Replacement requires its exact current revision.' + skillHint,
+    register(server, 'write_note', 'Create at the root or in one top-level folder, or replace a whole note. Replacement requires its exact current revision.' + skillHint,
       {path, content: z.string(), revision: revision.optional()}, annotations(false, true),
       async ({path, content, revision = ''}) => {
         if (!revision && path.includes('://')) throw new Error('Read the linked note first and supply its current revision.');
-        return {revision: await book.changeNote(resolve(path), revision, content)};
+        return {revision: await book.changeNote(revision ? resolve(path) : newNotePath(path), revision, content)};
       });
     register(server, 'delete_note', 'Delete the supplied revision of a note.', {path, revision}, annotations(false, true),
       async ({path, revision}) => { await book.changeNote(resolve(path), revision, null); return {}; });

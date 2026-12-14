@@ -26,7 +26,13 @@ test('MCP uses same-notebook share links for reads and versioned edits', async (
   assert.ok((await call('write_note', {path, content:'B'})).isError);
   const result = await call('edit_note', {path, revision, operation:'append', content:'B'});
   assert.ok(!result.isError);
-  assert.deepEqual(writes, [[name, revision, 'AB']]);
+  const deep = 'archive/old/deep.md';
+  for (const name of ['create_note', 'write_note']) {
+    assert.ok((await call(name, {path:deep, content:'denied'})).isError);
+  }
+  assert.ok(!(await call('write_note', {path:deep, revision, content:'updated'})).isError);
+  assert.ok(!(await call('create_note', {path:'archive/new.md', content:'new'})).isError);
+  assert.deepEqual(writes, [[name, revision, 'AB'], [deep, revision, 'updated'], ['archive/new.md', '', 'new']]);
 });
 
 test('read scope serves only embedded guide files, without notebook calls', async () => {

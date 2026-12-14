@@ -102,7 +102,8 @@ async function checkDocumentBlocks(browser, origin) {
     await page.getByRole('button', {name:'New note', exact:true}).click();
     await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
     const notes = groups.map(group => '```mu-html height=480\n<div class="flow">\n' + group + '\n</div>\n```');
-    await page.keyboard.insertText('Document blocks\n\n' + notes.join('\n\n') + '\n');
+    const caption = '> ' + '每一行列出执行方、处理逻辑和外部依赖。'.repeat(5) + '\n> 按行横读。';
+    await page.keyboard.insertText('Document blocks\n\n##### 执行方与依赖对照表\n\n' + caption + '\n\n' + notes.join('\n\n') + '\n');
     await page.getByLabel('Note body').blur();
     const frames = page.locator('.mu-html-preview iframe');
     await frames.nth(2).contentFrame().locator('.columns').waitFor();
@@ -114,6 +115,21 @@ async function checkDocumentBlocks(browser, origin) {
         assert.ok(await item.contentFrame().locator('.flow').evaluate(group =>
           group.offsetHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth));
       }
+      const quote = page.locator('.mu-md-quote');
+      assert.equal(await quote.count(), 2);
+      const frame = await frames.first().boundingBox();
+      assert.ok(await quote.evaluateAll(([first, last], width) => {
+        const a = getComputedStyle(first), b = getComputedStyle(last);
+        const box = first.getBoundingClientRect(), range = new Range();
+        range.selectNodeContents(first);
+        const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
+        return Math.abs(box.width - width) < 1 && lines.length > 1 &&
+          lines.every(r => r.left - box.left >= 15 && box.right - r.right >= 15) &&
+          a.borderRadius === '0px' && b.borderRadius === '0px' &&
+          a.borderTopStyle === 'solid' && b.borderBottomStyle === 'solid' &&
+          a.borderBottomWidth === '0px' && b.borderTopWidth === '0px' &&
+          a.paddingTop === b.paddingBottom && parseFloat(a.paddingTop) > 0;
+      }, frame.width), 'Wrapped prose quote has inset text and a single square frame aligned with the HTML block');
       const numbers = frames.nth(0).contentFrame();
       assert.equal(await numbers.locator('.bars progress').evaluate(el => el.position), .7);
       const metrics = await numbers.locator('.metrics').evaluate(el => ({

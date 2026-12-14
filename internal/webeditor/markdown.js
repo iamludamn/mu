@@ -204,6 +204,15 @@ function listGeometry(state, list) {
   return { indent: depth * 22, gutter: depth * 22 + gutter, labels }
 }
 
+// Lists, code and nested quotes keep their existing gutters and block edges.
+function isProseQuote(node) {
+  if (node.parent?.name !== 'Document') return false
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    if (child.name !== 'QuoteMark' && child.name !== 'Paragraph') return false
+  }
+  return true
+}
+
 const fontsChanged = StateEffect.define()
 const imageFailed = StateEffect.define()
 
@@ -270,8 +279,9 @@ function presentation(options) {
               lineStyle(n, chinese ? 'mu-prose-line mu-justify' : 'mu-prose-line')
             }
           } else if (name === 'Blockquote') {
+            const cls = isProseQuote(node) ? 'mu-md-quote mu-quote-prose' : 'mu-md-quote'
             for (let n = Math.max(start.number, first); n <= Math.min(end.number, last); n++)
-              lineStyle(n, 'mu-md-quote')
+              lineStyle(n, cls)
             if (node.parent?.name !== 'Blockquote') blockEdges(start, end, 'quote')
           } else if (name === 'FencedCode' || name === 'CodeBlock') {
             const fenced = name === 'FencedCode'

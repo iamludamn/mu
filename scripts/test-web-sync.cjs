@@ -447,6 +447,74 @@ async function checkTableComments(browser, origin) {
   }
 }
 
+async function checkHTMLComments(browser, origin) {
+  const page = await browser.newPage({viewport:{width:1120, height:850}});
+  try {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const block = '```mu-html height=130\n<figure class="uml"><article class="component">服务</article>' +
+      '<div class="edge dependency"><span>写入</span></div><article class="component">缓存</article></figure>\n```';
+    const doc = '投递 😀\n\n' + block + '\n\n第二个分片\n\n' + block + '\n\n结尾';
+    const button = name => page.getByRole('button', {name, exact:true});
+    await page.goto(origin);
+    await button('New note').click();
+    await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
+    await page.keyboard.insertText(doc);
+    await page.getByLabel('Note body').blur();
+    const frames = page.locator('.mu-html-preview iframe');
+    const buttons = button('评论整个 HTML 块');
+    const field = page.getByLabel('写下评论');
+    const marks = page.locator('.mu-block-highlight');
+    const geometry = () => frames.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON()));
+    await frames.nth(1).contentFrame().locator('figure').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await geometry();
+    await buttons.nth(1).click();
+    await field.fill('第二处');
+    await field.press('Control+Enter');
+    await marks.waitFor();
+    assert.deepEqual(await geometry(), before);
+    assert.deepEqual(await marks.boundingBox(), await frames.nth(1).boundingBox());
+    await buttons.nth(1).click();
+    assert.equal(await field.inputValue(), '第二处');
+    await field.fill('第二处\n补充');
+    await button('保存').click();
+    await field.waitFor({state:'detached'});
+    await buttons.first().click();
+    assert.equal(await field.inputValue(), '');
+    await field.fill('第一处');
+    await button('发送').click();
+    await marks.nth(1).waitFor();
+    await page.reload();
+    await marks.nth(1).waitFor();
+    await button('事件流').click();
+    const rows = page.locator('.mu-timeline article');
+    assert.deepEqual(await rows.locator('p').allInnerTexts(), ['第二处\n补充', '第一处']);
+    await rows.first().locator('p').click();
+    const located = page.locator('.mu-block-highlight.mu-comment-located');
+    await located.waitFor();
+    await page.waitForFunction(() => {
+      const rect = document.querySelectorAll('.mu-html-preview iframe')[1].getBoundingClientRect();
+      const target = document.querySelector('.mu-block-highlight.mu-comment-located')?.getBoundingClientRect();
+      return target && Math.abs(target.top - rect.top) < 1 && Math.abs(target.width - rect.width) < 1;
+    });
+    await button('事件流').click();
+    await page.setViewportSize({width:390, height:800});
+    await buttons.first().click();
+    assert.equal(await field.inputValue(), '第一处');
+    await field.press('Escape');
+    await button('Edit HTML').first().click();
+    await button('Preview HTML').click();
+    await marks.nth(1).waitFor();
+    assert.equal(await frames.count(), 2);
+    for (const frame of await frames.all()) assert.equal(await frame.getAttribute('sandbox'), '');
+    assert.deepEqual(errors, []);
+    console.log('PASS repeated rendered HTML comments, edit, reload, locate, narrow controls and sandbox');
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkComments(browser, origin) {
   const context = await browser.newContext();
   try {
@@ -977,6 +1045,7 @@ async function runTest() {
     await checkTableComments(browser, webOrigin);
     await checkDocumentBlocks(browser, webOrigin);
     await checkTextSelection(browser, webOrigin);
+    await checkHTMLComments(browser, webOrigin);
     await checkComments(browser, webOrigin);
     await checkLibrary(browser, webOrigin);
     await checkKeyboardSound(browser, webOrigin);

@@ -454,6 +454,20 @@ async function checkImageExport(contents, copies, home) {
   if (await saved !== 'completed') throw Error('Packaged ZIP download failed.');
   await press('Close');
   console.log('PASS packaged Markdown with inline PNGs and local ZIP download');
+  await click(contents, ...await contents.executeJavaScript(`(() => {
+    const button = document.querySelectorAll('.mu-html-comment')[1];
+    button.scrollIntoView({block:'center'});
+    const rect = button.getBoundingClientRect();
+    return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+  })()`));
+  await waitFor(contents, 'document.activeElement?.matches(".mu-comment-box textarea")');
+  await contents.debugger.sendCommand('Input.insertText', {text:'请检查投递记录'});
+  await key(contents, 'Enter', 13, 2);
+  await waitFor(contents, '!!document.querySelector(".mu-block-highlight")');
+  await contents.executeJavaScript('document.querySelectorAll(".mu-html-comment")[1].click()');
+  await waitFor(contents, 'document.querySelector(".mu-comment-box textarea")?.value === "请检查投递记录"');
+  await key(contents, 'Escape', 27);
+  console.log('PASS packaged whole HTML block comment and reopen');
 }
 
 module.exports = { checkStartup };

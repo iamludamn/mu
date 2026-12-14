@@ -2,6 +2,7 @@ import {EditorSelection, EditorState} from '@codemirror/state';
 import {drawSelection, EditorView, keymap, layer, placeholder, RectangleMarker, ViewPlugin} from '@codemirror/view';
 import {defaultKeymap, history, historyKeymap} from '@codemirror/commands';
 import {ensureSyntaxTree} from '@codemirror/language';
+import {htmlPreviewRange} from './markdown-html.js';
 import {commentRanges} from './collaboration.js';
 import {cellTextOffset} from './markdown-table.js';
 import {markdownExtensions} from './markdown.js';
@@ -76,7 +77,7 @@ const textSelection = layer({
   markers(view) {
     const markers = [];
     const {doc} = view.state;
-    let origin;
+    let origin, previews;
     function paint(range, className) {
       if (range.from >= range.to) return;
       if (!origin) {
@@ -86,6 +87,18 @@ const textSelection = layer({
           left: bounds.left - scroller.scrollLeft * view.scaleX,
           top: bounds.top - scroller.scrollTop * view.scaleY,
         };
+      }
+      // Replaced fences have no visible text rows. Outline the frame in the
+      // same non-interactive layer so we never change the widget or its size.
+      if (className !== 'mu-selected-text') {
+        previews ??= [...view.contentDOM.querySelectorAll('.mu-html-preview')].map(box =>
+          ({range:htmlPreviewRange(view, box), frame:box.querySelector('iframe')}));
+        for (const block of previews) {
+          if (!block.range || range.from > block.range.from || range.to < block.range.to) continue;
+          const rect = block.frame.getBoundingClientRect();
+          markers.push(new RectangleMarker(className + ' mu-block-highlight',
+            rect.left - origin.left, rect.top - origin.top, rect.width, rect.height));
+        }
       }
       for (const visible of view.visibleRanges) {
         const start = Math.max(range.from, visible.from), end = Math.min(range.to, visible.to);

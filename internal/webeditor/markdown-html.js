@@ -88,7 +88,10 @@ class HTMLPreview extends WidgetType {
       view.focus()
       view.dispatch({ effects: focus.of(true), selection: { anchor: start.to + 1 }, scrollIntoView: true })
     })
-    box.append(frame, edit)
+    const comment = actionButton('评论整个 HTML 块', 'comment')
+    comment.classList.add('mu-html-toggle', 'mu-html-comment')
+    comment.addEventListener('mousedown', event => event.preventDefault())
+    box.append(frame, edit, comment)
     return box
   }
 }
@@ -142,6 +145,14 @@ const blocks = StateField.define({
   },
   provide: field => EditorView.decorations.from(field, value => value.decorations),
 })
+
+// Use the current replacement range, not a captured offset or a search for
+// the source. CodeMirror can reuse an identical widget after nearby edits.
+export function htmlPreviewRange(view, box) {
+  const start = view.posAtDOM(box)
+  const cursor = view.state.field(blocks).decorations.iter(start)
+  if (cursor.value && cursor.from === start) return {from:start, to:cursor.to}
+}
 
 // Move focus to the rendered block's edit button. A caret left on the
 // boundary of a block replacement would span the full height of the iframe.

@@ -379,7 +379,7 @@ async function start() {
     }
   }
   collab = createCollaboration({rpc, refreshWorkspace, path:() => !model.home && note ? note.path : '',
-    editor:() => model.home ? null : note?.view, editorParent:shell.editorParent, flush:browserNotebook ? finish : save, report,
+    editor:() => model.home ? null : note?.view, rawText:() => note.text(), editorParent:shell.editorParent, flush:browserNotebook ? finish : save, report,
     restoreSnapshot:raw => note.restoreSnapshot(raw),
     freeze:id => { frozen = id; model.reviewing = !!id; editContext(); render(); },
     onUnread:unread => { if (unread !== model.unreadAgent) { model.unreadAgent = unread; render(); } },

@@ -40,6 +40,12 @@
 .mu-timeline, .mu-comment-trigger, .mu-comment-box { zoom: var(--mu-zoom, 1) }
 .mu-comment-highlight { pointer-events: none; border-radius: 2px; background-color: #fbde6c6b }
 .mu-comment-highlight.mu-comment-located { background: #ffce42a3; box-shadow: inset 0 -1.5px #d19c24 }
+.mu-comment-highlight.mu-block-highlight {
+  background: transparent; outline: 1px solid #ddb955; outline-offset: 3px; border-radius: 3px;
+}
+.mu-block-highlight.mu-comment-located {
+  background: #ffce4214; outline: 2px solid #c79622; box-shadow: none;
+}
 .mu-comment-trigger, .mu-comment-box, .mu-change-review footer {
   box-sizing: border-box; background: var(--mu-surface); color: var(--mu-ink); border: 1px solid var(--mu-line);
   font: 12px system-ui, sans-serif;

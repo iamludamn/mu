@@ -1,5 +1,6 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
+import { htmlPreviewRange } from './markdown-html.js'
 import { reviewView } from './review-view.js'
 import './collaboration.css'
 
@@ -16,10 +17,25 @@ export const commentRanges = StateField.define({
 const highlight = Decoration.mark({})
 const located = Decoration.mark({located:true})
 
+// A block comment quotes the actual Markdown, including its line endings,
+// so an MCP reader can slice the returned text at the supplied UTF-16 offset.
+// The CodeMirror view represents every line break as one character.
+const htmlQuote = quote => /^ {0,3}(`{3,}|~{3,})mu-html\s/.test(quote) &&
+  /[\r\n] *(`{3,}|~{3,})[ \t]*$/.test(quote)
+
+function blockSource(raw, doc, from, to) {
+  const first = doc.lineAt(from).number, last = doc.lineAt(to).number
+  const lines = raw.split(/(?<=\n)|(?<=\r)(?!\n)/)
+  const start = lines.slice(0, first - 1).join('').length
+  return {quoteStart:start + 1, quote:lines.slice(first - 1, last).join('').replace(/(?:\r\n?|\n)$/, '')}
+}
+
 function quoteOffset(text, event) {
   if (!event.quote) return -1
   const at = event.quoteStart - 1
   if (at >= 0 && text.startsWith(event.quote, at)) return at
+  // A changed duplicate must never inherit another block's discussion.
+  if (at >= 0 && htmlQuote(event.quote)) return -1
   const first = text.indexOf(event.quote)
   return first === text.lastIndexOf(event.quote) ? first : -1
 }
@@ -63,7 +79,7 @@ function dialog(parent, label) {
   return el
 }
 
-export function createCollaboration({ rpc, refreshWorkspace, path, editor, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread }) {
+export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawText, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread }) {
   const root = editorParent.closest('.mu-app')
   const panel = tag('aside', null, 'mu-timeline')
   panel.hidden = true
@@ -75,6 +91,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
   root.append(trigger)
   let events = [], commentsByID = new Map(), revision, generation = 0, cloud = {}
   const seenAgents = new Map()
+  let blockButton
   let editing, commentBox, review, cloudBox, cloudStatus, dismissed, pulse, pulseTimer, scrollToNewest = false
 
   const attempt = fn => async () => {
@@ -90,12 +107,13 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
 
   function positionComment(node) {
     const view = editor()
-    if (!view || view.composing || review || view.state.selection.main.empty) return false
+    if (!view || view.composing || review || (!blockButton && view.state.selection.main.empty)) return false
     const {from, to} = view.state.selection.main
     const bounds = view.scrollDOM.getBoundingClientRect()
     const column = view.contentDOM.getBoundingClientRect()
     const scale = parseFloat(getComputedStyle(root).getPropertyValue('--mu-zoom')) || 1
-    const starts = view.coordsAtPos(from), ends = view.coordsAtPos(to)
+    const button = blockButton?.getBoundingClientRect()
+    const starts = button ?? view.coordsAtPos(from), ends = button ?? view.coordsAtPos(to)
     const visible = r => r && r.bottom > bounds.top && r.top < bounds.bottom
     const first = visible(starts) ? starts : ends
     if (!visible(first)) return false
@@ -103,7 +121,8 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     node.style.maxWidth = column.width / scale + 'px'
     const {width, height} = node.getBoundingClientRect()
     const gap = 5 * scale
-    const top = first.top - height - gap
+    const frame = blockButton?.parentElement?.querySelector('iframe')
+    const top = (frame?.getBoundingClientRect().top ?? first.top) - height - gap
     node.style.left = Math.max(column.left, Math.min(center - width / 2, column.right - width)) / scale + 'px'
     node.style.top = (top >= bounds.top + 2 * scale ? top :
       Math.min(first.bottom + gap, bounds.bottom - height - 2 * scale)) / scale + 'px'
@@ -189,7 +208,8 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     const body = tag('p', event.body)
     if (target?.quote) {
       const jump = () => locate(target, item)
-      const quote = button('「' + target.quote + '」', jump)
+      const label = target.blockLine ? 'HTML 组件 · 第 ' + target.blockLine + ' 行' : target.quote
+      const quote = button('「' + label + '」', jump)
       quote.title = '定位原文'
       item.append(quote)
       body.title = '定位原文'
@@ -251,7 +271,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
       draft.update(event)
       try {
         await rpc('timeline.comment', {Path:path(), Event:{
-          id:event.id, version:event.version, quote:event.quote, body:field.value.trim(),
+          id:event.id, version:event.version, quote:event.rawQuote ?? event.quote, body:field.value.trim(),
         }})
         if (editing === draft) editing = undefined
         await refresh()
@@ -327,6 +347,16 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     const previous = events.length
     events = (result || []).filter(e => e.author === 'agent' && e.kind === 'update' ||
       e.kind === 'comment' && (e.author === 'agent' || e.author === 'user'))
+    let raw
+    for (const event of events) {
+      if (!event.quoteStart || !htmlQuote(event.quote)) continue
+      raw ??= rawText()
+      const prefix = raw.slice(0, event.quoteStart - 1).replace(/\r\n?/g, '\n')
+      event.blockLine = prefix.split('\n').length
+      event.rawQuote = event.quote
+      event.quote = event.quote.replace(/\r\n?/g, '\n')
+      event.quoteStart = prefix.length + 1
+    }
     commentsByID = new Map(events.filter(e => e.author === 'user').map(e => [e.id, e]))
     for (const reply of events) {
       if (reply.author !== 'agent' || reply.kind !== 'comment') continue
@@ -364,7 +394,13 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     dismissed = editor()?.state.selection.main
     commentBox.remove()
     commentBox = undefined
-    if (refocus) editor()?.focus()
+    const anchor = blockButton
+    blockButton = undefined
+    anchor?.removeAttribute('aria-expanded')
+    if (refocus) {
+      if (anchor) anchor.focus({preventScroll:true})
+      else editor()?.focus()
+    }
     trigger.hidden = true
   }
 
@@ -377,13 +413,22 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
     }
   }, true)
 
-  function comment() {
+  editorParent.addEventListener('click', event => {
+    const button = event.target.closest('.mu-html-comment')
+    const view = editor()
+    if (!button || !view?.contentDOM.contains(button)) return
+    const range = htmlPreviewRange(view, button.closest('.mu-html-preview'))
+    if (range) comment(range, button)
+  })
+
+  function comment(range, anchor) {
     if (commentBox || review || editing) return
-    const quote = selection(), note = path()
+    const view = editor(), note = path()
+    const quote = range ? view.state.sliceDoc(range.from, range.to) : selection()
     if (!note || !quote.trim()) return
     const form = tag('form', null, 'mu-comment-box')
     form.setAttribute('aria-label', '评论')
-    const view = editor(), start = view.state.selection.main.from, doc = view.state.doc.toString()
+    const start = range?.from ?? view.state.selection.main.from, doc = view.state.doc.toString()
     const original = events.findLast(e => openComment(e) && e.quote === quote && quoteOffset(doc, e) === start)
     const body = tag('textarea')
     body.rows = 1
@@ -413,8 +458,9 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
         // Saving an untitled note may finalize its filename without replacing the editor.
         if (!path() || editor() !== view || commentBox !== form) return
         if (view.state.sliceDoc(start, start + quote.length) !== quote) throw new Error('选区已改变，请重新选择。')
+        const target = range ? blockSource(rawText(), view.state.doc, start, range.to) : {quoteStart:start + 1, quote}
         await rpc('timeline.comment', { Path: path(), Event: {
-          id: original?.id, version: original?.version, quoteStart: start + 1, quote, body: text,
+          id: original?.id, version: original?.version, ...target, body: text,
         } })
         if (commentBox === form) closeComment(true)
         await refresh()
@@ -423,6 +469,8 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, edito
       finally { saving = body.readOnly = false; send.disabled = !body.value.trim() }
     }
     trigger.hidden = true
+    blockButton = anchor
+    anchor?.setAttribute('aria-expanded', 'true')
     commentBox = form
     root.append(form)
     if (!positionComment(form)) { closeComment(); return }

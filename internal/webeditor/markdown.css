@@ -280,6 +280,10 @@
   position: absolute; left: calc(100% + 3px); top: 8px;
   width: 28px; margin: 0; padding: 0;
 }
+.mu-html-preview .mu-html-comment { top: 38px }
+.mu-html-preview:has(.mu-html-comment[aria-expanded=true]) iframe {
+  outline: 1px solid #d4ad4d; outline-offset: 3px;
+}
 @container mu-writing (width >= 820px) {
   .mu-html-preview .mu-html-toggle { left: calc(100% + 8px) }
   .mu-html-preview:not(:hover, :focus-within) .mu-html-toggle { opacity: .55 }

@@ -218,6 +218,8 @@ Use the latest note revision (from `get_timeline` if unchanged) and each selecte
 
 Open **事件流** and choose **查看改动** to compare the complete Markdown snapshots. The two columns scroll together. Removed blocks have a light gray background and a − sign. Added blocks have a pale blue background and a + sign. Use ↑ and ↓ to move between changes and Escape to return to the editor. On the standalone site, use a matching Go sync server to load agent updates. Opening the timeline reads only that note’s updates and leaves comments unread. Browser undo syncs the restored text and keeps the undo indicator local.
 
+For a rendered `mu-html` diagram or component, click the speech bubble **评论整个 HTML 块** below the source button on its right. This quotes the full Markdown fence and its position without changing the note. Click the bubble again to edit an unread, unanswered comment. Click its timeline entry to locate the block. If the source no longer matches at that position, Mu reports a missing target instead of jumping to another copy.
+
 Select text and choose **评论**. Press Enter for a new line, then ⌘Enter or Ctrl+Enter to send. Select the same passage again to edit your comment until an agent reads it or replies to it. You can also choose **编辑** beside an unread, unanswered comment in the timeline. Save with **保存**, ⌘Enter or Ctrl+Enter. Escape cancels the draft.
 
 Click a comment or its linked reply to highlight the passage. Drag across a comment to select and copy its text. Comments without a source position can still be edited. Older comments without positions reopen only when the quoted text is unique.

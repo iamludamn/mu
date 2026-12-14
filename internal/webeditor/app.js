@@ -154,10 +154,22 @@ async function start() {
         void actions.setSession({sidebarOpen:false}).catch(report);
       }
     },
-    firstVisibleLine() {
+    outlineLine(jumpLine) {
       if (!note) return 1;
       const view = note.view;
-      return view.state.doc.lineAt(view.lineBlockAtHeight(Math.max(0, view.scrollDOM.scrollTop - view.documentPadding.top)).from).number;
+      // CodeMirror's line heights are in screen pixels, scrollTop is unscaled.
+      // Use its reading anchor just inside the viewport, past jump margins.
+      const {scrollDOM, state} = view;
+      const y = scrollDOM.scrollTop * view.scaleY + 12 - view.documentPadding.top;
+      const first = state.doc.lineAt(view.lineBlockAtHeight(Math.max(0, y)).from).number;
+      // The last few headings cannot all reach the top. Respect an explicit
+      // jump there, including when the entire note already fits the window.
+      const limit = scrollDOM.scrollHeight - scrollDOM.clientHeight;
+      if (limit - scrollDOM.scrollTop <= 1) {
+        if (jumpLine >= first) return jumpLine;
+        if (limit > 1) return state.doc.lines;
+      }
+      return first;
     },
     cloud: () => collab.openCloud(), toggleCollab: () => collab.toggle(),
     palette: () => shell.openPalette(), insertTable: () => note && insertTable(note.view),

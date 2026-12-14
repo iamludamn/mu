@@ -105,11 +105,11 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 }
 .mu-outline-top { flex:none; height:max(28px,var(--mygo-titlebar-height,0px)) }
 .mu-outline h2 {zoom:var(--mu-zoom); color:var(--mu-muted); margin:0; padding:2px 16px 8px; font-size:12px; font-weight:600 }
-.mu-outline-list { zoom:var(--mu-zoom); padding:0 8px 12px; overflow:auto }
+.mu-outline-list { position:relative; zoom:var(--mu-zoom); padding:0 8px 12px; overflow:auto; overscroll-behavior:contain }
 .mu-outline-list button {
   position:relative; display:block; width:100%; height:30px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   text-align:start; padding:0 8px; border:0; border-radius:6px; background:transparent;
-  color:var(--mu-ink); font-size:12.5px; font-weight:500; transition:background-color 140ms var(--slide-ease);
+  color:var(--mu-ink); font-size:12.5px; font-weight:500;
 }
 .mu-outline-list hr {height:1px;border:0;background:var(--mu-line);margin:4px 8px 8px}
 .mu-outline-list [data-depth="1"] {padding-left:20px;color:var(--mu-secondary);font-size:12px;font-weight:400}
@@ -131,7 +131,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 }
 .mu-outline-toggle i {
   display:block;width:10px;height:1px;background:var(--mu-border-strong);
-  transition:width 150ms var(--slide-ease), background-color 150ms var(--slide-ease)
+  transition:width 150ms var(--slide-ease)
 }
 .mu-outline-toggle:hover i {width:14px;background:var(--mu-muted)}
 .mu-outline-toggle i.active {height:2px;background:var(--mu-ink)}
@@ -312,6 +312,7 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 
 @media (prefers-reduced-motion: no-preference) {
   .mu-app button { transition:background-color 135ms ease, color 135ms ease, opacity 135ms ease }
+  .mu-outline-list button { transition:none }
   .mu-note-title svg { transition:rotate 170ms var(--mu-ease) }
   .mu-editor-parent { transition:opacity 150ms ease, filter 150ms ease }
   .mu-library-body, .mu-workspace { animation:mu-enter 180ms var(--mu-ease) }

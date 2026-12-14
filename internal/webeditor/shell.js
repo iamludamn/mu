@@ -638,10 +638,15 @@ export function createShell(root, actions) {
     const hasTitle = headings[0]?.level === 1;
     const body = hasTitle ? headings.slice(1) : headings;
     const base = body.reduce((min, h) => Math.min(min, h.level), 6);
-    outlineRows = []; activeHeading = -1;
+    outlineRows = []; activeHeading = -1; jumpLine = undefined;
     outlineList.replaceChildren();
     for (const [index, h] of headings.entries()) {
-      const button = actionButton(h.title, null, () => run("jump", h.line));
+      const button = actionButton(h.title, null, () => {
+        followOutline = true;
+        jumpLine = h.line;
+        run("jump", h.line);
+        updateActiveHeading();
+      });
       outlineRows.push({line:h.line,button});
       if (hasTitle && index === 0) {
         button.classList.add("mu-outline-title");
@@ -657,9 +662,25 @@ export function createShell(root, actions) {
     rail.replaceChildren(...Array.from({length: ticks}, () => node("i")));
   }
   let outlineRows = [], activeHeading = -1;
+  // A separate scroll gesture in the outline owns its position until the
+  // reader returns to the document. Do not recenter on a timer or on render.
+  let followOutline = true, jumpLine;
+  const gesture = new AbortController();
+  const passive = {passive:true, signal:gesture.signal};
+  for (const type of ["wheel", "pointerdown", "keydown"]) {
+    outlineList.addEventListener(type, () => { followOutline = false; }, passive);
+    editorParent.addEventListener(type, () => { followOutline = true; jumpLine = undefined; }, passive);
+  }
+  function revealHeading(button) {
+    if (!button || outline.inert || !followOutline) return;
+    const top = button.offsetTop, bottom = top + button.offsetHeight;
+    const start = outlineList.scrollTop, height = outlineList.clientHeight;
+    if (top < start) outlineList.scrollTop = top;
+    else if (bottom > start + height) outlineList.scrollTop = bottom - height;
+  }
   function updateActiveHeading() {
     if (!outlineRows.length) return;
-    const line = actions.firstVisibleLine?.() ?? 1;
+    const line = actions.outlineLine(jumpLine);
     let low = 0, high = outlineRows.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
@@ -668,13 +689,17 @@ export function createShell(root, actions) {
     }
     const active = low - 1;
     if (active === activeHeading) return;
+    revealHeading(outlineRows[active]?.button);
     outlineRows[activeHeading]?.button.removeAttribute("aria-current");
     outlineRows[active]?.button.setAttribute("aria-current", "location");
     activeHeading = active;
     const tick = Math.floor(active * rail.children.length / outlineRows.length);
     for (const [index, marker] of [...rail.children].entries()) marker.classList.toggle("active", index === tick);
   }
-  editorParent.addEventListener("scroll", updateActiveHeading, true);
+  function onEditorScroll(event) {
+    if (event.target.classList.contains("cm-scroller")) updateActiveHeading();
+  }
+  editorParent.addEventListener("scroll", onEditorScroll, true);
   function render(next) {
     const old = model;
     model = next;
@@ -714,9 +739,10 @@ export function createShell(root, actions) {
       outline.inert = !open; timelineParent.inert = !model.collabOpen;
       rail.setAttribute("aria-expanded", String(open));
       events.setAttribute("aria-expanded", String(!!model.collabOpen));
+      if (revealOutline || old.current !== model.current) followOutline = true;
       renderOutline(model.headings);
       updateActiveHeading();
-      if (revealOutline) outlineRows[activeHeading]?.button.scrollIntoView({block:"nearest",container:"nearest"});
+      if (revealOutline) revealHeading(outlineRows[activeHeading]?.button);
     }
     if (paletteUpdate && old.allEntries !== next.allEntries) paletteUpdate();
   }
@@ -729,7 +755,8 @@ export function createShell(root, actions) {
       document.removeEventListener("pointerdown", outsideMenu, true);
       document.removeEventListener("focusin", outsideMenu);
       window.removeEventListener("resize", onResize);
-      editorParent.removeEventListener("scroll", updateActiveHeading, true);
+      gesture.abort();
+      editorParent.removeEventListener("scroll", onEditorScroll, true);
     },
   };
 }

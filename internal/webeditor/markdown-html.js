@@ -32,8 +32,7 @@ export function cleanHTML(doc, source) {
   return template
 }
 
-function frameDocument(doc, source) {
-  const template = cleanHTML(doc, source)
+function frameDocument(template) {
   return `<!doctype html><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <style>${previewCSS}</style>
@@ -60,6 +59,26 @@ class PreviewButton extends WidgetType {
 
 export const previewButton = Decoration.widget({ widget: new PreviewButton(), side: -1 })
 
+export function previewFrame(doc, {source, height, narrow}, {readOnly = false} = {}) {
+  const template = cleanHTML(doc, source)
+  if (readOnly && !template.content.textContent.trim() && !template.content.firstElementChild) return
+  const frame = doc.createElement('iframe')
+  frame.title = 'HTML preview'
+  frame.setAttribute('sandbox', '')
+  frame.referrerPolicy = 'no-referrer'
+  frame.height = height
+  if (narrow) {
+    frame.className = 'mu-html-responsive'
+    frame.style.setProperty('--mu-narrow-height', narrow + 'px')
+  }
+  if (readOnly) {
+    frame.inert = true
+    frame.tabIndex = -1
+  }
+  frame.srcdoc = frameDocument(template)
+  return frame
+}
+
 class HTMLPreview extends WidgetType {
   constructor(source, height, narrow) {
     super()
@@ -73,16 +92,7 @@ class HTMLPreview extends WidgetType {
     const doc = view.dom.ownerDocument
     const box = doc.createElement('div')
     box.className = 'mu-html-preview'
-    const frame = doc.createElement('iframe')
-    frame.title = 'HTML preview'
-    frame.setAttribute('sandbox', '')
-    frame.referrerPolicy = 'no-referrer'
-    frame.height = this.height
-    if (this.narrow) {
-      frame.className = 'mu-html-responsive'
-      frame.style.setProperty('--mu-narrow-height', this.narrow + 'px')
-    }
-    frame.srcdoc = frameDocument(doc, this.source)
+    const frame = previewFrame(doc, this)
     const edit = toggle(false, () => {
       const start = view.state.doc.lineAt(view.posAtDOM(box))
       view.focus()

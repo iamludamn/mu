@@ -7,9 +7,11 @@
 @container mu-writing (width < 600px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
 @media (height < 540px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
 
-.cm-editor .cm-content {
+.cm-editor .cm-content, .mu-review-block {
   --mu-code-key: #642d45; --mu-code-type: #504634;
   --mu-code-string: #49602f; --mu-code-var: #9a3412;
+}
+.cm-editor .cm-content {
   color: var(--mu-prose);
   font-family:
     'Mu Sans',

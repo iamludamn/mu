@@ -1250,8 +1250,10 @@ async function runTest() {
     await entry.click();
     const review = page.getByLabel('改动审阅');
     assert.deepEqual(await review.locator('header span').allTextContents(), ['原文', '新版']);
-    assert.equal(await review.getByText('# Release', {exact:true}).count(), 2);
-    assert.equal(await review.locator('.before').innerText(), '- [ ] Check the build');
+    assert.equal(await review.getByText('Release', {exact:true}).count(), 2);
+    assert.equal(await review.locator('.before').innerText(), 'Check the build');
+    assert.ok(await review.locator('.before input').isDisabled());
+    assert.ok(await review.locator('.after input').isChecked());
     assert.match(await review.locator('.after').innerText(), /Check the build/);
     for (const width of [1280, 375]) {
       await page.setViewportSize({width,height:780});
@@ -1287,9 +1289,62 @@ async function runTest() {
       '<a href="https://blocked.invalid/">Navigate</a><iframe></iframe>',
       '```', '', '```html', '<b>Example</b>', '```', '', 'After',
     ].join('\n').replaceAll('https://blocked.invalid/', probe);
+    const diagramPath = 'Review diagrams.md';
+    const diagram = label => ['```mu-html height=110 narrow=90',
+      '<style>p{background:url(' + probe + 'bg)}</style><p>' + label + '</p>',
+      '<script>alert(1)</script><img src="' + probe + 'img">', '```'].join('\n');
+    const pixel = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+    const snapshot = newer => [content, '## Tasks', '**Check** [guide](https://example.invalid) and `run`',
+      '1. First\n   - Child\n   - Other\n2. Second', '> One\n> Two', '---',
+      '| Head | Detail | End |\n| --- | --- | --- |\n| key | | **value** |',
+      diagram(newer ? 'New' : 'Old'), 'Shared',
+      newer ? '' : diagram('Removed'), 'Middle', newer ? diagram('Added') : '',
+      diagram('Same'), '![pixel](' + pixel + ')', '![bad](data:image/png;base64,invalid)',
+      newer ? '' : '![remote](' + probe + 'remote)', '```html\n<b>Example</b>\n```',
+      '```mu-html height=bad\n<style>hidden</style>\n```'].join('\n\n');
+    const diagramOriginal = await tool('write_note', {path:diagramPath, content:snapshot(false)});
+    await tool('write_note', {path:diagramPath, revision:diagramOriginal.revision, content:snapshot(true), summary:'Review diagrams'});
+    await pressSync();
+    await buttons(diagramPath).click();
+    await buttons('事件流').click();
+    await page.locator('.mu-timeline article button').filter({hasText:'Review diagrams'}).click();
+    await page.setViewportSize({width:955,height:1000});
+    assert.equal(await review.locator('h2').count(), 2);
+    assert.equal(await review.locator('ol ul li').count(), 4);
+    assert.equal(await review.locator('blockquote').count(), 2);
+    assert.equal(await review.locator('hr').count(), 2);
+    assert.equal(await review.locator('table td').count(), 12);
+    assert.equal(await review.locator('tr:last-child td:last-child .mu-md-strong').count(), 2);
+    assert.equal(await review.locator('.mu-md-link').first().innerText(), 'guide');
+    assert.equal(await review.locator('.mu-md-inline-code').first().innerText(), 'run');
+    assert.equal(await review.locator('a, [contenteditable=true], input:enabled').count(), 0);
+    for (const [column, labels] of [['first', ['Old','Removed','Same']], ['last', ['New','Added','Same']]]) {
+      const frames = review.locator('.mu-changes section > div:' + column + '-child iframe');
+      assert.equal(await frames.count(), labels.length);
+      for (const [index,label] of labels.entries()) {
+        const el = frames.nth(index);
+        await el.scrollIntoViewIfNeeded();
+        await el.contentFrame().getByText(label, {exact:true}).waitFor();
+        assert.ok(await el.evaluate(f => f.inert && f.getAttribute('sandbox') === '' && f.clientHeight === 90));
+        assert.equal(await el.contentFrame().locator('script,img').count(), 0);
+      }
+    }
+    await review.getByText('bad（图片不可用）', {exact:true}).first().waitFor();
+    assert.equal(await review.locator('img[alt=pixel]').count(), 2);
+    assert.ok(await review.locator('img[alt=pixel]').evaluateAll(list => list.every(im => im.naturalWidth === 1)));
+    assert.equal(await review.locator('.mu-html-toggle').count(), 0);
+    assert.match(await review.innerText(), /remote（图片不可用）/);
+    assert.match(await review.innerText(), /<b>Example<\/b>/);
+    assert.doesNotMatch(await review.innerText(), /mu-html|<style>|base64/);
+    assert.deepEqual(requests, []);
+    await page.keyboard.press('Escape');
+    await buttons('Back to library').click();
+    await page.setViewportSize({width:1280,height:780});
+    console.log('PASS read-only diagram changes, shared previews, local images and blocked resources');
     await tool('write_note', {path:pathOnServer, revision:restored.revision, content:component});
     await pressSync();
     await buttons(pathOnServer).click();
+    await body.getByText('After', {exact:true}).waitFor();
     const frame = body.locator('.mu-html-preview iframe');
     const status = frame.contentFrame().locator('.status');
     await status.waitFor();

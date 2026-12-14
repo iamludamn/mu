@@ -500,7 +500,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     closeReview()
     closeComment()
     trigger.hidden = true
-    const {box, jump, actions} = reviewView(event, tag, button)
+    const {box, jump, actions} = reviewView(event, tag, button, note)
     const latest = () => events.findLast(e => e.kind === 'update' && e.author === 'agent')?.id === event.id
     const undo = latest() && !event.reverted
     const restore = button(undo ? '撤销此次改动' : '恢复到此版', attempt(async () => {

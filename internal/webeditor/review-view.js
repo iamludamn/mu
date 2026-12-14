@@ -1,7 +1,8 @@
+import { reviewBlock } from './review-markdown.js'
 import { reviewBlocks } from './review.js'
 import './review.css'
 
-export function reviewView(event, tag, button) {
+export function reviewView(event, tag, button, note) {
   const box = tag('section', null, 'mu-change-review')
   box.setAttribute('aria-label', '改动审阅')
   box.tabIndex = -1
@@ -20,7 +21,13 @@ export function reviewView(event, tag, button) {
   for (const block of reviewBlocks(before, after)) {
     const row = tag('section')
     const common = block.common !== undefined
-    if (!common) hunks.push(row)
+    if (!common) {
+      hunks.push(row)
+      if (block.before.length === block.after.length && block.before.length > 1) {
+        row.className = 'paired'
+        row.style.setProperty('--paired-blocks', block.before.length)
+      }
+    }
     for (const side of ['before', 'after']) {
       const cell = tag('div')
       const texts = common ? [block.common] : block[side]
@@ -28,12 +35,7 @@ export function reviewView(event, tag, button) {
         cell.className = side
         cell.setAttribute('aria-label', side === 'before' ? '删除' : '新增')
       }
-      for (const text of texts) {
-        const pre = tag('pre', text)
-        if (/^#{1,6}\s/.test(text)) pre.className = 'heading'
-        else if (/^\s*(?:```|~~~|\|)/.test(text)) pre.className = 'literal'
-        cell.append(pre)
-      }
+      for (const text of texts) cell.append(reviewBlock(text, note))
       row.append(cell)
     }
     body.append(row)

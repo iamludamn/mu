@@ -283,7 +283,7 @@ function measureTable(state, node, ctx, prior) {
       if (j < 0) continue
       const content = richCell(state, cellNode, row.cells[j].from)
       runs.set(row.cells[j].from, content)
-      if (reuse) continue
+      if (!ctx || reuse) continue
       let lineWidth = 0
       for (const {text, classes} of content) {
         const mono = classes.includes('mu-md-inline-code')
@@ -297,11 +297,29 @@ function measureTable(state, node, ctx, prior) {
       measured[j] = Math.max(measured[j], Math.ceil(lineWidth))
     }
   }
+  if (!ctx) return {rows, align, measured, runs}
   const spaces = [700, 400].map(weight => {
     ctx.font = weight + ' 14px "Mu Sans", "Mu Han", sans-serif'
     return ctx.measureText(' ').width
   })
   return {rows, align, measured, runs, spaces}
+}
+
+// The review uses the same formatted cells as the editor, without caret or
+// selection handlers. Native table layout fits both columns as they resize.
+export function reviewTable(state, node) {
+  const {rows, align, runs, measured} = measureTable(state, node)
+  const table = document.createElement('table')
+  for (const [i, row] of rows.entries()) {
+    if (i === 1) continue
+    const tr = table.insertRow()
+    for (let j = 0; j < measured.length; j++) {
+      const cell = tr.insertCell()
+      const content = runs.get(row.cells[j]?.from) || []
+      cell.append(new Cell(content, '--mu-align:' + (align[j] || 'start'), i === 0).toDOM())
+    }
+  }
+  return table
 }
 
 export function decorateTable(view, node, add, visibleFrom, visibleTo, cache) {

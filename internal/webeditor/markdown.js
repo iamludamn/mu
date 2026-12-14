@@ -21,7 +21,7 @@ export { formatCJKSpacing } from './markdown-writing.js'
 
 const shellLanguage = StreamLanguage.define(shell)
 const yamlLanguage = StreamLanguage.define(yaml)
-const fencedLanguages = new Map(
+export const fencedLanguages = new Map(
   Object.entries({
     js: javascriptLanguage,
     javascript: javascriptLanguage,
@@ -45,7 +45,7 @@ const fencedLanguages = new Map(
 )
 fencedLanguages.set('python', fencedLanguages.get('py'))
 
-const highlighting = HighlightStyle.define([
+export const highlighting = HighlightStyle.define([
   { tag: tags.strong, class: 'mu-md-strong' },
   { tag: tags.emphasis, class: 'mu-md-em' },
   { tag: tags.strikethrough, class: 'mu-md-strike' },
@@ -205,7 +205,7 @@ function listGeometry(state, list) {
 }
 
 // Lists, code and nested quotes keep their existing gutters and block edges.
-function isProseQuote(node) {
+export function isProseQuote(node) {
   if (node.parent?.name !== 'Document') return false
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (child.name !== 'QuoteMark' && child.name !== 'Paragraph') return false

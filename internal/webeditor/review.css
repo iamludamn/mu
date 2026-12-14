@@ -33,10 +33,6 @@
 }
 .mu-changes section { margin-block: 3px }
 .mu-changes section > div { position: relative; padding: 8px var(--inset); min-width: 0 }
-.mu-changes pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; tab-size: 4 }
-.mu-changes pre + pre { margin-top: 1em }
-.mu-changes .heading { font-weight: 600; color: var(--mu-ink) }
-.mu-changes .literal { font: .9em/1.7 ui-monospace, monospace }
 .mu-changes .before { --mark: #626b76; background: #f0f1f3 }
 .mu-changes .after { --mark: #36679a; background: #e6f0fb }
 .mu-changes :is(.before,.after) { box-shadow: inset 1px 0 color-mix(in srgb, var(--mark) 58%, transparent) }
@@ -50,4 +46,48 @@
   .mu-changes { font-size: 13px; line-height: 1.6; --inset: 18px }
   .mu-changes section > div { padding-right: 6px }
   .mu-change-review footer { width: max-content; max-width: 98%; flex-wrap: wrap; justify-content: center; border-radius: 18px }
+}
+.mu-changes img { display: block; max-width: 100%; margin-inline: auto; pointer-events: none }
+
+.mu-review-block {
+  container: mu-review-block / inline-size; overflow-wrap: anywhere;
+  min-width: 0;
+}
+.mu-changes section.paired > div {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid;
+  grid-row: span var(--paired-blocks);
+}
+.mu-review-block + .mu-review-block { margin-top: 1em }
+.mu-review-block :is(p, blockquote, ul, ol, h1, h2, h3, h4, h5, h6) { margin: 0 }
+.mu-review-block :is(h1,h2,h3,h4,h5,h6) { font-weight: 700; color: var(--mu-ink) }
+.mu-review-block .mu-md-inline-code { white-space: pre-wrap }
+.mu-review-block :is(p,h1,h2,h3,h4,h5,h6) { white-space: pre-line }
+.mu-review-block :is(ul, ol) { padding-inline-start: 1.5em }
+.mu-review-block li::marker { color: var(--mu-muted) }
+.mu-review-task .mu-md-task { margin: 0 calc(1.5em - 15px) 0 -1.5em; font-size: inherit; cursor: default }
+.mu-review-block hr { margin-block: 12px; border: 0; border-top: 1px solid var(--mu-line) }
+.mu-review-block blockquote { padding: 10px 16px; border: 1px solid var(--mu-line) }
+.mu-review-block blockquote:not(.mu-quote-prose) { border-radius: 9px }
+.mu-review-block table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 22px }
+.mu-review-block td { padding: 0; border: 1px solid var(--mu-line); vertical-align: top }
+.mu-review-block tr:first-child { font-weight: 700; color: var(--mu-ink) }
+.mu-review-block .mu-table-cell { display: block; width: auto; --mu-table-pad: min(1.25cqw, 12px) }
+.mu-review-code { padding-block: 12px; border: 1px solid var(--mu-line); border-radius: 6px }
+.mu-review-code .cm-line {
+  white-space: pre-wrap; tab-size: 4; min-height: 20px;
+  padding-inline: var(--mu-code-gutter) 12px; border: 0;
+}
+.mu-review-diagram {
+  /* atan2 and tan give the unitless width ratio even without CSS typed division. */
+  --scale: min(1, tan(atan2(100cqw, var(--width))));
+  --frame-height: var(--height);
+  display: block; overflow: hidden; height: calc(var(--frame-height) * var(--scale));
+}
+.mu-review-diagram iframe {
+  display: block; border: 0; background: white; pointer-events: none;
+  width: max(100%, var(--width)); height: var(--frame-height);
+  transform: scale(var(--scale)); transform-origin: top left;
+}
+@container mu-review-block (width <= 480px) {
+  .mu-review-diagram { --frame-height: var(--narrow, var(--height)) }
 }

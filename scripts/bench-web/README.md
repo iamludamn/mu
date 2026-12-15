@@ -8,7 +8,10 @@ export NODE_PATH=/tmp/mu-bench-tools/node_modules
 python3 scripts/build-web.py
 go build -o bin/mdnote ./cmd/app
 node scripts/bench-web/product.cjs ./bin/mdnote /path/to/chromium
+node scripts/test-mcp-app.cjs /path/to/chromium
 ```
+
+The MCP Apps probe runs the built helper with a temporary offline profile, calls `preview_note` over stdio and mounts its UI in a sandbox using the official AppBridge. It checks source switching, selected text messages, narrow screens, dark mode and untrusted Markdown. Set `MU_TRACE` to an existing temporary directory outside the checkout to capture the synthetic result, UI, host bridge and screenshot.
 
 The product benchmark starts the local workspace service with a temporary home and synthetic Markdown notes on macOS or Linux. Headless Chromium drives CodeMirror at 125% zoom. It checks the saved text after Latin input, Chinese composition and reload. Timing starts at the input event and ends at the next animation frame. The composition measurement adds the durations for two updates and a commit. Each case discards five warm-up samples and reports the median and 95th percentile of 22 samples. It excludes physical display and candidate-window latency.
 

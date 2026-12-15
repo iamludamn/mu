@@ -197,6 +197,7 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | --- | --- | --- |
 | `read_mu_html_guide` | Optional `file` | Reads the bundled Mu HTML guide or one reference without accessing notes |
 | [`export_mu_html`](docs/mcp-export.md) | `path` or inline `html`, optional `block`, `width`, `height`, `format` | PNG and layout measurements or Markdown with PNGs. Requires Chromium on the Mac or Linux helper or configured Go server |
+| `preview_note` | `markdown` or `path` | Read-only MCP App for drafts or saved notes up to 128 KiB. Returns Markdown for text clients |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
@@ -204,6 +205,10 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | `get_timeline` | `path`, optional `since_id` | Current note, revision and events. Marks only returned user comments as read |
 | `settle_comments` | `path`, `revision`, `comments`, `body` | Marks the selected user comments as handled and posts one plain text summary in one transaction |
 | `post_comment` | `path`, `body`, optional `reply_to` | Posts a multiline plain text reply. Use bare URLs and line breaks. Set `reply_to` to answer a specific user comment ID |
+
+**Preview in chat.** Ask “Use Mu to preview this Markdown without saving it.” In an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, switch between the formatted note and its source. Select text and choose **请 AI 解释选段** to ask about just that passage when the host supports text messages. Opening the preview does not write a note or mark comments read. The tool result includes the Markdown for the connected client. Images outside the document are unavailable.
+
+The Go server and stdio helper embed the app when built after `python3 scripts/build-web.py`. Reconnect after upgrading. The helper previews drafts offline and uses only `read_note` on the remote server for saved notes. Builds without the web bundle return text only. The Cloudflare Worker does not expose this tool.
 
 **When handling feedback**, call `get_timeline`, make the requested changes directly in the article with `write_note` when needed, then call `settle_comments` once. Give the reader one short summary of the outcome. Leave unresolved comments out and avoid individual replies. Reserve `post_comment` for a separate question or a single direct reply.
 

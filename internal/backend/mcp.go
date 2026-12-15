@@ -48,6 +48,7 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 	})
 	addHTMLSkill(s)
 	n.addExport(s, forward)
+	n.addPreview(s, forward)
 	s.AddReceivingMiddleware(noteLinks(endpoint))
 	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()

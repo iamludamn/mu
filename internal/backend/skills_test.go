@@ -57,12 +57,14 @@ func checkHTMLSkill(t *testing.T, s *mcp.ClientSession, tools []*mcp.Tool) {
 		t.Fatalf("get: %+v %v", got, err)
 	}
 	resources, err := s.ListResources(ctx, nil)
-	if err != nil || len(resources.Resources) != 5 || len(got.Skill.Resources) != 5 {
+	if err != nil || len(got.Skill.Resources) != 5 {
 		t.Fatalf("resources: %+v %v", resources, err)
 	}
 	remaining := map[string]bool{}
 	for _, r := range resources.Resources {
-		remaining[r.URI] = true
+		if strings.HasPrefix(r.URI, skillRoot) {
+			remaining[r.URI] = true
+		}
 		if r.URI == skillURI && (r.Name != "mu-html" || r.MIMEType != "text/markdown" || r.Description == "" || r.Description != got.Skill.Frontmatter["description"]) {
 			t.Fatalf("entry point metadata: %+v", r)
 		}
@@ -95,6 +97,9 @@ func checkHTMLSkill(t *testing.T, s *mcp.ClientSession, tools []*mcp.Tool) {
 		if tool := guide(name); tool.IsError || len(tool.Content) != 1 || tool.Content[0].(*mcp.TextContent).Text != string(want) {
 			t.Fatalf("guide mismatch for %q", name)
 		}
+	}
+	if len(remaining) != 0 {
+		t.Fatal("unexpected skill resources", remaining)
 	}
 	for _, file := range []string{"../go.mod", "%2e%2e/go.mod", "/etc/passwd", "references/../SKILL.md", "SKILL.md?x", "file:///tmp/x"} {
 		var rpcErr *jsonrpc.Error

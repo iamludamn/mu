@@ -50,11 +50,12 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 9 {
+	if err != nil || len(tools.Tools) != 10 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
 	checkHTMLSkill(t, s, tools.Tools)
+	checkPreview(t, s, tools.Tools)
 	for _, tool := range tools.Tools {
 		if tool.Name == "bind_webhook" {
 			t.Fatal("comment webhook still advertised")
@@ -77,6 +78,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	call("write_note", writeInput{Path: path, Content: "A"}, false)
 	link := host.URL + "/app/#note=" + path
 	call("read_note", pathInput{Path: link}, false)
+	checkPreviewResult(t, s, previewInput{Path: link}, previewResult{Path: path, Markdown: "A", Revision: cloud.Revision("A")})
 	if os.Getenv("MU_CHROMIUM") != "" {
 		call("export_mu_html", exportInput{Path: link, Format: "markdown"}, false)
 	}

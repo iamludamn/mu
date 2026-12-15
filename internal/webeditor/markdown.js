@@ -424,7 +424,7 @@ function presentation(options) {
               }
             }
             const url = node.getChild('URL')
-            if (url && (options.openLink || state.readOnly)) {
+            if (url && (options.openLink || options.embedded || state.readOnly)) {
               const href = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '')
               if (!inside(node.from, node.to) && start.number === end.number) {
                 const brackets = node.getChildren('LinkMark')

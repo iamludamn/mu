@@ -70,6 +70,18 @@ async function checkReview(home, page, app, original) {
       assert.ok(!result.isError, JSON.stringify(result.content))
       return result
     }
+    const writes = [], manual = []
+    const tools = (await client.listTools()).tools
+    for (const name of ['mu_activity','mu_comment','mu_save']) {
+      assert.deepEqual(tools.find(t => t.name === name)._meta.ui.visibility, ['app'])
+    }
+    await page.exposeFunction('callMu', async request => {
+      if (request.name === 'mu_save') manual.push(request.arguments)
+      if (['read_note', 'mu_activity', 'mu_comment', 'mu_save'].includes(request.name)) return client.callTool(request)
+      assert.equal(request.name, 'write_note')
+      writes.push(request.arguments)
+      return client.callTool(request)
+    })
     const read = async () => (await call('read_note', {path:name})).structuredContent
     const send = result => page.evaluate(r => window.bridge.sendToolResult(r), result)
     const button = name => app.getByRole('button', {name, exact:true})
@@ -81,27 +93,69 @@ async function checkReview(home, page, app, original) {
     await app.getByText('原文摘录').waitFor()
     assert.equal(await app.locator('.mu-md-h1').count(), 0)
     await app.getByText(name).waitFor()
+    await page.setViewportSize({width:1030,height:760})
+    await button('展开').click()
+    await app.locator('.mu-md-h1:visible').waitFor()
+    assert.equal(await page.evaluate(() => window.mode), 'fullscreen')
+    await app.locator('.mu-selected-text').first().waitFor()
+    const editorBody = app.locator('.mu-document .cm-content[contenteditable=true]')
+    const trace = process.env.MU_TRACE
+    await button('提问').click()
+    await page.waitForFunction(() => window.reply.includes('屋檐'))
+    assert.ok(!(await page.evaluate(() => window.reply)).includes('石桥'))
+    await button('大纲').click()
+    await button('沿途停三次').click()
+    if (trace) await page.locator('iframe').screenshot({path:path.join(trace,'expanded.png')})
+    await button('大纲').click()
+    await editorBody.locator('.mu-md-strong').first().selectText()
+    await button('评论').click()
+    const comment = app.getByRole('textbox', {name:'写下评论'})
+    await comment.fill('这里补充地名。')
+    await button('发送').click()
+    await comment.waitFor({state:'hidden'})
+    await button('事件流').click()
+    await app.getByText('这里补充地名。').waitFor()
+    const activity = async () => (await call('mu_activity',{path:name})).structuredContent.events
+    const [change, feedback] = await activity()
+    assert.equal(change.kind, 'update')
+    assert.equal(feedback.author, 'user')
+    assert.ok(feedback.quote.includes('梧桐树下'))
+    assert.ok(!feedback.read)
+    await page.waitForFunction(id => window.decision?.comment?.id === id, feedback.id)
+    await button('编辑').click()
+    const edit = app.getByRole('textbox', {name:'编辑评论'})
+    await edit.fill('补充书店附近的地名。')
+    await edit.press('Control+Enter')
+    await app.getByText('补充书店附近的地名。').waitFor()
+    assert.equal((await activity())[1].version, 1)
+    if (trace) await page.locator('iframe').screenshot({path:path.join(trace,'comment.png')})
+    await app.locator('.mu-timeline button:has(time)').click()
+    await app.locator('.mu-document .mu-change-review').waitFor()
+    await button('关闭').click()
+    await button('事件流').click()
+    assert.ok(!(await activity())[1].read)
+    assert.deepEqual(manual, [])
+    console.log('Full note, selection, outline, reader comment and non-consuming history passed')
+    await button('收起').click()
+    await app.getByText('原文摘录').waitFor()
+    assert.equal(await app.locator('.mu-md-h1:visible').count(), 0)
 
     const updated = original.replace(quote, '雨刚停，**梧桐叶** 还在滴水。顺着河岸往前走，第二座石桥旁就是旧书店。')
       .replace('不必走得太远，换条路回家就好。', '回家时走另一条路，看看雨把哪家门前的花打落了。')
     const proposal = await call('propose_edit', {path:link, revision, content:updated, summary:'补上书店的位置，改写结尾'})
-    const writes = []
-    await page.exposeFunction('callMu', async request => {
-      assert.equal(request.name, 'write_note')
-      writes.push(request.arguments)
-      return client.callTool(request)
-    })
     await page.setViewportSize({width:710,height:760})
     await send(proposal)
     await button('确认写入').waitFor()
     assert.equal(await app.locator('.mu-changes .before').count(), 2)
     await app.locator('.mu-changes .after').first().getByText('第二座石桥', {exact:false}).waitFor()
-    const trace = process.env.MU_TRACE
     if (trace) {
       await fs.writeFile(path.join(trace,'proposal.json'), JSON.stringify(proposal))
       await fs.writeFile(path.join(trace,'excerpt.json'), JSON.stringify(excerpt))
       await page.locator('iframe').screenshot({path:path.join(trace,'review.png')})
     }
+    await button('展开').click()
+    await app.locator('main[data-mode=fullscreen] .mu-change-review').waitFor()
+    await button('收起').click()
     await button('下一处').click()
     await app.getByText('2 / 2').waitFor()
     await button('源码').click()
@@ -130,6 +184,87 @@ async function checkReview(home, page, app, original) {
     assert.equal((await read()).content, '并行编辑')
     assert.equal(writes.length, 2)
     console.log('MCP excerpt, review navigation, cancellation, guarded write and conflict passed')
+
+    const base = (await call('write_note', {path:name, revision:(await read()).revision, content:original})).structuredContent
+    await send(await call('preview_note',{path:name,quote}))
+    await button('展开').click()
+    await editorBody.waitFor()
+    await editorBody.locator('.mu-md-strong').first().selectText()
+    await page.keyboard.insertText('桂花树下')
+    await app.getByText('未保存',{exact:true}).waitFor()
+    await button('收起').click()
+    await app.getByText('展开继续 · 未保存').waitFor()
+    assert.equal((await read()).content, original)
+    await button('展开').click()
+    await button('保存').click()
+    await app.getByText('已同步').waitFor()
+    const edited = await read()
+    assert.equal(edited.content, original.replace('梧桐树下','桂花树下'))
+    assert.equal(manual[0].revision, base.revision)
+    assert.equal(manual.length, 1)
+    await page.waitForFunction(rev => window.decision?.revision === rev, edited.revision)
+    assert.equal((await activity()).length, 5) // 4 Agent updates + 1 comment
+    await editorBody.locator('.mu-md-strong').first().selectText()
+    await page.keyboard.insertText('柳树下')
+    await call('write_note', {path:name, revision:edited.revision, content:'另一份改动'})
+    await button('保存').click()
+    await app.getByText('原文已更新。',{exact:false}).waitFor()
+    await app.locator('.mu-document .mu-change-review').getByText('柳树下',{exact:false}).first().waitFor()
+    assert.equal((await read()).content, '另一份改动')
+    await button('另存为').click()
+    await app.getByRole('textbox', {name:'新笔记路径'}).fill('我的草稿')
+    await button('新建笔记').click()
+    await app.locator('.mu-note-nav').getByText('我的草稿.md').waitFor()
+    assert.equal((await call('read_note',{path:'我的草稿.md'})).structuredContent.content, original.replace('梧桐树下','柳树下'))
+    assert.equal((await read()).content, '另一份改动')
+    await button('收起').click()
+    console.log('Manual save, retained draft, model context and conflict copy passed')
+
+    const longPath = '长文.md', target = '第二次看见桥。'
+    const prefix = '# 散步笔记 🌧\r\n\r\n' + (target + '\r\n\r\n').repeat(180)
+    const content = prefix + target + '\r\n\r\n' + '继续散步。\r\n\r\n'.repeat(80)
+    await call('write_note',{path:longPath, content})
+    const long = await call('preview_note',{path:longPath, quote:target, quote_start:prefix.length + 1})
+    await send(long)
+    await app.getByText(longPath).waitFor()
+    await page.setViewportSize({width:354,height:760})
+    await button('展开').click()
+    await app.locator('.mu-document .mu-selected-text').first().waitFor()
+    const scroll = app.locator('.mu-document .cm-scroller')
+    assert.ok(await scroll.evaluate(el => el.scrollTop > 3000))
+    await button('提问').click()
+    await page.waitForFunction(offset => window.reply.includes('"quoteStart":' + offset), prefix.length + 1)
+    await scroll.evaluate(el => { el.scrollTop = 1800 })
+    const top = await scroll.evaluate(el => el.scrollTop)
+    await button('收起').click()
+    await button('展开').click()
+    await editorBody.waitFor()
+    assert.ok(Math.abs(await scroll.evaluate(el => el.scrollTop) - top) < 50)
+    assert.ok(await app.locator('.mu-note-nav').evaluate(el => el.scrollWidth <= el.clientWidth))
+    await button('收起').click()
+    await call('mu_save',{path:longPath, revision:long.structuredContent.revision, content:target + target})
+    await send(long)
+    await button('展开').click()
+    await app.getByText('原文已更新，无法唯一定位摘录。').waitFor()
+    assert.equal(await app.locator('.mu-document .mu-selected-text').count(),0)
+    await button('收起').click()
+    console.log('Long CRLF note, repeated anchor, preserved scroll, stale excerpt and narrow controls passed')
+
+    const htmlPath = '图示.md', block = '```mu-html height=90\r\n<p>沿河路线</p>\r\n```'
+    const source = '# 散步 🌦\r\n\r\n' + block
+    await call('mu_save',{path:htmlPath,content:source})
+    await send(await call('preview_note',{path:htmlPath}))
+    await app.getByText(htmlPath).waitFor()
+    await button('展开').click()
+    await button('评论整个 HTML 块').click()
+    await comment.fill('改为逆时针。')
+    await comment.press('Control+Enter')
+    await comment.waitFor({state:'hidden'})
+    const [event] = (await call('mu_activity',{path:htmlPath})).structuredContent.events
+    assert.equal(event.quote, block)
+    assert.equal(event.quoteStart, source.indexOf(block)+1)
+    await button('收起').click()
+    console.log('Whole HTML block comment with original line endings passed')
   } finally {
     await client.close()
     if (host.exitCode === null) { host.kill(); await once(host, 'exit') }
@@ -164,8 +299,20 @@ async function main() {
       await page.addScriptTag({content:outputFiles[0].text})
       await page.evaluate(async ({resource, result}) => {
         const frame = document.querySelector('iframe')
-        const bridge = new MCP.AppBridge(null, {name:'mu-test',version:'1'}, {message:{text:{}}, serverTools:{}, updateModelContext:{text:{}}}, {hostContext:{theme:'light'}})
-        bridge.onsizechange = ({height}) => {frame.style.height = height + 'px'}
+        const bridge = new MCP.AppBridge(null, {name:'mu-test',version:'1'}, {message:{text:{}}, serverTools:{}, updateModelContext:{text:{}}}, {hostContext:{theme:'light',displayMode:'inline',availableDisplayModes:['inline','fullscreen','pip']}})
+        window.mode = 'inline'
+        window.setMode = mode => {
+          window.mode = mode
+          frame.style.height = mode === 'fullscreen' ? '740px' : window.cardHeight + 'px'
+          bridge.setHostContext({displayMode:mode})
+          return {mode}
+        }
+        bridge.onrequestdisplaymode = async ({mode}) => window.deny ? {mode:'inline'} : window.setMode(mode)
+        bridge.onsizechange = ({height}) => {
+          if (window.mode === 'fullscreen') return
+          window.cardHeight = height
+          frame.style.height = height + 'px'
+        }
         bridge.onmessage = async ({content}) => {window.reply = content[0].text; return {}}
         bridge.oncalltool = request => window.callMu(request)
         bridge.onupdatemodelcontext = async ({content}) => { window.decision = JSON.parse(content[0].text); return {} }
@@ -178,7 +325,7 @@ async function main() {
         frame.srcdoc = resource
       }, {resource, result})
       const app = page.frameLocator('iframe')
-      const body = app.locator('.mu-workspace > .mu-sheet > .mu-editor-parent .cm-content')
+      const body = app.locator('.mu-workspace > .mu-sheet > .mu-editor-parent:not([hidden]) .cm-content')
       await body.locator('.mu-md-h1').waitFor()
       assert.equal(await body.locator('.mu-md-h1').innerText(), '下雨天的散步指南')
       assert.equal(await body.locator('.mu-table-row:not(.mu-table-separator)').count(), 4)
@@ -202,6 +349,32 @@ async function main() {
       const text = await page.evaluate(() => window.reply)
       assert.ok(text.includes('梧桐树下') && !text.includes('咖啡馆'))
       console.log('Mu editor, fonts, selection and ui/message passed')
+      const mode = m => app.locator('main[data-mode=' + m + ']').waitFor()
+      const action = name => app.getByRole('button', {name,exact:true}).click()
+      await action('展开')
+      await mode('fullscreen')
+      await page.evaluate(() => window.setMode('inline'))
+      await mode('inline')
+      await action('画中画')
+      await mode('pip')
+      await action('返回对话')
+      await mode('inline')
+      await page.evaluate(() => { window.deny = true })
+      await action('展开')
+      await mode('expanded')
+      await action('收起')
+      await mode('inline')
+      await page.evaluate(() => {
+        window.deny = false
+        window.bridge.setHostContext({availableDisplayModes:['inline']})
+      })
+      await app.getByRole('button', {name:'画中画'}).waitFor({state:'hidden'})
+      await action('展开')
+      await mode('expanded')
+      assert.equal(await page.evaluate(() => window.mode), 'inline')
+      await action('收起')
+      await page.evaluate(() => window.bridge.setHostContext({availableDisplayModes:['inline','fullscreen']}))
+      console.log('Fullscreen, host collapse, picture-in-picture and denied fullscreen fallback passed')
       await page.setViewportSize({width:340,height:760})
       await page.evaluate(() => window.bridge.setHostContext({theme:'dark'}))
       await body.locator('.mu-table-head').waitFor()
@@ -213,7 +386,7 @@ async function main() {
       assert.ok(await body.locator('.mu-md-task').isDisabled())
       assert.equal(await body.locator('.mu-link-target').innerText(), '散步')
       assert.equal(await body.locator('a').count(), 0)
-      const scroller = app.locator('.cm-scroller')
+      const scroller = app.locator('.cm-scroller:visible')
       assert.ok(await scroller.evaluate(el => el.scrollHeight > el.clientHeight))
       await scroller.evaluate(el => { el.scrollTop = el.scrollHeight })
       await render('```mu-html height=90\n<p>静态预览</p><script>alert(1)</script>\n```')
@@ -226,11 +399,20 @@ async function main() {
       await diagram.getByText('静态预览').waitFor()
       await render('</script><script>window.ran=true</script>\n\n![x](https://example.invalid/track)\n\n![y](test.png)')
       await body.getByText('window.ran=true', {exact:false}).waitFor()
+      await action('展开')
+      await app.locator('.mu-document .cm-content[contenteditable=true]').waitFor()
+      assert.equal(await app.locator('.mu-document img,.mu-document script,.mu-document a').count(), 0)
+      await action('收起')
       assert.equal(await app.locator('.cm-content script, .cm-content img').count(), 0)
       await page.waitForFunction(() => document.querySelector('iframe').clientHeight < 360)
       assert.equal(await scroller.evaluate(el => el.scrollTop), 0)
       console.log('Narrow sheet, Mu HTML source toggle and untrusted Markdown passed')
-      await checkReview(home, page, app, markdown)
+      try { await checkReview(home, page, app, markdown) }
+      catch (error) {
+        if (trace) await page.screenshot({path:path.join(trace,'failure.png')})
+        console.error(errors)
+        throw error
+      }
       assert.deepEqual(errors, [])
     } finally { await browser.close() }
   } finally { await fs.rm(home, {recursive:true, force:true}) }

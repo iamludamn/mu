@@ -67,7 +67,7 @@ func excerptOffset(text, quote string, start int) (int, error) {
 func (n *Notebook) addPreview(s *mcp.Server, forward mcp.ToolHandler) {
 	tool := &mcp.Tool{
 		Name:        "preview_note",
-		Description: "Show a Mu note, exact excerpt (path + quote), or unsaved markdown in chat. Return only the requested Markdown, up to 128 KiB. Does not save or mark comments read.",
+		Description: "Show a Mu note, exact excerpt (path + quote), or unsaved markdown in chat. Readers can expand into the Mu editor. Return only the requested Markdown, up to 128 KiB. Does not save or mark comments read.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
 	}
 	if html := previewHTML(); html != "" {
@@ -77,6 +77,7 @@ func (n *Notebook) addPreview(s *mcp.Server, forward mcp.ToolHandler) {
 				return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: previewURI, MIMEType: previewMIME, Text: html}}}, nil
 			})
 	}
+	n.addAppTools(s, forward)
 	n.addProposal(s, forward, tool.Meta)
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in previewInput) (*mcp.CallToolResult, previewResult, error) {
 		var out previewResult

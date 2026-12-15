@@ -57,7 +57,9 @@ function button(label, run) {
 }
 
 // Let the IME own preedit keys. Plain Enter always belongs to the textarea.
-function commentKeys(field, form) {
+// The MCP Apps sandbox disallows native form submission. Both the keyboard
+// shortcut and a pointer activate the same button without navigating.
+function commentKeys(field, submit) {
   let composing = false
   field.oncompositionstart = () => { composing = true }
   field.oncompositionend = () => { composing = false }
@@ -65,7 +67,7 @@ function commentKeys(field, form) {
     if (e.isComposing || composing || e.keyCode === 229) return
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
-      if (!e.repeat) form.requestSubmit()
+      if (!e.repeat) submit.click()
     }
   }
   return () => composing
@@ -101,7 +103,7 @@ export function positionSelectionAction(root, view, node, blockButton) {
   return true
 }
 
-export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawText, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread }) {
+export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawText, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread, signal, canComment }) {
   const root = editorParent.closest('.mu-app')
   const panel = tag('aside', null, 'mu-timeline')
   panel.hidden = true
@@ -142,9 +144,9 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
       !!document.querySelector('dialog[open], .mu-menu') || !selection().trim()
     if (!trigger.hidden) trigger.hidden = !positionComment(trigger)
   }
-  document.addEventListener('selectionchange', positionTrigger)
-  window.addEventListener('resize', positionTrigger)
-  document.addEventListener('scroll', positionTrigger, true)
+  document.addEventListener('selectionchange', positionTrigger, {signal})
+  window.addEventListener('resize', positionTrigger, {signal})
+  document.addEventListener('scroll', positionTrigger, {capture:true, signal})
 
   function markQuotes() {
     const view = editor()
@@ -246,7 +248,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     const status = tag('small')
     status.setAttribute('role', 'status')
     const draft = {
-      event, item, composing:commentKeys(field, form), saving:false,
+      event, item, composing:commentKeys(field, save), saving:false,
       update(current) {
         const stale = !openComment(current) || (current.version || 0) !== (event.version || 0)
         status.textContent = stale ? '评论已更新或已读，请复制草稿后取消。' : ''
@@ -268,7 +270,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
       field.style.height = 'auto'
       field.style.height = field.scrollHeight + 2 + 'px'
     }
-    form.onsubmit = async e => {
+    save.onclick = async e => {
       e.preventDefault()
       if (editing !== draft || draft.composing() || draft.saving || save.disabled) return
       draft.saving = true
@@ -415,7 +417,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
       dismissed = editor()?.state.selection.main
       trigger.hidden = true
     }
-  }, true)
+  }, {capture:true, signal})
 
   editorParent.addEventListener('click', event => {
     const button = event.target.closest('.mu-html-comment')
@@ -423,10 +425,10 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     if (!button || !view?.contentDOM.contains(button)) return
     const range = htmlPreviewRange(view, button.closest('.mu-html-preview'))
     if (range) comment(range, button)
-  })
+  }, {signal})
 
   function comment(range, anchor) {
-    if (commentBox || review || editing) return
+    if (commentBox || review || editing || canComment?.() === false) return
     const view = editor(), note = path()
     const quote = range ? view.state.sliceDoc(range.from, range.to) : selection()
     if (!note || !quote.trim()) return
@@ -444,7 +446,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     const send = tag('button', original ? '保存' : '发送')
     send.type = 'submit'
     let saving = false
-    const composing = commentKeys(body, form)
+    const composing = commentKeys(body, send)
     body.oninput = () => {
       send.disabled = saving || !body.value.trim()
       body.style.height = 'auto'
@@ -452,7 +454,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
       positionComment(form)
     }
     form.append(body, send)
-    form.onsubmit = async event => {
+    send.onclick = async event => {
       event.preventDefault()
       const text = body.value.trim()
       if (!text || composing() || saving || send.disabled || editor() !== view) return
@@ -507,7 +509,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     closeReview()
     closeComment()
     trigger.hidden = true
-    const {box, jump, actions} = reviewView(event, note)
+    const {box, jump, actions} = reviewView(event, restoreSnapshot ? note : null)
     const latest = () => events.findLast(e => e.kind === 'update' && e.author === 'agent')?.id === event.id
     const undo = latest() && !event.reverted
     const restore = button(undo ? '撤销此次改动' : '恢复到此版', attempt(async () => {
@@ -529,7 +531,8 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
       } finally { restore.disabled = false }
     }))
     restore.disabled = !event.before && !event.after
-    actions.append(button('关闭', () => closeReview(true)), restore)
+    actions.append(button('关闭', () => closeReview(true)))
+    if (restoreSnapshot) actions.append(restore)
     review = {id:event.id, box, jump, top:editor().scrollDOM.scrollTop}
     editorParent.hidden = true
     editorParent.after(box)
@@ -550,7 +553,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     else if (review && ['ArrowUp','ArrowDown'].includes(e.key)) review.jump(e.key === 'ArrowUp' ? -1 : 1)
     else return
     e.preventDefault()
-  }, true)
+  }, {capture:true, signal})
 
   async function openCloud() {
     if (cloudBox?.isConnected) return
@@ -661,5 +664,14 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     }
   }
 
-  return { panel, toggle, openCloud, comment, update, noteChanged, noteUpdated, noteRenamed: attempt(refresh) }
+  signal?.addEventListener('abort', () => {
+    generation++
+    clearTimeout(pulseTimer)
+    trigger.remove()
+    closeComment()
+    review?.box.remove()
+    panel.remove()
+  }, {once:true})
+
+  return { panel, toggle, openCloud, comment, update, noteChanged, noteUpdated, refresh:attempt(refresh) }
 }

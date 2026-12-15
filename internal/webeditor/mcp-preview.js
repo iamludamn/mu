@@ -5,11 +5,13 @@ import { positionSelectionAction } from './collaboration.js'
 import { previewImage } from './pictures.js'
 import { reviewView } from './review-view.js'
 import { actionButton, node } from './controls.js'
+import { availableDisplayModes, createDisplay } from './mcp-display.js'
+import { createDocument } from './mcp-document.js'
 import './mcp-preview.css'
 
-const app = new App({name:'Mu', version:'1.0.0'}, {})
+const app = new App({name:'Mu', version:'1.0.0'}, {availableDisplayModes})
 const root = document.querySelector('main')
-const {sheet, editorParent} = createNoteSheet(root)
+const {workspace, sheet, editorParent} = createNoteSheet(root)
 const ask = actionButton('请 AI 解释选段', null, explain)
 ask.textContent = '提问'
 ask.className = 'mu-comment-trigger'
@@ -19,11 +21,27 @@ root.append(ask)
 const info = node('div', 'mu-preview-info')
 info.hidden = true
 sheet.prepend(info)
-let view, review, citation
+let view, review, citation, data, article, snapshotStatus
+const display = createDisplay(app, root, changeMode)
+
+function changeMode(open) {
+  if (!data || review) return
+  ask.hidden = true
+  editorParent.hidden = open
+  info.hidden = open
+  if (open) {
+    article ??= createDocument({app, root, workspace, sheet, data, snapshotStatus})
+    article.open(display.controls)
+  } else {
+    article?.hide()
+    info.append(display.controls)
+    view?.requestMeasure()
+  }
+}
 
 function selection() {
   const range = document.getSelection()
-  if (!view || !view.contentDOM.contains(range.anchorNode) || !view.contentDOM.contains(range.focusNode)) return ''
+  if (editorParent.hidden || !view || !view.contentDOM.contains(range.anchorNode) || !view.contentDOM.contains(range.focusNode)) return ''
   return range.toString().trim()
 }
 
@@ -53,6 +71,9 @@ async function explain() {
 }
 
 function clear(message = '') {
+  article?.destroy()
+  article = undefined
+  data = undefined
   view?.destroy()
   view = undefined
   review?.remove()
@@ -71,7 +92,7 @@ function describe(path, message) {
   status.setAttribute('role', 'status')
   const name = node('bdi', '', path)
   name.title = path
-  info.replaceChildren(name, status)
+  info.replaceChildren(name, status, display.controls)
   return status
 }
 
@@ -136,20 +157,23 @@ document.addEventListener('selectionchange', selectionChanged)
 document.addEventListener('scroll', selectionChanged, true)
 window.addEventListener('resize', selectionChanged)
 app.onteardown = async () => { clear(); return {} }
-app.ontoolcancelled = () => clear('预览已取消')
+app.ontoolcancelled = () => { if (!article?.dirty()) clear('预览已取消') }
 app.ontoolresult = result => {
+  if (article?.dirty()) {
+    article.warn('有未保存的修改，已保留当前草稿。保存后请重新打开新结果。')
+    return
+  }
   clear()
-  const data = result.structuredContent || {}
+  data = result.structuredContent || {}
   if (result.isError) return clear('无法预览这段内容')
   if ('after' in data) return showProposal(data)
   const {markdown, path, revision, quoteStart} = data
   if (typeof markdown !== 'string') return clear('无法预览这段内容')
-  if (path) {
-    citation = {path, revision, excerptStart:quoteStart}
-    if (quoteStart) describe(path, '原文摘录')
-  }
+  if (path) citation = {path, revision, excerptStart:quoteStart}
+  snapshotStatus = describe(path || '草稿', quoteStart ? '原文摘录' : '')
   view = new NoteEditor(editorParent, path || '', markdown, {
     readOnly:true, openImage:src => previewImage(src),
   }).view
+  changeMode(display.expanded())
 }
-app.connect().catch(() => clear('无法连接到对话'))
+app.connect().then(() => display.context(app.getHostContext() || {})).catch(() => clear('无法连接到对话'))

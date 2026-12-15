@@ -379,7 +379,7 @@ async function start() {
       if (note === draft) model.current = path;
       if (browserView && location.hash === noteHash(old)) updateRoute('replaceState');
       await rpc('timeline.rename', {Path:old,To:path});
-      await catalog.refresh(); collab.noteRenamed(); render(); editContext();
+      await catalog.refresh(); collab.refresh(); render(); editContext();
       await updateSession();
     })().finally(() => { draft.naming = null; });
     return draft.naming;

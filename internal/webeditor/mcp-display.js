@@ -1,0 +1,66 @@
+import {actionButton, icon, node} from './controls.js'
+
+export const availableDisplayModes = ['inline', 'fullscreen', 'pip']
+
+// The host can initiate a transition itself, decline a request, or only
+// support inline cards. Keep in-card expansion separate from host state.
+export function createDisplay(app, root, changed) {
+  const controls = node('div', 'mu-display-controls')
+  const expand = actionButton('展开', 'expand', () => switchMode(expanded() ? 'inline' : 'fullscreen'))
+  const pip = actionButton('画中画', 'pip', () => switchMode(mode === 'pip' ? 'inline' : 'pip'))
+  controls.append(pip, expand)
+  let mode = 'inline', supported = [], local = false, pending = false, previous
+  const expanded = () => local || mode === 'fullscreen'
+
+  function render() {
+    const open = expanded()
+    root.dataset.mode = local ? 'expanded' : mode
+    pip.hidden = open || (mode !== 'pip' && !supported.includes('pip'))
+    pip.title = mode === 'pip' ? '返回对话' : '画中画'
+    pip.setAttribute('aria-label', pip.title)
+    expand.hidden = mode === 'pip'
+    expand.title = open ? '收起' : '展开'
+    expand.setAttribute('aria-label', expand.title)
+    expand.setAttribute('aria-expanded', String(open))
+    expand.disabled = pip.disabled = pending
+    if (open !== previous) {
+      previous = open
+      expand.replaceChildren(icon(open ? 'collapse' : 'expand'))
+      changed(open)
+    }
+  }
+
+  function context(ctx) {
+    if (ctx.availableDisplayModes) supported = ctx.availableDisplayModes
+    if (ctx.displayMode && ctx.displayMode !== mode) {
+      mode = ctx.displayMode
+      local = false
+    }
+    render()
+  }
+
+  async function switchMode(target) {
+    if (pending) return
+    if (local || (target === 'fullscreen' && !supported.includes(target))) {
+      local = target === 'fullscreen'
+      render()
+      return
+    }
+    pending = true
+    render()
+    try {
+      const result = await app.requestDisplayMode({mode:target})
+      mode = result.mode
+    } catch {
+      // A rejected fullscreen request can still open the in-card editor.
+    } finally {
+      local = target === 'fullscreen' && mode === 'inline'
+      pending = false
+      render()
+    }
+  }
+
+  render()
+  app.onhostcontextchanged = context
+  return {controls, expanded, context}
+}

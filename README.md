@@ -197,7 +197,7 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | --- | --- | --- |
 | `read_mu_html_guide` | Optional `file` | Reads the bundled Mu HTML guide or one reference without accessing notes |
 | [`export_mu_html`](docs/mcp-export.md) | `path` or inline `html`, optional `block`, `width`, `height`, `format` | PNG and layout measurements or Markdown with PNGs. Requires Chromium on the Mac or Linux helper or configured Go server |
-| `preview_note` | `markdown` or `path`, optional `quote`, `quote_start`, `revision` | Read-only MCP App for drafts, notes or exact excerpts up to 128 KiB |
+| `preview_note` | `markdown` or `path`, optional `quote`, `quote_start`, `revision` | Read-only preview of drafts, notes or exact excerpts up to 128 KiB, expandable into Mu |
 | `propose_edit` | `path`, `revision`, `summary`, plus `content` or `quote` and `replacement` | Pending two-column diff of a saved note, up to 128 KiB per version |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
@@ -210,6 +210,12 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 **Preview in chat.** Ask “Use Mu to preview this Markdown without saving it.” In an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, the preview mounts Mu’s own note sheet and editor in read-only mode. Select text and choose **提问** to ask about just that passage when the host supports text messages. Use the code icon on a `mu-html` block to inspect its source. The offline bundle includes Mu’s Latin fonts and a subset of its Chinese fonts. Other characters use system fallback fonts. Opening the preview does not write a note or mark comments read. The tool result includes the Markdown for the connected client. Images outside the document are unavailable.
 
 **Quote a passage.** Pass `path` and the exact Markdown as `quote` to `preview_note`. The result contains only that excerpt, its source path, revision and one-based UTF-16 position (`quoteStart`). For repeated text, pass that position as `quote_start`. Supply `revision` to pin the source version. An incorrect position or stale revision fails without guessing.
+
+**Expand into Mu.** Choose **展开** to open the editor. Mu requests fullscreen when the host offers it and otherwise expands within the card. Picture-in-picture is available on supporting hosts. A saved excerpt opens the full note via `read_note` and selects the passage. If the version has changed, Mu only follows a unique match. A failed read leaves a read-only snapshot. **收起** returns to the original chat snapshot. Unsaved changes and reading position stay in memory only while that view is alive.
+
+Use **大纲** to jump between headings, **保存** or Cmd/Ctrl+S to save a manual edit, and **另存为** to create a note from a draft. A stale revision opens a comparison with the latest note and lets you keep a separate copy. Select a passage or a whole HTML block to comment on a saved note. **事件流** shows comments and previous Agent diffs without marking feedback read. On supporting hosts, saving, commenting or collapsing updates the model context with the path, revision and status. Only **提问** sends selected text as a new user message.
+
+Upgrade the Go server and the stdio helper together, then reconnect. The editor uses three tools marked for app visibility, `mu_save`, `mu_activity` and `mu_comment`. The host controls tool forwarding and enforces visibility. These tools use the same notebook credentials as the other tools. They do not grant a separate access scope. A host without forwarding can still show snapshots and edit temporary drafts.
 
 **Review an edit before saving.** Use `propose_edit` with the original revision and a short summary. Pass the full revised Markdown as `content`, or use `quote`, optional `quote_start` and `replacement` to change one passage. An empty replacement removes the passage. The review includes both complete snapshots. Switch to **源码** to inspect literal Markdown, including link destinations. **取消** dismisses the proposal without saving. **确认写入** submits the whole reviewed version through `write_note` with the original revision. If the note changes, read it again and prepare a fresh proposal. Hosts without tool forwarding can display the diff but cannot apply it in the view.
 

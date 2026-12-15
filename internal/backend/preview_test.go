@@ -131,3 +131,47 @@ func TestExcerptAndProposedEdit(t *testing.T) {
 		t.Fatalf("review wrote the note or timeline: %+v", tl)
 	}
 }
+
+func TestReaderEditsAndComments(t *testing.T) {
+	_, _, s := collabServer(t)
+	rejected := func(name string, in any) {
+		t.Helper()
+		r, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: in})
+		if err != nil || !r.IsError {
+			t.Fatalf("accepted invalid %s: %+v %v", name, in, err)
+		}
+	}
+	const name = "随笔/雨后.md"
+	const text = "🌦\r\n河边\r\n石桥"
+	rejected("mu_save", appSaveInput{Path: "a/b/new.md", Content: text})
+	base := callCollab[revisionResult](t, s, "mu_save", appSaveInput{Path: name, Content: text})
+	rejected("mu_save", appSaveInput{Path: name, Content: "collision"})
+	rejected("mu_save", appSaveInput{Path: name, Revision: "stale", Content: "stale"})
+	rejected("mu_activity", pathInput{Path: "absent.md"})
+	input := appCommentInput{Path: name, Revision: base.Revision, Quote: "石桥", QuoteStart: 1, Body: "修改"}
+	rejected("mu_comment", input)
+	input.QuoteStart = collab.QuoteStart("🌦\n河边\n")
+	comment := callCollab[commentResult](t, s, "mu_comment", input).Event
+	rejected("mu_comment", input)
+	input.ID = comment.ID
+	input.Body = "保留"
+	updated := callCollab[commentResult](t, s, "mu_comment", input).Event
+	if updated.Version != 1 || updated.ID != comment.ID || updated.Author != collab.AuthorUser {
+		t.Fatalf("updated: %+v", updated)
+	}
+	rejected("mu_comment", input)
+	current := callCollab[revisionResult](t, s, "mu_save", appSaveInput{Path: name, Revision: base.Revision, Content: text + "。"})
+	input.Version = updated.Version
+	input.Body = "old revision"
+	rejected("mu_comment", input)
+	activity := callCollab[eventList](t, s, "mu_activity", pathInput{Path: name})
+	if len(activity.Events) != 1 || !activity.Events[0].OpenComment() || activity.Events[0].Body != "保留" {
+		t.Fatalf("unexpected activity: %+v", activity)
+	}
+	read := callCollab[timelineResult](t, s, "get_timeline", timelineInput{Path: name})
+	if read.Content != text+"。" || !read.Events[0].Read {
+		t.Fatalf("unexpected timeline: %+v", read)
+	}
+	input.Revision = current.Revision
+	rejected("mu_comment", input)
+}

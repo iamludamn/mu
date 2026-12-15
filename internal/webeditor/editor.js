@@ -175,7 +175,7 @@ export class NoteEditor {
     this.endings = new LineEndings(raw);
     this.pastes = new Set();
     this.hooks = hooks;
-    const {readOnly = false} = hooks;
+    const {readOnly = false, embedded = false} = hooks;
     const caret = /^#\s/.test(raw) ? 2 : 0;
     this.view = new EditorView({parent, state: EditorState.create({
       doc: raw, selection: {anchor: caret},
@@ -189,17 +189,17 @@ export class NoteEditor {
         EditorView.lineWrapping, drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
         windowCaret, textSelection, placeholder('Write your first line…'),
         markdownExtensions({
-          readOnly, openLink: hooks.openLink,
+          readOnly, embedded, openLink: hooks.openLink,
           resolveImage: ref => {
             const src = imageURL(this.path, ref);
-            return !readOnly || /^data:/i.test(src) ? src : '';
+            return !readOnly && !embedded || /^data:/i.test(src) ? src : '';
           },
           openImage: hooks.openImage,
         }),
         readOnly ? [] : [
           ViewPlugin.define(view => this.outline = new Outline(view, rows => hooks.outlineChanged(this, rows))),
           keymap.of([...historyKeymap, ...defaultKeymap]),
-          EditorView.domEventHandlers({paste: event => this.paste(event)}),
+          embedded ? [] : EditorView.domEventHandlers({paste: event => this.paste(event)}),
           ViewPlugin.define(view => listenForKeySounds(view.contentDOM, kind => playSound(hooks.sound(), kind))),
           EditorView.updateListener.of(update => {
             if (!update.docChanged || update.transactions.some(tr => tr.annotation(Transaction.remote))) return;

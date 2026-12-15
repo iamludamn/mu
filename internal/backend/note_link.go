@@ -43,9 +43,10 @@ func resolveNoteLink(endpoint string, params *mcp.CallToolParamsRaw) error {
 	if json.Unmarshal(params.Arguments, &input) != nil {
 		return nil // Schema errors are handled by the tool.
 	}
+	creating := (params.Name == "write_note" || params.Name == "mu_save") && input.Revision == ""
 	if !strings.Contains(input.Path, "://") {
 		// Enforce creation rules before either direct execution or stdio forwarding.
-		if params.Name == "write_note" && input.Revision == "" {
+		if creating {
 			return store.ValidateNewNotePath(input.Path)
 		}
 		return nil
@@ -58,7 +59,7 @@ func resolveNoteLink(endpoint string, params *mcp.CallToolParamsRaw) error {
 	if err != nil || store.ValidateNotePath(name) != nil {
 		return errors.New("invalid Mu note link")
 	}
-	if params.Name == "write_note" && input.Revision == "" {
+	if creating {
 		return errors.New("read the linked note first and supply its current revision")
 	}
 	var args map[string]json.RawMessage

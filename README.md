@@ -219,8 +219,8 @@ Use **大纲** to jump between headings, **保存** or Cmd/Ctrl+S to save a manu
 
 **Annotate a saved note.** Select a passage or use the comment control on a whole HTML block. Choose **批注** and type your feedback.
 
-- Press **Enter** or click **保存** to save in Mu. The top-right count updates while the timeline stays closed. **Shift+Enter** inserts a line break.
-- Press **⌘+Enter** on Mac or **Ctrl+Enter** elsewhere to send just this draft and its selection to the agent for one proposed edit. **立即交给 Agent** does the same. The draft skips the queue. Existing comments stay queued.
+- Press **Enter** or click the **checkmark** to save a comment in Mu. The top-right count updates while the timeline stays closed. **Shift+Enter** inserts a line break.
+- Click the **paper plane** next to the checkmark or press **⌘+Enter** on Mac (**Ctrl+Enter** elsewhere) to send only this draft and its selection to the agent for one proposed edit. Existing comments stay queued. Hover over either icon or use **Tab** to see its action and shortcut.
 - Click the top-right count to send all queued comments in one message. The count excludes unfinished drafts. Open **事件流** only if you want to adjust the selection, edit unread comments, locate passages or browse history. Viewing the timeline leaves comments unread.
 
 Mu checks the note revision and comment versions before sending. If you cancel, the draft or queue stays available for retry. After the host acknowledges the message, that card leaves the sent versions out of the next batch. Reopening the same card preserves this selection. Loading a fresh card queues all unresolved comments again. Acknowledgment alone leaves comments unresolved.

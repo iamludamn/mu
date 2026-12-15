@@ -151,13 +151,22 @@ async function checkReview(home, page, app, original) {
         }), `${name} overflows at ${width}px`)
         if (name === 'composer') {
           assert.ok(await control.evaluate(el => {
+            const field = el.querySelector('textarea').getBoundingClientRect()
+            const buttons = [...el.querySelectorAll('button')]
+            return buttons.length === 2 && buttons.every(button => {
+              const box = button.getBoundingClientRect()
+              return button.querySelector('svg') && !button.textContent.trim() &&
+                box.left >= field.right && box.top <= field.top && box.bottom >= field.bottom
+            })
+          }), `composer actions must fit beside a short comment at ${width}px`)
+          assert.ok(await control.evaluate(el => {
             const box = el.getBoundingClientRect()
             const rows = el.ownerDocument.querySelectorAll('.mu-document .mu-selected-text')
             return rows.length > 0 && [...rows].every(row => {
               const line = row.getBoundingClientRect()
-              return line.bottom <= box.top || line.top >= box.bottom
+              return line.bottom <= box.top
             })
-          }), `composer covers selected text at ${width}px`)
+          }), `composer should sit below the opening passage at ${width}px`)
         }
         if (trace) await page.locator('iframe').screenshot({path:path.join(trace, `${name}-${width}.png`)})
       }
@@ -175,8 +184,28 @@ async function checkReview(home, page, app, original) {
     await button('批注').click()
     const composer = app.getByRole('textbox', {name:'写下批注'})
     await composer.waitFor()
+    const plane = button('立即交给 Agent 改写'), checkmark = button('保存批注')
+    assert.equal(await composer.getAttribute('placeholder'), '写下批注…')
+    assert.ok(await plane.isDisabled() && await checkmark.isDisabled())
     await composer.fill('加一个地标')
     await captureReview('composer', '.mu-mcp-comment-box')
+    const hint = button => button.evaluate(el => {
+      const style = getComputedStyle(el, '::after')
+      return style.visibility === 'visible' ? style.content : ''
+    })
+    assert.equal(await plane.getAttribute('aria-keyshortcuts'), modEnter)
+    assert.equal(await checkmark.getAttribute('aria-keyshortcuts'), 'Enter')
+    await page.mouse.move(1, 1)
+    await composer.press('Tab')
+    assert.match(await hint(plane), /Agent.*(⌘↵|Ctrl\+Enter)/)
+    await page.keyboard.press('Tab')
+    assert.match(await hint(checkmark), /保存批注.*↵/)
+    await composer.focus()
+    assert.equal(await hint(checkmark), '')
+    await plane.hover()
+    assert.match(await hint(plane), /Agent/)
+    if (trace) await page.locator('iframe').screenshot({path:path.join(trace, 'composer-hint.png')})
+    await page.mouse.move(1, 1)
     // Confirming a candidate in an input method must not save or send.
     const confirmCandidate = async locator => locator.evaluate(field => {
       field.dispatchEvent(new CompositionEvent('compositionstart'))
@@ -191,6 +220,11 @@ async function checkReview(home, page, app, original) {
     await composer.press('Shift+Enter')
     await composer.type('保留语气')
     assert.equal(await composer.inputValue(), '加一个地标\n保留语气')
+    assert.ok(await composer.evaluate(el => {
+      const button = el.form.querySelector('.mu-comment-save').getBoundingClientRect()
+      return el.clientHeight >= 2 * parseFloat(getComputedStyle(el).lineHeight) &&
+        button.left >= el.getBoundingClientRect().right && button.bottom >= el.getBoundingClientRect().bottom
+    }), 'multiline input grows above the checkmark')
     await composer.fill('加一个地标')
     // Host failure / cancellation on Cmd/Ctrl+Enter must keep the unified composer and user's text intact.
     await page.evaluate(() => { window.failMessage = true; window.messages = [] })
@@ -200,7 +234,7 @@ async function checkReview(home, page, app, original) {
     assert.equal(await page.evaluate(() => window.messages.length), 1)
     // Retry via non-keyboard auxiliary button succeeds, guards double-click, does NOT save to mu_comment, and sends exact single propose_edit request.
     await page.evaluate(() => { window.failMessage = false; window.delayMessage = 40; window.messages = [] })
-    await button('立即交给 Agent 改写').evaluate(el => { el.click(); el.click() })
+    await plane.evaluate(el => { el.click(); el.click() })
     await composer.waitFor({state:'hidden'})
     await page.waitForFunction(() => window.reply.includes('加一个地标'))
     assert.equal(await page.evaluate(() => window.messages.length), 1)
@@ -222,7 +256,7 @@ async function checkReview(home, page, app, original) {
       const field = app.getByRole('textbox', {name:'写下批注'})
       await field.fill(body)
       if (useEnter) await field.press('Enter')
-      else await button('保存批注').click()
+      else await checkmark.click()
       await field.waitFor({state:'hidden'})
     }
     const timelineOpen = () => app.locator('.mu-workspace').evaluate(el => el.classList.contains('mu-timeline-open'))
@@ -543,6 +577,7 @@ async function checkReview(home, page, app, original) {
     const toolsOnlyBox = toolsOnly.getByRole('textbox', {name:'写下批注'})
     await toolsOnlyBox.waitFor()
     assert.equal(await toolsOnly.getByRole('button', {name:'立即交给 Agent 改写', exact:true}).count(), 0)
+    assert.ok(await toolsOnly.getByRole('button', {name:'保存批注', exact:true}).locator('svg').isVisible())
     await toolsOnlyBox.fill('仅保存批注')
     await toolsOnlyBox.press(modEnter)
     await toolsOnlyBox.waitFor({state:'hidden'})

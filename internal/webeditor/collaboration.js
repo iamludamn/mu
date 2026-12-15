@@ -1,6 +1,6 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
-import { trackComposition } from './controls.js'
+import { icon, trackComposition } from './controls.js'
 import { htmlPreviewRange } from './markdown-html.js'
 import { createSelectionState, isPendingComment } from './mcp-handoff.js'
 import { reviewView } from './review-view.js'
@@ -81,7 +81,7 @@ function dialog(parent, label) {
   return el
 }
 
-export function positionSelectionAction(root, view, node, blockButton) {
+export function positionSelectionAction(root, view, node, blockButton, preferBelow = false) {
   const {from, to} = view.state.selection.main
   const bounds = view.scrollDOM.getBoundingClientRect()
   const column = view.contentDOM.getBoundingClientRect()
@@ -99,9 +99,12 @@ export function positionSelectionAction(root, view, node, blockButton) {
   const top = (frame?.getBoundingClientRect().top ?? first.top) - height - gap
   // A wrapped selection can extend below the first row on a narrow sheet.
   const bottom = visible(ends) ? Math.max(first.bottom, ends.bottom) : first.bottom
+  const lastTop = bounds.bottom - height - 2 * scale
+  const above = top >= bounds.top + 2 * scale && (!preferBelow || bottom + gap > lastTop)
   node.style.left = Math.max(column.left, Math.min(center - width / 2, column.right - width)) / scale + 'px'
-  node.style.top = (top >= bounds.top + 2 * scale ? top :
-    Math.min(bottom + gap, bounds.bottom - height - 2 * scale)) / scale + 'px'
+  node.style.top = (above ? top : Math.min(bottom + gap, lastTop)) / scale + 'px'
+  // Show shortcut hints on the side away from the selected passage.
+  if (node.classList.contains('mu-mcp-comment-box')) node.classList.toggle('mu-hint-below', !above)
   return true
 }
 
@@ -177,7 +180,9 @@ export function createCollaboration({
   function positionComment(node) {
     const view = editor()
     if (!view || view.composing || review || (!blockButton && view.state.selection.main.empty)) return false
-    return positionSelectionAction(root, view, node, blockButton)
+    // Keep the MCP prompt below the passage as the draft grows. HTML block
+    // controls anchor to the top of their preview instead.
+    return positionSelectionAction(root, view, node, blockButton, !!quickComment && !blockButton)
   }
 
   function positionTrigger() {
@@ -596,30 +601,22 @@ export function createCollaboration({
     body.required = true
     body.value = original?.body || ''
     body.setAttribute('aria-label', '写下' + labelText)
-    const apple = /Mac|iPhone|iPad/.test(navigator.platform)
-    const modHint = apple ? '⌘↵' : 'Ctrl+↵'
-    const modLabel = apple ? '⌘+Enter' : 'Ctrl+Enter'
-    const canSendNow = unified && !!quickComment.canSend?.()
-    if (unified) {
-      body.maxLength = 2000
-      body.placeholder = canSendNow
-        ? `写下批注（Enter 保存，${modHint} 立即交给 Agent）`
-        : '写下批注（Enter 保存，Shift+Enter 换行）'
-    } else {
-      body.placeholder = '写下评论，⌘ / Ctrl + Enter 发送'
-    }
-    const send = tag('button', unified || original ? '保存' : '发送')
+    const send = tag('button')
     send.type = 'submit'
     let sendNow, statusNode
     let saving = false
     let composing
     if (unified) {
+      const apple = /Mac|iPhone|iPad/.test(navigator.platform)
+      const canSendNow = !!quickComment.canSend?.()
+      body.maxLength = 2000
+      body.placeholder = '写下批注…'
+      body.setAttribute('aria-description', 'Enter 保存，Shift+Enter 换行')
       send.className = 'mu-comment-save'
       send.setAttribute('aria-label', '保存批注')
-      send.title = '保存批注到 Mu（Enter）'
-      const saveKey = tag('kbd', '↵')
-      saveKey.setAttribute('aria-hidden', 'true')
-      send.append(' ', saveKey)
+      send.setAttribute('aria-keyshortcuts', 'Enter')
+      send.dataset.hint = '保存批注  ↵'
+      send.append(icon('check'))
       composing = trackComposition(body)
       body.onkeydown = e => {
         if (composing(e) || e.key !== 'Enter') return
@@ -639,17 +636,14 @@ export function createCollaboration({
       }
       statusNode = tag('small', '', 'mu-comment-box-status')
       statusNode.setAttribute('role', 'status')
-      const footer = tag('div', null, 'mu-comment-box-footer')
-      const hint = tag('span', 'Shift+Enter 换行', 'mu-comment-hint')
-      footer.append(hint)
+      const actions = tag('div', null, 'mu-comment-actions')
       if (canSendNow) {
-        sendNow = tag('button', '立即交给 Agent', 'mu-comment-send-now')
+        sendNow = tag('button', null, 'mu-comment-send-now')
         sendNow.type = 'button'
         sendNow.setAttribute('aria-label', '立即交给 Agent 改写')
-        sendNow.title = `仅把这条选段和要求立即交给 Agent（${modLabel}）`
-        const modKey = tag('kbd', modHint)
-        modKey.setAttribute('aria-hidden', 'true')
-        sendNow.append(' ', modKey)
+        sendNow.setAttribute('aria-keyshortcuts', apple ? 'Meta+Enter' : 'Control+Enter')
+        sendNow.dataset.hint = '交给 Agent 改写  ' + (apple ? '⌘↵' : 'Ctrl+Enter')
+        sendNow.append(icon('send'))
         sendNow.onclick = async () => {
           const text = body.value.trim()
           if (!text || composing() || saving || sendNow.disabled || editor() !== view) return
@@ -685,11 +679,13 @@ export function createCollaboration({
             positionComment(form)
           }
         }
-        footer.append(sendNow)
+        actions.append(sendNow)
       }
-      footer.append(send)
-      form.append(body, statusNode, footer)
+      actions.append(send)
+      form.append(body, actions, statusNode)
     } else {
+      body.placeholder = '写下评论，⌘ / Ctrl + Enter 发送'
+      send.textContent = original ? '保存' : '发送'
       composing = commentKeys(body, send)
       form.append(body, send)
     }

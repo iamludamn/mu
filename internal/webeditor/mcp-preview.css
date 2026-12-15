@@ -16,26 +16,47 @@ main.mu-app {
   --mu-code-key: #f9b1c8; --mu-code-type: #e1c291; --mu-code-string: #b5d992; --mu-code-var: #fcac88;
 }
 .mu-mcp-comment-box {
-  display: grid; gap: 6px; padding: 8px 9px 7px;
-  width: min(320px, calc(100vw - 12px)); border-radius: 10px;
+  --button-size: 28px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 11px;
+  width: min(325px, calc(100vw - 18px)); padding: 6px 6px 6px 13px; border-radius: 12px;
+  box-shadow: 0 1px 3px #15161c0c, 0 6px 21px #0a102516;
 }
-.mu-mcp-comment-box textarea { width: 100%; line-height: 1.5 }
-.mu-comment-box-status { font-size: 11px; color: var(--mu-danger); line-height: 1.35 }
+@media (pointer: coarse) {
+  .mu-mcp-comment-box { --button-size: 36px }
+}
+.mu-mcp-comment-box textarea {
+  width: 100%; margin-block: calc((var(--button-size) - 22px) / 2);
+  font-size: 13.5px; line-height: 22px;
+}
+.mu-comment-box-status {
+  grid-column: 1 / -1; padding: 5px 6px 3px 0; overflow-wrap: anywhere;
+  font-size: 11px; color: var(--mu-danger); line-height: 1.35;
+}
 .mu-comment-box-status:empty { display: none }
-.mu-comment-box-footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap }
-.mu-comment-hint { margin-right: auto; font-size: 11px; color: var(--mu-muted); white-space: nowrap }
-.mu-mcp-comment-box kbd {
-  font: 10.5px/1 system-ui, sans-serif; opacity: .75; margin-left: 2px;
+.mu-comment-actions { display: flex; gap: 5px }
+.mu-comment-actions button {
+  display: grid; place-items: center; width: var(--button-size); height: var(--button-size);
+  padding: 0; border-radius: 50%; color: var(--mu-secondary);
 }
-.mu-mcp-comment-box .mu-comment-send-now {
-  height: 24px; padding: 0 7px; font-size: 11.5px; color: var(--mu-secondary); background: transparent;
+.mu-comment-actions svg { width: 16px; height: 16px; stroke-width: 1.8 }
+.mu-comment-actions .mu-comment-save svg { stroke-width: 2.25 }
+.mu-comment-actions .mu-comment-save { background: var(--mu-action); color: var(--mu-action-text) }
+.mu-comment-actions .mu-comment-save:hover:enabled {
+  background: color-mix(in srgb, var(--mu-action) 84%, var(--mu-surface));
 }
-.mu-mcp-comment-box .mu-comment-send-now:hover:enabled { color: var(--mu-ink); background: var(--mu-soft) }
-.mu-mcp-comment-box .mu-comment-save {
-  height: 24px; padding: 0 9px; font-size: 11.5px; font-weight: 550;
-  background: var(--mu-action); color: var(--mu-action-text);
+.mu-comment-actions .mu-comment-save:focus-visible { outline: 1px solid var(--mu-surface); outline-offset: -3px }
+.mu-comment-actions button::after {
+  content: attr(data-hint); position: absolute; right: 0; bottom: calc(100% + 6px);
+  border-radius: 6px; background: var(--mu-ink); color: var(--mu-action-text);
+  padding: 4px 8px; font-size: 11.5px; line-height: 18px; white-space: pre;
+  pointer-events: none; visibility: hidden;
 }
-.mu-mcp-comment-box .mu-comment-save:hover:enabled { opacity: .88; background: var(--mu-action) }
+.mu-hint-below .mu-comment-actions button::after { top: calc(100% + 6px); bottom: auto }
+.mu-comment-actions button:focus-visible::after { visibility: visible }
+@media (hover: hover) {
+  .mu-comment-actions button:hover::after { visibility: visible }
+  .mu-comment-actions:has(button:hover) button:not(:hover)::after { visibility: hidden }
+}
 .mu-note-nav .mu-batch-send {
   width: auto; min-width: 30px; height: 28px; padding: 0 8px; gap: 4px;
   border-radius: 999px; background: var(--mu-tint); color: var(--mu-ink);

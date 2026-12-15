@@ -51,6 +51,7 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 	addHTMLSkill(s)
 	n.addExport(s, forward)
 	n.addPreview(s, forward)
+	n.addWebLink(s, forward)
 	s.AddReceivingMiddleware(noteLinks(endpoint))
 	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook. " + choiceHint}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()
@@ -96,21 +97,27 @@ type settleInput struct {
 	Body     string              `json:"body" jsonschema:"One concise plain text summary for the whole batch. Use real line breaks and bare URLs. No Markdown or backticks."`
 }
 
-func (n *Notebook) mcpHandler(endpoint string) http.Handler {
+func (n *Notebook) mcpHandler(endpoint string, web bool) http.Handler {
 	s := n.toolServer(nil, endpoint)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 6*cloud.MaxNoteBytes + 65536,
 		DisableLocalhostProtection: endpoint != "", // The outer handler checks Host on every request in this mode.
 	})
-	if endpoint != "" {
-		return h
-	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		scheme := "http://"
-		if r.TLS != nil {
-			scheme = "https://"
+		ctx := r.Context()
+		origin := endpoint
+		if origin == "" {
+			scheme := "http://"
+			if r.TLS != nil {
+				scheme = "https://"
+			}
+			origin = scheme + r.Host
+			ctx = context.WithValue(ctx, noteOriginKey{}, origin)
 		}
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), noteOriginKey{}, scheme+r.Host)))
+		if web && (endpoint != "" || directLoopback(r)) {
+			ctx = context.WithValue(ctx, webOriginKey{}, origin)
+		}
+		h.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

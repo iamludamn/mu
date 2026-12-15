@@ -120,7 +120,7 @@ test('a rejected host message keeps the text, protects it from refresh and retri
   note.type('新大纲')
   const success = app.sendMessage
   app.sendMessage = async () => ({isError:true})
-  await assert.rejects(session.send(), /未确认发送/)
+  await assert.rejects(session.send(), /宿主未接受消息/)
   assert.equal(session.undelivered,true)
   await session.refresh()
   assert.equal(calls.length,1)
@@ -130,6 +130,30 @@ test('a rejected host message keeps the text, protects it from refresh and retri
   assert.equal(session.undelivered,false)
   assert.deepEqual(messages, [{space_id:'one',revision:'r2'}])
   assert.deepEqual(calls.map(c => c.name), ['mu_space_save','mu_space_read'])
+})
+
+test('a delayed host confirmation gets five minutes, and a timeout never replays the message', async () => {
+  const {app, session, calls, note} = editor(ok(latest))
+  const confirmation = Promise.withResolvers()
+  const attempts = []
+  app.sendMessage = (message, options) => {
+    attempts.push({message, options})
+    return confirmation.promise
+  }
+  note.type('新大纲')
+  const pending = session.send({passage:{quote:'大纲',quoteStart:2,body:'改成目录'}})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(session.writing, true)
+  assert.equal(attempts[0].options.timeout, 300_000)
+  assert.match(attempts[0].message.content[0].text, /改成目录/)
+  await assert.rejects(session.send())
+  confirmation.reject(Error('Request timeout'))
+  await assert.rejects(pending, /先查看对话，避免重复发送/)
+  await session.refresh()
+  assert.equal(session.undelivered, true)
+  assert.equal(note.text(), '新大纲')
+  assert.equal(attempts.length, 1)
+  assert.equal(calls.length, 1)
 })
 
 test('hosts lacking either capability require manual handoff without writing', async () => {

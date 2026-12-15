@@ -12,6 +12,7 @@ import {createRecovery} from './recovery.js';
 import {previewImage} from './pictures.js';
 import {playSound, prepareSound} from './sound.js';
 import {followCitations} from './reveal.js';
+import {openBrowserSpace} from './browser-space.js';
 
 async function start() {
   if (browserNotebook && !globalThis.isSecureContext) {
@@ -22,6 +23,16 @@ async function start() {
   const browserView = browserNotebook || (!window.muDesktop && location.search !== '?native');
   document.documentElement.toggleAttribute('data-browser-view', browserView);
   if (!browserView) startupGeometry();
+  const linkedPath = key => new URLSearchParams(location.hash.slice(1)).get(key);
+  // A server review must not open the local editor or its private timeline.
+  const reviewTarget = () => {
+    if (!browserNotebook) return;
+    const spaceId = linkedPath('space');
+    if (spaceId !== null) return {spaceId};
+    if (linkedPath('review') === '1') return {path:linkedPath('note') || ''};
+  };
+  const target = reviewTarget();
+  if (target) return openBrowserSpace(target);
   const boot = await rpc('workspace.open');
   const recovery = await createRecovery(boot.Directory, rpc, globalThis, {beacon:!browserNotebook});
   const recovered = await recovery.restore();
@@ -34,7 +45,6 @@ async function start() {
   const catalog = new Catalog();
   await catalog.refresh();
   const noteHash = path => path ? '#note=' + encodeURIComponent(path) : '#library';
-  const linkedPath = key => new URLSearchParams(location.hash.slice(1)).get(key);
   const linkedFolder = () => {
     const folder = linkedPath('folder');
     return catalog.entries.get(folder)?.Dir ? folder : '';
@@ -447,6 +457,10 @@ async function start() {
   if (browserView) {
     updateRoute('replaceState');
     window.addEventListener('hashchange', () => {
+      if (reviewTarget()) {
+        void finish().then(() => location.reload()).catch(error => { updateRoute('replaceState'); report(error); });
+        return;
+      }
       const target = linkedPath('note');
       void navigate(async () => {
         if (!target) {

@@ -500,6 +500,8 @@ export function createCollaboration({
     const request = ++generation
     if (!current) return
     const result = await rpc('timeline.events', { Path: current, Updates:updates })
+    // A comment or a send may have started during a background read.
+    if (updates === 'passive' && (editing || commentBox || handoffBusy || commentBusy || review)) return
     if (request !== generation || current !== path()) {
       if (updates === 'verify') throw Error('改动记录已更新，请重新打开审阅。')
       return
@@ -949,5 +951,6 @@ export function createCollaboration({
     hasDraft: () => !!(editing || commentBox || handoffNote?.value || handoffBusy || commentBusy),
     pendingRefs: () => (selectionState?.selectedItems(events) || []).map(e => ({id:e.id, version:e.version || 0})),
     update, noteChanged, noteUpdated, refresh:attempt(refresh),
+    refreshActivity:attempt(() => refresh('passive')),
   }
 }

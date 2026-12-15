@@ -199,6 +199,7 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | [`export_mu_html`](docs/mcp-export.md) | `path` or inline `html`, optional `block`, `width`, `height`, `format` | PNG and layout measurements or Markdown with PNGs. Requires Chromium on the Mac or Linux helper or configured Go server |
 | `mu_view` | `markdown`, `path` or `space_id`, optional `revision`, `quote`, `quote_start` | Read-only reference, including when expanded |
 | `mu_edit` | Initial `markdown` or existing `space_id`, optional `revision` and `comments` when reopening | Editable chat document with a stable ID and a version |
+| `mu_web_link` | One existing `path` or `space_id`, optional `revision` | Live Mu Web review URL and a `localOnly` flag. Requires the server’s web client |
 | `mu_propose` | `path` or `space_id`, `revision`, `summary`, and either `quote` with `replacement` or complete `content` | One review decision per card |
 | `preview_note` | `markdown` or `path`, optional `quote`, `quote_start`, `revision`, `display_mode` | Read-only preview of drafts, notes or exact excerpts up to 128 KiB, expandable into Mu |
 | `propose_edit` | `path`, `revision`, `summary`, plus `content` or `quote`, `replacement` and optional `comments` | One inline passage diff or a whole-note review, up to 128 KiB per side |
@@ -222,6 +223,19 @@ Update both the Go server and the stdio helper, then reconnect the host. The thr
 Chat documents live in the connected Go server’s database outside the note list and folder sync. They can contain up to 128 KiB of Markdown and do not expire automatically. Sending a version or accepting a proposal against a `space_id` leaves the notebook unchanged. Use the existing note tools for an explicit request to create or edit a library note. The server retains up to 256 recent review cards per notebook. Ask for a fresh card if one has expired.
 
 Hosts control forwarding of the app-only tools `mu_space_read`, `mu_space_save`, `mu_space_comment` and `mu_apply_proposal`. They use the same notebook credentials. The send action can update the server version before the host delivers the message. If delivery is uncertain, check the conversation before retrying.
+
+#### Open Mu in a side preview
+
+Ask the agent to open a saved note or the current chat document in the side preview. For a note, call `mu_web_link({"path":"Walk.md"})`. For a chat document, use the `space_id` from `mu_edit`. An optional `revision` checks the version when the link is created. Opening it later shows the current server copy. Send any local changes first if the reviewer needs to see them.
+
+When the reader requests a side preview in T3 Code, check that the preview browser can reach the server. A `localOnly` link works only on the server machine. Use `preview_open` with the returned `url` unchanged when available. If the preview is unavailable, use a chat card. The host controls where previews and fullscreen cards appear.
+
+An existing [Mu Web deployment](docs/self-hosting.md#serve-the-browser-app-at-the-notebook-url) can reuse its `-web-dir` and HTTPS `-public-url` after updating the server, web files and any stdio helper. In the preview browser, connect **Settings → Cloud sync** to that same origin. The browser has its own login, separate from the desktop app and the agent. Never add a token to a link or a chat message.
+
+- **From the web preview**, select text, choose **批注**, enter a comment and click the check mark. The review page shares comments with the corresponding chat card. Open `preview_note` with the same note path or `mu_edit` with the same space ID in `fullscreen`. Check the pending comments and click the send button in the card to start the next turn. The ordinary **Share** link still opens the regular web editor.
+- **Directly in the fullscreen card**, select text, choose **批注**, enter feedback and click the paper plane (**立即交给 Agent 改写**). A host supporting text messages receives the selected passage, its position, the source version and the feedback. The agent can now return a proposed change. Review the diff and choose **接受**, **拒绝** or **请重改**. If messaging is unavailable, copy the request into the conversation.
+
+The web page itself has no channel to start a chat turn. Saving a web comment or opening a card never authorizes an edit. The host may ask the reader to confirm a message. Mu waits up to five minutes for the host’s reply when sending edits or comments. After a timeout, check the conversation before retrying to avoid sending twice.
 
 #### Existing preview and review tools
 

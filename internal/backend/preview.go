@@ -56,12 +56,14 @@ type previewResult struct {
 	Revision    string `json:"revision,omitempty"`
 }
 
+var errQuote = errors.New("quote missing, ambiguous or at a different position; read the current Markdown and specify an exact quote or quote_start")
+
 // Use the same positions as Mu comments. An explicit anchor must match even
 // when the quote happens to occur elsewhere exactly once.
 func excerptOffset(text, quote string, start int) (int, error) {
 	at := (collab.Event{Quote: quote, QuoteStart: start}).QuoteOffset(text)
 	if at < 0 || start < 0 || start > 0 && collab.QuoteStart(text[:at]) != start {
-		return 0, errors.New("quote missing, ambiguous or at a different position; read the current Markdown and specify an exact quote or quote_start")
+		return 0, errQuote
 	}
 	return at, nil
 }
@@ -69,7 +71,7 @@ func excerptOffset(text, quote string, start int) (int, error) {
 func (n *Notebook) addPreview(s *mcp.Server, forward mcp.ToolHandler) {
 	tool := &mcp.Tool{
 		Name:        "preview_note",
-		Description: "Cite a passage in chat with path + exact quote, or show a Mu note or unsaved Markdown. For an explicit request to open the article use display_mode fullscreen. Readers can expand into the Mu editor. Return only the requested Markdown, up to 128 KiB. Does not save or mark comments read.",
+		Description: "Cite a passage in chat with path + exact quote, or show a Mu note or unsaved Markdown. To open the article in chat use display_mode fullscreen. For a browser or T3 side preview use mu_web_link. Readers can expand into the Mu editor. Return only the requested Markdown, up to 128 KiB. Does not save or mark comments read.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
 	}
 	if html := previewHTML(); html != "" {

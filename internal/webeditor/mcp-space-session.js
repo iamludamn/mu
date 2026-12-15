@@ -1,3 +1,5 @@
+import {sendToAgent} from './mcp-handoff.js'
+
 // Public tool snapshots may be old and contain only explicitly shared
 // comments. Only private read/save responses represent the complete space.
 export function createSpaceSession({app, data, note, signal, updated}) {
@@ -117,10 +119,8 @@ export function createSpaceSession({app, data, note, signal, updated}) {
         }
       }
       const text = spaceMessage({spaceId, revision, comments, note:message, passage})
-      try {
-        const result = await app.sendMessage({role:'user', content:[{type:'text', text}]})
-        if (!result || result.isError) throw Error()
-      } catch { throw Error('未确认发送，请核对对话后重试或手动复制。') }
+      const result = await sendToAgent(app, text, '宿主未接受消息，请重试或手动复制。')
+      if (!result.ok) throw Error(result.message)
       undelivered = false
     })
   }

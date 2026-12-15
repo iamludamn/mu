@@ -184,7 +184,7 @@ export class NoteEditor {
         readOnly ? [
           EditorState.readOnly.of(true), EditorView.editable.of(false),
           EditorView.contentAttributes.of({tabindex:'0', 'aria-readonly':'true'}),
-          EditorState.changeFilter.of(() => false),
+          EditorState.changeFilter.of(tr => !!tr.annotation(Transaction.remote)),
         ] : history(),
         EditorView.lineWrapping, drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
         windowCaret, textSelection, placeholder('Write your first line…'),

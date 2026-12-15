@@ -184,7 +184,12 @@ export function createSpaceEditor({app, sheet, data, controls}) {
         includeDocument:true, canSend:() => true, submit:handoff,
         onSelection:resetFeedback, onError:warn,
       },
-      onQueueChange:state => { queued = state.queuedCount; render() },
+      onQueueChange:state => {
+        // Another reader can add a comment after the last successful handoff.
+        if (state.queuedCount > queued) feedback = ''
+        queued = state.queuedCount
+        render()
+      },
       onToggle:open => { thread.hidden = !open; render() },
     })
     thread.append(collaboration.panel, collaboration.handoffBar)

@@ -68,6 +68,20 @@ Set `MU_PUBLIC_URL=https://notes.example.com` in `server.env` and restart the Mu
 
 Build the standalone client with `python3 scripts/build-web.py --standalone`. Install the contents of `dist/web/` in a dedicated directory readable by the service. Set `MU_WEB_DIR` in `server.env` to its absolute path and restart `mu-server.service`. The service serves the editor at `/app/` on the existing HTTPS origin. Open **Settings → Cloud sync** in the library and enter the notebook's bearer token to connect. Static assets can load before signing in. Requests for notes still require the bearer token.
 
+### Review links from an agent
+
+Use the existing notebook service for both web and MCP. After upgrading `mu-server`, replace the web files with the matching standalone build, update any stdio helper and reconnect the MCP client. Refresh the browser to pick up the web build.
+
+| Installation | What `mu_web_link` can return |
+|---|---|
+| `-web-dir` (`MU_WEB_DIR`) and `-public-url` (`MU_PUBLIC_URL`) set to a dedicated HTTPS origin such as `https://notes.example.com` | The configured origin plus `/app/` and the document fragment. A browser on another machine needs network access to that origin, including any required tailnet access. |
+| Web directory enabled, no public URL, direct loopback connection to the server | A same-machine URL with `localOnly: true`. The browser and server must run on the same machine, even when the agent runs elsewhere. |
+| Sync alone, a separately hosted static site, or only the desktop helper’s private browser session | Enable the standalone client on the notebook service to issue links. Until then use the chat card. |
+
+For a reverse proxy, set the HTTPS origin explicitly and forward `/app/`, `/v1/` and `/mcp` at the root. Review links cannot use a path prefix. Mu does not infer the public origin from forwarding headers.
+
+Connect the browser profile that will display the preview through **Settings → Cloud sync** at this origin. Use the same server URL, including the port. The browser supplies its own bearer token and workspace ID on each document request. The link contains a relative note path (`#note=…&review=1`) or a chat document ID (`#space=…`). Treat those identifiers as private. The link grants no access. Chat documents stay outside the synced library. Both review pages show server text and let the reader annotate it. Return to the matching chat card to send selected comments to the agent.
+
 ## Check both protocols
 
 Run these commands in one shell on the Linux server. Use the HTTPS address you configured to check the proxy and the backend together. The first request should return `401`, the second `200`, and the MCP request should list `list_notes`, `read_note`, `write_note` and `delete_note`. The helper reads the credential into curl through standard input.

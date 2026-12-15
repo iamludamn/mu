@@ -1,6 +1,17 @@
 export const isPendingComment = event =>
   !!event && event.kind === 'comment' && event.author === 'user' && !event.addressed
 
+// The host can keep its confirmation open beyond the SDK's one-minute
+// default. A lost reply is not a rejection: the message may still arrive.
+export async function sendToAgent(app, text, declined) {
+  let result
+  try {
+    result = await app.sendMessage({role:'user', content:[{type:'text', text}]}, {timeout:5 * 60_000})
+  } catch { /* A timeout or transport error leaves delivery unknown. */ }
+  if (!result) return {ok:false, message:'未确认发送，请先查看对话，避免重复发送。'}
+  return result.isError ? {ok:false, message:declined} : {ok:true}
+}
+
 export function lfToRawRange(raw, from, to) {
   let start = from, end = to
   for (const {index} of raw.matchAll(/\r\n/g)) {

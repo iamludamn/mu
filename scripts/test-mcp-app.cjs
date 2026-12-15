@@ -1,4 +1,4 @@
-// After build-web.py and go build -o bin/mdnote ./cmd/app, run with the
+// After both build-web.py builds and go build -o bin/mdnote ./cmd/app, use the
 // same NODE_PATH and Chromium executable as test-web-sync.cjs.
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
@@ -14,12 +14,13 @@ const fromEditor = createRequire(path.join(editor, 'package.json'))
 const {Client} = fromEditor('@modelcontextprotocol/client')
 const {StdioClientTransport} = fromEditor('@modelcontextprotocol/client/stdio')
 const esbuild = fromEditor('esbuild')
+const testToken = require('node:crypto').randomBytes(32).toString('hex')
 
 async function connect(home, client, server) {
   const config = path.join(home, process.platform === 'darwin' ? 'Library/Application Support' : '.config', 'Mu')
   await fs.mkdir(config, {recursive:true})
   await fs.writeFile(path.join(config, 'sync.json'), JSON.stringify({directory:path.join(home,'notes'), server}))
-  await fs.writeFile(path.join(config, 'sync.token'), 'offline-test', {mode:0o600})
+  await fs.writeFile(path.join(config, 'sync.token'), testToken, {mode:0o600})
   await client.connect(new StdioClientTransport({
     command:process.argv[3] || path.resolve(__dirname, '../bin/mdnote'), args:['-mcp'],
     env:{HOME:home, XDG_CONFIG_HOME:path.join(home, '.config')},
@@ -81,14 +82,16 @@ async function checkReader(home, page, app, name, original, button) {
 // AppBridge proxy below, which records every request before forwarding it.
 async function checkReview(home, page, app, original, mount) {
   const server = path.join(home, 'mu-server')
+  const web = path.resolve(editor, '../../dist/web')
+  await fs.access(path.join(web, 'index.html'))
   execFileSync('go', ['build', '-o', server, './cmd/mu-server'], {cwd:path.resolve(editor, '../..')})
   const reservation = net.createServer()
   reservation.listen(0, '127.0.0.1')
   await once(reservation, 'listening')
   const addr = '127.0.0.1:' + reservation.address().port
   await new Promise(resolve => reservation.close(resolve))
-  const host = spawn(server, ['-listen', addr, '-db', path.join(home, 'test.db')], {
-    env:{HOME:home, MU_SYNC_TOKEN:'offline-test'}, stdio:['ignore','ignore','pipe'],
+  const host = spawn(server, ['-listen', addr, '-db', path.join(home, 'test.db'), '-web-dir', web], {
+    env:{HOME:home, MU_SYNC_TOKEN:testToken}, stdio:['ignore','ignore','pipe'],
   })
   const client = new Client({name:'mu-test',version:'1'}, {capabilities:{}})
   try {
@@ -715,6 +718,9 @@ async function checkReview(home, page, app, original, mount) {
     try {
       await connect(home, agent, endpoint)
       await require('./test-mcp-spaces.cjs')({mount, tools, agent, client, call})
+      await require('./test-web-handoff.cjs')({
+        browser:page.context().browser(), endpoint, token:testToken, mount, tools, agent, client, call,
+      })
     } finally { await agent.close() }
   } finally {
     await client.close()
@@ -752,7 +758,8 @@ async function mountCard(browser, bridgeScript, resource, errors, result, forwar
       frame.style.height = height + 'px'
     }
     window.messages = []
-    bridge.onmessage = async ({content}) => {
+    bridge.onmessage = async ({role, content}) => {
+      window.lastMessage = {role, content}
       window.messages.push(content[0].text)
       if (window.delayMessage) await new Promise(resolve => setTimeout(resolve, window.delayMessage))
       if (window.failMessage) return {isError:true}

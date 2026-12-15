@@ -14,6 +14,8 @@ import (
 // A local HTTP server without a configured public URL uses the request origin.
 type noteOriginKey struct{}
 
+const reviewSuffix = "&review=1"
+
 // Resolve share URLs before dispatch, including before the stdio bridge forwards
 // to older servers that only understand workspace-relative paths. Never fetch a URL.
 func noteLinks(endpoint string) mcp.Middleware {
@@ -52,6 +54,7 @@ func resolveNoteLink(endpoint string, params *mcp.CallToolParamsRaw) error {
 		return nil
 	}
 	encoded, ok := strings.CutPrefix(input.Path, strings.TrimRight(endpoint, "/")+"/app/#note=")
+	encoded = strings.TrimSuffix(encoded, reviewSuffix)
 	if !ok || endpoint == "" || strings.ContainsAny(encoded, "&#") {
 		return errors.New("expected a Mu note link for the connected notebook")
 	}

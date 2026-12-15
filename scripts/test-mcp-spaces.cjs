@@ -96,7 +96,7 @@ module.exports = async function checkSpaces({mount, tools, agent, client, call})
     // should send that version exactly once, without another write.
     await edit.page.evaluate(() => { window.failMessage = true })
     await send.click()
-    await edit.app.getByRole('alert').filter({hasText:'未确认发送'}).waitFor()
+    await edit.app.getByRole('alert').filter({hasText:'宿主未接受消息'}).waitFor()
     assert.ok((await copy.inputValue()).includes('木桥'))
     assert.equal(await attempts(), 1)
     assert.match(await body.innerText(), /木桥/)

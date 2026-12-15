@@ -49,7 +49,14 @@ func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) h
 	mux.HandleFunc("/v1/events", n.eventsHTTP)
 	mux.HandleFunc("GET /v1/updates", n.updatesHTTP)
 	mux.HandleFunc("POST /v1/rename", n.renameHTTP)
-	mux.Handle("/mcp", n.mcpHandler(endpoint))
+	if web != nil {
+		mux.HandleFunc("GET /v1/space", n.spaceHTTP)
+		mux.HandleFunc("POST /v1/space/comment", n.spaceHTTP)
+	}
+	// The standalone browser uses a same-origin connection at /app/.
+	// Never transfer a proxy path prefix to chat or guess a different base.
+	canLinkWeb := web != nil && (publicURL == nil || publicURL.EscapedPath() == "" || publicURL.EscapedPath() == "/")
+	mux.Handle("/mcp", n.mcpHandler(endpoint, canLinkWeb))
 	protection := http.NewCrossOriginProtection()
 	for path := range browserSyncMethods {
 		protection.AddInsecureBypassPattern(path)
@@ -86,15 +93,15 @@ func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) h
 func apiError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, errUnknownSpace):
 		status = http.StatusNotFound
-	case errors.Is(err, errStale):
+	case errors.Is(err, errStale), errors.Is(err, errDraftChanged):
 		status = http.StatusPreconditionFailed
-	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote), errors.Is(err, collab.ErrEvent):
+	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote), errors.Is(err, collab.ErrEvent), errors.Is(err, errQuote):
 		status = http.StatusBadRequest
-	case errors.Is(err, errShape):
+	case errors.Is(err, errShape), errors.Is(err, collab.ErrCommentChanged):
 		status = http.StatusConflict
-	case errors.Is(err, errSize):
+	case errors.Is(err, errSize), errors.Is(err, errSpaceFull):
 		status = http.StatusRequestEntityTooLarge
 	}
 	http.Error(w, http.StatusText(status), status)

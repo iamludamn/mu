@@ -31,7 +31,7 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 23 {
+	if err != nil || len(tools.Tools) != 24 {
 		t.Fatalf("list tools: %v, %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)

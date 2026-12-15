@@ -2,7 +2,7 @@ import {EditorView} from '@codemirror/view'
 import {createCollaboration} from './collaboration.js'
 import {actionButton, icon, node} from './controls.js'
 import {NoteEditor} from './editor.js'
-import {buildHandoffMessage, buildRewriteMessage, lfToRawRange, rawCommentQuote} from './mcp-handoff.js'
+import {buildHandoffMessage, buildRewriteMessage, lfToRawRange, rawCommentQuote, sendToAgent} from './mcp-handoff.js'
 import {previewImage} from './pictures.js'
 import {reviewView} from './review-view.js'
 
@@ -198,10 +198,8 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
       if (!mapped.quote || !mapped.quoteStart) {
         return {ok:false, message:'无法精确定位当前选段'}
       }
-      const result = await app.sendMessage({role:'user', content:[{type:'text',
-        text:buildRewriteMessage({path, revision, quote:mapped.quote, quoteStart:mapped.quoteStart, feedback:body})}]})
-      if (result?.isError) return {ok:false, message:'发送被取消或失败，可重试或按 Enter 先存为批注'}
-      return {ok:true}
+      const text = buildRewriteMessage({path, revision, quote:mapped.quote, quoteStart:mapped.quoteStart, feedback:body})
+      return await sendToAgent(app, text, '发送被取消或失败，可重试或按 Enter 先存为批注')
     } catch {
       return {ok:false, message:'未能发送，可重试或按 Enter 先存为批注'}
     } finally {
@@ -258,10 +256,8 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
         })
       }
       const text = buildHandoffMessage({path, revision, comments:verified, note:noteText})
-      const result = await app.sendMessage({role:'user', content:[{type:'text', text}]})
-      if (result?.isError) {
-        return {ok:false, message:'发送被取消或失败，已保留所选批注与说明'}
-      }
+      const result = await sendToAgent(app, text, '发送被取消或失败，已保留所选批注与说明')
+      if (!result.ok) return result
       const sent = verified.map(({id, version}) => ({id, version}))
       return {ok:true, sent}
     } catch (error) {
@@ -297,6 +293,10 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
 
   function attachCollaboration() {
     if (!path || readOnly || collaboration) return
+    let lastUpdate
+    const canRefresh = () => !signal.aborted && !document.hidden && !surface.hidden && !loading && !conflict &&
+      note?.canReload && !immediateSending && !handoffSending && !collaboration.hasDraft() &&
+      !workspace.classList.contains('mu-reviewing')
     collaboration = createCollaboration({
       signal, path:() => signal.aborted ? null : path, editor:() => signal.aborted ? null : note.view,
       commentLabel:'批注',
@@ -318,6 +318,23 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
       rpc:async (method, params) => {
         if (method === 'timeline.events') {
           const result = await tool('mu_activity', {path}, '未能读取事件流，请检查连接和 Mu 服务版本。')
+          const latest = result.events?.findLast(e => e.kind === 'update' && e.author === 'agent')?.id || ''
+          lastUpdate ??= latest
+          // A newly accepted proposal can change the body in another card.
+          // Read the current note rather than replaying an activity snapshot.
+          if (params.Updates === 'passive' && latest !== lastUpdate && canRefresh() && note.view.state.selection.main.empty) {
+            const unchanged = watchDocument()
+            const current = await read()
+            if (unchanged() && canRefresh() && note.view.state.selection.main.empty) {
+              lastUpdate = latest
+              if (current.revision !== revision) {
+                revision = current.revision
+                note.applyRemote(current.content)
+                batchNotice = ''
+                refreshBar()
+              }
+            }
+          }
           return result.events
         }
         if (method === 'timeline.comment') {
@@ -356,6 +373,24 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     surface.classList.add('mu-can-comment')
     timeline.append(collaboration.panel, collaboration.handoffBar)
     collaboration.noteChanged()
+
+    // A web reader can leave feedback while this card is already expanded.
+    // The preflight read still guards each send.
+    let polling, refreshing = false
+    async function refreshActivity() {
+      if (refreshing || !canRefresh()) return
+      refreshing = true
+      try { await collaboration.refreshActivity() }
+      finally { refreshing = false }
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      clearInterval(polling)
+      if (entry.isIntersecting && !signal.aborted) polling = setInterval(refreshActivity, 5000)
+    })
+    observer.observe(bar)
+    window.addEventListener('focus', refreshActivity, {signal})
+    document.addEventListener('visibilitychange', refreshActivity, {signal})
+    signal.addEventListener('abort', () => { observer.disconnect(); clearInterval(polling) }, {once:true})
   }
 
   function locate(raw) {

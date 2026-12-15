@@ -12,6 +12,11 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+var (
+	errUnknownSpace = errors.New("unknown space_id in this notebook")
+	errSpaceFull    = errors.New("chat document and comments exceed 2 MiB")
+)
+
 type draft struct {
 	document
 	Changes []draftChange `json:"changes,omitempty"`
@@ -21,7 +26,7 @@ func readDraft(tx *bolt.Tx, id, revision string) (draft, error) {
 	var d draft
 	raw := tx.Bucket(drafts).Get([]byte(id))
 	if raw == nil {
-		return d, errors.New("unknown space_id in this notebook")
+		return d, errUnknownSpace
 	}
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return d, err
@@ -43,7 +48,7 @@ func (d *draft) store(tx *bolt.Tx, id string) error {
 		return err
 	}
 	if len(raw) > 2<<20 {
-		return errors.New("chat document and comments exceed 2 MiB")
+		return errSpaceFull
 	}
 	return tx.Bucket(drafts).Put([]byte(id), raw)
 }
@@ -185,19 +190,7 @@ func (n *Notebook) addEditor(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 		})
 	addTool(s, forward, appTool("mu_space_read", "Refresh a chat document and its comments inside the editor.", true),
 		func(_ context.Context, _ *mcp.CallToolRequest, in spaceReadInput) (*mcp.CallToolResult, any, error) {
-			var out any
-			err := n.db.View(func(tx *bolt.Tx) error {
-				d, err := readDraft(tx, in.SpaceID, "")
-				if err != nil {
-					return err
-				}
-				if in.KnownRevision == d.Revision {
-					out = map[string]any{"spaceId": in.SpaceID, "revision": d.Revision, "unchanged": true}
-				} else {
-					out = editResult{card{"edit", "inline"}, in.SpaceID, d.document}
-				}
-				return nil
-			})
+			out, err := n.spaceRead(in)
 			return textContent("Mu chat document"), out, err
 		})
 	addTool(s, forward, appTool("mu_space_save", "Only when the reader chooses Send to Agent, record their Markdown and pass the returned spaceId and revision to the host as space_id and revision. Delivery requires a separate user message.", false),
@@ -211,26 +204,48 @@ func (n *Notebook) addEditor(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 		})
 	addTool(s, forward, appTool("mu_space_comment", "Add or edit a reader comment on an exact chat document passage.", false),
 		func(_ context.Context, _ *mcp.CallToolRequest, in spaceCommentInput) (*mcp.CallToolResult, spaceCommentResult, error) {
-			var out spaceCommentResult
-			draftResult, err := n.changeDraft(in.spaceVersion, func(d *draft) (bool, error) {
-				if in.QuoteStart < 1 || len(in.Body) > previewLimit || (in.ID == "" && in.Version != 0) {
-					return false, collab.ErrEvent
-				}
-				if _, err := excerptOffset(d.Markdown, in.Quote, in.QuoteStart); err != nil {
-					return false, err
-				}
-				ev, changed, err := collab.PrepareComment(d.Events, collab.Event{ID: in.ID, Version: in.Version, Body: in.Body, Quote: in.Quote, QuoteStart: in.QuoteStart})
-				if err != nil {
-					return false, err
-				}
-				ev.BaseVersion = 0
-				out.Event = ev
-				if changed {
-					d.Events, _, _, err = collab.MergeEvents(d.Events, []collab.Event{ev})
-				}
-				return changed, err
-			})
-			out.Revision = draftResult.Revision
+			out, err := n.spaceComment(in)
 			return nil, out, err
 		})
+}
+
+func (n *Notebook) spaceRead(in spaceReadInput) (any, error) {
+	var out any
+	err := n.db.View(func(tx *bolt.Tx) error {
+		d, err := readDraft(tx, in.SpaceID, "")
+		if err != nil {
+			return err
+		}
+		if in.KnownRevision == d.Revision {
+			out = map[string]any{"spaceId": in.SpaceID, "revision": d.Revision, "unchanged": true}
+		} else {
+			out = editResult{card{"edit", "inline"}, in.SpaceID, d.document}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (n *Notebook) spaceComment(in spaceCommentInput) (spaceCommentResult, error) {
+	var out spaceCommentResult
+	draftResult, err := n.changeDraft(in.spaceVersion, func(d *draft) (bool, error) {
+		if in.QuoteStart < 1 || len(in.Body) > previewLimit || (in.ID == "" && in.Version != 0) {
+			return false, collab.ErrEvent
+		}
+		if _, err := excerptOffset(d.Markdown, in.Quote, in.QuoteStart); err != nil {
+			return false, err
+		}
+		ev, changed, err := collab.PrepareComment(d.Events, collab.Event{ID: in.ID, Version: in.Version, Body: in.Body, Quote: in.Quote, QuoteStart: in.QuoteStart})
+		if err != nil {
+			return false, err
+		}
+		ev.BaseVersion = 0
+		out.Event = ev
+		if changed {
+			d.Events, _, _, err = collab.MergeEvents(d.Events, []collab.Event{ev})
+		}
+		return changed, err
+	})
+	out.Revision = draftResult.Revision
+	return out, err
 }

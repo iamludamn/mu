@@ -24,7 +24,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	var offline atomic.Bool
 	offline.Store(true)
 	// A different advertised URL ensures the bridge resolves links before forwarding.
-	handler, err := n.PublicHandler("test", "https://remote.example.test")
+	handler, err := n.PublicHandlerWithWeb("test", "https://remote.example.test", http.NotFoundHandler())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 23 {
+	if err != nil || len(tools.Tools) != 24 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
@@ -79,6 +79,10 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	call("write_note", writeInput{Path: path, Content: "A"}, false)
 	link := host.URL + "/app/#note=" + path
 	call("read_note", pathInput{Path: link}, false)
+	web := callCollab[webLinkResult](t, s, "mu_web_link", webLinkInput{Path: link})
+	if web.URL != "https://remote.example.test/app/#note=project%2F%E8%AE%BE%E8%AE%A1.md&review=1" || web.LocalOnly || web.Path != path || web.Revision != cloud.Revision("A") {
+		t.Fatalf("expected the server's public origin, got %+v", web)
+	}
 	checkPreviewResult(t, s, previewInput{Path: link}, previewResult{Path: path, Markdown: "A", Revision: cloud.Revision("A")})
 	if os.Getenv("MU_CHROMIUM") != "" {
 		call("export_mu_html", exportInput{Path: link, Format: "markdown"}, false)
@@ -124,7 +128,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	}
 	acc := callCollab[acceptResult](t, s, "mu_accept_edit", acceptInput{
 		passageInput: passageInput{Path: link, Revision: prop.Revision, QuoteStart: prop.QuoteStart, Before: prop.Before},
-		After: prop.After, Summary: prop.Summary, Comments: prop.Comments,
+		After:        prop.After, Summary: prop.Summary, Comments: prop.Comments,
 	})
 	if len(acc.Settled) != 1 || acc.Settled[0].ID != pending.ID {
 		t.Fatalf("bridge accept settlement: %+v", acc)

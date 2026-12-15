@@ -11,7 +11,6 @@ import { chatDiff } from './chat-diff.js'
 import './mcp-preview.css'
 import { createSpaceEditor } from './mcp-space-editor.js'
 import { createRead } from './chat-read.js'
-import { createPicker } from './mcp-picker.js'
 
 const app = new App({name:'Mu', version:'1.0.0'}, {availableDisplayModes})
 const root = document.querySelector('main')
@@ -101,8 +100,7 @@ function clear(message = '') {
   editorParent.textContent = message
 }
 
-// A host may replay a result on resize or reconnect. Keep the same editor,
-// review decision or ordered selection, even after local state has changed.
+// A replay on resize or reconnect must retain edits and review decisions.
 function replay(next) {
   if (!card || data.intent !== next.intent) return false
   switch (next.intent) {
@@ -113,13 +111,12 @@ function replay(next) {
       data = next
       return true
     case 'propose': return data.proposalId === next.proposalId
-    case 'select': return data.selectionId === next.selectionId
     case 'view': return JSON.stringify(data) === JSON.stringify(next)
   }
 }
 
 function showCard() {
-  const {intent, markdown, spaceId, revision, selectionId, options, proposalId, before, after} = data
+  const {intent, markdown, spaceId, revision, proposalId, before, after} = data
   const props = {app, root, workspace, sheet, data, display, controls:display.controls}
   root.dataset.intent = intent
   editorParent.hidden = true
@@ -128,12 +125,6 @@ function showCard() {
       if (spaceId && revision && typeof markdown === 'string') {
         card = createSpaceEditor(props)
         card.changeMode(display.expanded())
-      }
-      break
-    case 'select':
-      if (selectionId && Array.isArray(options)) {
-        card = createPicker(props)
-        sheet.append(card.element)
       }
       break
     case 'view':
@@ -258,7 +249,9 @@ app.ontoolresult = result => {
   if (!result.isError && replay(next)) return
   const current = card || article
   if (current?.dirty?.()) {
-    current.warn?.('有未保存的修改，已保留当前草稿。保存后请重新打开新结果。')
+    current.warn?.(data?.intent === 'edit'
+      ? '正在编辑，已保留当前内容。发送后请重新打开新结果。'
+      : '有未保存的修改，已保留当前草稿。保存后请重新打开新结果。')
     return
   }
   clear()

@@ -8,7 +8,6 @@ import (
 	"fmt"
 
 	"github.com/iamludamn/mu/internal/collab"
-	"github.com/iamludamn/mu/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	bolt "go.etcd.io/bbolt"
 )
@@ -35,7 +34,7 @@ func readDraft(tx *bolt.Tx, id, revision string) (draft, error) {
 
 func (d *draft) store(tx *bolt.Tx, id string) error {
 	if len(d.Markdown) > previewLimit {
-		return errors.New("draft exceeds 128 KiB")
+		return errors.New("chat document exceeds 128 KiB")
 	}
 	// An edit followed by undo must still invalidate outstanding writes.
 	d.Revision = rand.Text()
@@ -44,16 +43,16 @@ func (d *draft) store(tx *bolt.Tx, id string) error {
 		return err
 	}
 	if len(raw) > 2<<20 {
-		return errors.New("draft and comments exceed 2 MiB")
+		return errors.New("chat document and comments exceed 2 MiB")
 	}
 	return tx.Bucket(drafts).Put([]byte(id), raw)
 }
 
 type editInput struct {
 	DisplayMode string              `json:"display_mode,omitempty"`
-	SpaceID     string              `json:"space_id,omitempty" jsonschema:"Reopen this draft at its latest revision. Omit markdown."`
-	Revision    string              `json:"revision,omitempty" jsonschema:"Optionally require this exact revision when reopening."`
-	Markdown    *string             `json:"markdown,omitempty" jsonschema:"Initial Markdown for a new temporary draft, up to 128 KiB. Empty string starts blank."`
+	SpaceID     string              `json:"space_id,omitempty" jsonschema:"Read the chat document sent by the reader. Omit markdown."`
+	Revision    string              `json:"revision,omitempty" jsonschema:"Use the revision from the reader's message. Omit to read the latest version."`
+	Markdown    *string             `json:"markdown,omitempty" jsonschema:"Initial Markdown for a new chat document, up to 128 KiB. Empty string starts blank."`
 	Comments    []collab.CommentRef `json:"comments,omitempty" jsonschema:"Only include pending comments explicitly handed over by the reader, by id and version. Defaults to none."`
 }
 
@@ -92,17 +91,6 @@ type spaceCommentResult struct {
 	commentResult
 }
 
-type publishInput struct {
-	spaceVersion
-	Path      string `json:"path"`
-	Confirmed bool   `json:"confirmed"`
-}
-
-type publishResult struct {
-	Path     string `json:"path"`
-	Revision string `json:"revision"`
-}
-
 func (n *Notebook) editSpace(in editInput) (editResult, error) {
 	var out editResult
 	mode, err := newCard("edit", in.DisplayMode)
@@ -112,7 +100,7 @@ func (n *Notebook) editSpace(in editInput) (editResult, error) {
 	out.card = mode
 	if in.SpaceID == "" {
 		if in.Markdown == nil || in.Revision != "" || len(in.Comments) > 0 {
-			return out, errors.New("provide only initial markdown when creating a draft")
+			return out, errors.New("provide only initial markdown when starting a chat document")
 		}
 		d := draft{document: document{Markdown: *in.Markdown, Events: []collab.Event{}}}
 		out.SpaceID = rand.Text()
@@ -154,7 +142,7 @@ func (n *Notebook) editSpace(in editInput) (editResult, error) {
 	return out, err
 }
 
-// A manual save or comment ends any chain of independently accepted edits.
+// A reader edit or comment ends any chain of independently accepted edits.
 func (n *Notebook) changeDraft(v spaceVersion, edit func(*draft) (bool, error)) (editResult, error) {
 	var out editResult
 	if v.Revision == "" {
@@ -182,20 +170,20 @@ func (n *Notebook) changeDraft(v spaceVersion, edit func(*draft) (bool, error)) 
 }
 
 func (n *Notebook) addEditor(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Meta) {
-	addTool(s, forward, spaceTool("mu_edit", "Invite the reader to co-write a temporary document outside the note library. Supply markdown once to start or space_id alone to resume the latest version. Reuse that ID across turns. Wait for explicit handoff. For changes use mu_propose. Never publish automatically.", meta),
+	addTool(s, forward, spaceTool("mu_edit", "Co-write a document in chat. Start with markdown, then wait for the reader to send their edits. On receipt, read the submitted text using its space_id, revision and only the supplied comment refs. Reuse space_id alone for the latest version. If the version changed, reconcile with the reader. Use mu_propose for further changes and wait for acceptance. This tool never writes to the note library.", meta),
 		func(_ context.Context, _ *mcp.CallToolRequest, in editInput) (*mcp.CallToolResult, editResult, error) {
 			out, err := n.editSpace(in)
 			if err != nil {
 				return nil, out, err
 			}
-			text := fmt.Sprintf("Temporary draft (not a note). space_id=%s revision=%s\n%s", out.SpaceID, out.Revision, out.Markdown)
+			text := fmt.Sprintf("Chat document. space_id=%s revision=%s\n%s", out.SpaceID, out.Revision, out.Markdown)
 			if len(out.Events) > 0 {
 				raw, _ := json.Marshal(out.Events)
 				text += "\nSelected comments: " + string(raw)
 			}
 			return textContent(text), out, nil
 		})
-	addTool(s, forward, appTool("mu_space_read", "Refresh a draft and its comments inside the editor.", true),
+	addTool(s, forward, appTool("mu_space_read", "Refresh a chat document and its comments inside the editor.", true),
 		func(_ context.Context, _ *mcp.CallToolRequest, in spaceReadInput) (*mcp.CallToolResult, any, error) {
 			var out any
 			err := n.db.View(func(tx *bolt.Tx) error {
@@ -210,18 +198,18 @@ func (n *Notebook) addEditor(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 				}
 				return nil
 			})
-			return textContent("Mu draft"), out, err
+			return textContent("Mu chat document"), out, err
 		})
-	addTool(s, forward, appTool("mu_space_save", "Save the reader's manual edits to a temporary draft only.", false),
+	addTool(s, forward, appTool("mu_space_save", "Only when the reader chooses Send to Agent, record their Markdown and pass the returned spaceId and revision to the host as space_id and revision. Delivery requires a separate user message.", false),
 		func(_ context.Context, _ *mcp.CallToolRequest, in spaceSaveInput) (*mcp.CallToolResult, editResult, error) {
 			out, err := n.changeDraft(in.spaceVersion, func(d *draft) (bool, error) {
 				changed := d.Markdown != in.Markdown
 				d.Markdown = in.Markdown
 				return changed, nil
 			})
-			return textContent("Mu draft"), out, err
+			return textContent("Mu chat document"), out, err
 		})
-	addTool(s, forward, appTool("mu_space_comment", "Add or edit a reader comment on an exact draft passage.", false),
+	addTool(s, forward, appTool("mu_space_comment", "Add or edit a reader comment on an exact chat document passage.", false),
 		func(_ context.Context, _ *mcp.CallToolRequest, in spaceCommentInput) (*mcp.CallToolResult, spaceCommentResult, error) {
 			var out spaceCommentResult
 			draftResult, err := n.changeDraft(in.spaceVersion, func(d *draft) (bool, error) {
@@ -243,34 +231,6 @@ func (n *Notebook) addEditor(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 				return changed, err
 			})
 			out.Revision = draftResult.Revision
-			return nil, out, err
-		})
-	addTool(s, forward, appTool("mu_space_publish", "Only on the reader's explicit Save to Mu confirmation, copy this exact draft revision to a new note.", false),
-		func(_ context.Context, _ *mcp.CallToolRequest, in publishInput) (*mcp.CallToolResult, publishResult, error) {
-			var out publishResult
-			if !in.Confirmed || in.Revision == "" {
-				return nil, out, errors.New("confirm the draft revision and new note path")
-			}
-			if err := store.ValidateNewNotePath(in.Path); err != nil {
-				return nil, out, err
-			}
-			err := n.db.Update(func(tx *bolt.Tx) error {
-				d, err := readDraft(tx, in.SpaceID, in.Revision)
-				if err != nil {
-					return err
-				}
-				index := tx.Bucket(revisions)
-				key := []byte(in.Path)
-				if index.Get(key) != nil {
-					return errors.New("note already exists; choose a new path")
-				}
-				if err = checkNewPath(index, in.Path); err != nil {
-					return err
-				}
-				r, err := saveRevision(tx, key, d.Markdown, nil, nil)
-				out = publishResult{in.Path, r.Revision}
-				return err
-			})
 			return nil, out, err
 		})
 }

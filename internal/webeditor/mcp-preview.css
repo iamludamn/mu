@@ -157,11 +157,9 @@ main.mu-excerpt[data-mode=inline] .mu-editor-parent .cm-scroller .cm-content { p
 .mu-preview-info .mu-locate { flex: none; padding: 4px 7px; font: inherit; border: 0; background: none; color: var(--mu-ink); border-radius: 5px }
 .mu-patch { font: 14px/1.65 "Mu Sans","Mu Han",-apple-system,system-ui,sans-serif; overflow: auto }
 .mu-patch-lines { max-height: 420px; overflow-y: auto; overscroll-behavior: contain }
-.mu-patch-lines > div { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 7px; padding: 10px 15px; background: color-mix(in srgb, var(--diff) 8%, transparent); overflow-wrap: anywhere; white-space: pre-wrap }
-.mu-patch-lines :is(span,em) { color: var(--diff); font-style: normal; user-select: none }
-.mu-patch-lines mark { color: inherit; background: color-mix(in srgb, var(--diff) 19%, transparent); border-radius: 3px }
-.mu-removed { --diff: #ce4545 }
-.mu-added { --diff: #158955 }
+.mu-patch-lines > div { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 7px; padding: 10px 15px; color: var(--mu-prose); overflow-wrap: anywhere; white-space: pre-wrap }
+.mu-patch-lines :is(span,em) { color: var(--mark); font-style: normal; user-select: none }
+.mu-patch-lines mark { color: inherit; background: color-mix(in srgb, var(--mark) 19%, transparent); border-radius: 3px }
 .mu-patch footer { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 12px; color: var(--mu-secondary) }
 .mu-patch footer span { margin-right: auto }
 .mu-patch footer input { min-width: 0; flex: auto; background: transparent; color: inherit; border: 1px solid var(--mu-line); padding: 5px; border-radius: 6px }
@@ -169,13 +167,11 @@ main.mu-excerpt[data-mode=inline] .mu-editor-parent .cm-scroller .cm-content { p
 .mu-preview-info .mu-locate:hover, .mu-patch button:hover { background: var(--mu-tint) }
 .mu-patch footer .mu-accept { background: var(--mu-action); color: var(--mu-action-text) }
 .mu-patch footer .mu-accept:hover { opacity: .85 }
-:root[data-theme=dark] .mu-removed { --diff: #ff8686 }
-:root[data-theme=dark] .mu-added { --diff: #6bd8a7 }
 @media (width < 430px) {
   .mu-preview-info:has(.mu-locate) { gap: 3px; padding-left: 10px }
   .mu-preview-info:has(.mu-locate) span { display:none }
   .mu-preview-info:has(.mu-locate) bdi { flex: 1 }
 }
 
-:root[data-theme=dark] .mu-changes .before { --mark: #c8d2e1; background: #33363c }
-:root[data-theme=dark] .mu-changes .after { --mark: #a4cafa; background: #24354a }
+:root[data-theme=dark] :is(.mu-changes .before, .mu-patch-lines .mu-removed) { --mark: #c8d2e1; background: #33363c }
+:root[data-theme=dark] :is(.mu-changes .after, .mu-patch-lines .mu-added) { --mark: #a4cafa; background: #24354a }

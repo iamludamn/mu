@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {createSpaceSession, spaceMessage} from './mcp-space-session.js'
+import {createSpaceSession, manualSpaceMessage, spaceMessage} from './mcp-space-session.js'
 
 const original = {spaceId:'one', revision:'r1', markdown:'大纲'}
 const ok = structuredContent => ({structuredContent})
@@ -9,7 +9,13 @@ const stale = {isError:true, content:[{text:'draft changed'}]}
 
 function editor(...responses) {
   const calls = [], lifetime = new AbortController()
+  const messages = []
   const app = {
+    getHostCapabilities:() => ({serverTools:{}, message:{text:{}}}),
+    async sendMessage(request) {
+      messages.push(JSON.parse(request.content[0].text.split('\n').at(-1)))
+      return {}
+    },
     callServerTool(req) {
       calls.push(req)
       return responses.shift()
@@ -29,7 +35,7 @@ function editor(...responses) {
     },
   }
   const session = createSpaceSession({app, note, data:original, signal:lifetime.signal, updated() {}})
-  return {session, calls, note, lifetime}
+  return {app, session, calls, messages, note, lifetime}
 }
 
 test('hydrate private comments first and check the revision for subsequent reads', async () => {
@@ -63,93 +69,121 @@ test('a slow read cannot overwrite typing, IME composition or a newer read', asy
   assert.equal(note.text(), '第三版')
 })
 
-test('delayed approval only syncs the chosen snapshot and leaves subsequent edits local', async () => {
+test('an explicit send submits the clicked snapshot once while further typing stays local', async () => {
   const slow = Promise.withResolvers()
-  const {note, calls, session} = editor(slow.promise, ok({...latest,revision:'r3',markdown:'续写'}))
+  const {session, calls, messages, note} = editor(slow.promise, ok({...latest,revision:'r3',markdown:'续写'}))
   note.type('新大纲')
-  const first = session.flush()
+  const pending = session.send()
+  assert.equal(session.writing, true)
   note.type('续写')
-  const second = session.flush()
-  assert.equal(calls.length,1)
+  await assert.rejects(session.send())
+  assert.deepEqual(messages, [])
   slow.resolve(ok(latest))
-  await Promise.all([first, second])
-  assert.equal(calls.length,1)
+  await pending
+  assert.deepEqual(messages, [{space_id:'one',revision:'r2'}])
   assert.equal(note.text(),'续写')
   assert.equal(note.dirty,true)
-  await session.flush()
+  await session.send()
   assert.deepEqual(calls, [
     {name:'mu_space_save', arguments:{spaceId:'one',revision:'r1',markdown:'新大纲'}},
     {name:'mu_space_save', arguments:{spaceId:'one',revision:'r2',markdown:'续写'}},
   ])
-  assert.equal(note.baseline, '续写')
-  assert.equal(note.dirty, false)
+  assert.equal(messages.at(-1).revision,'r3')
+  assert.equal(note.dirty,false)
 })
 
-test('a denied pending sync blocks publishing and retains all later typing without retry', async () => {
-  const slow = Promise.withResolvers()
-  const {note, calls, session} = editor(slow.promise)
-  note.type('待批准')
-  const pending = session.publish('副本.md')
-  assert.equal(session.writing,true)
-  note.type('审批时继续输入')
-  slow.resolve({isError:true,content:[{text:'denied'}]})
-  await assert.rejects(pending,/已取消/)
-  assert.equal(session.writing,false)
+test('a denied submission never sends an older revision or retries without a click', async () => {
+  const {session, calls, messages, note} = editor({isError:true}, ok(original), ok(latest))
+  note.type('新大纲')
+  await assert.rejects(session.send(), /未能提交正文/)
   assert.equal(note.dirty,true)
-  assert.equal(note.text(),'审批时继续输入')
   await session.refresh()
-  await assert.rejects(session.flush())
-  assert.deepEqual(calls.map(c=>c.name),['mu_space_save'])
+  assert.deepEqual(messages,[])
+  assert.equal(calls.length,1)
+  await session.send()
+  assert.deepEqual(messages, [{space_id:'one',revision:'r2'}])
+  assert.deepEqual(calls.map(c => c.name), ['mu_space_save','mu_space_read','mu_space_save'])
 })
 
-test('conflicts retain local text and block handoff and publishing until resolved', async () => {
-  const {note, calls, session} = editor(stale, ok(latest))
+test('a lost acknowledgment is reconciled before retry, even after further typing', async () => {
+  const {session, calls, messages, note} = editor({isError:true}, ok(latest), ok({...latest, revision:'r3', markdown:'续写'}))
+  note.type('新大纲')
+  await assert.rejects(session.send())
+  note.type('续写')
+  await session.send()
+  assert.equal(calls.at(-1).arguments.revision, 'r2')
+  assert.deepEqual(messages, [{space_id:'one',revision:'r3'}])
+})
+
+test('a rejected host message keeps the text, protects it from refresh and retries without another write', async () => {
+  const {app, session, calls, messages, note} = editor(ok(latest), ok(latest))
+  note.type('新大纲')
+  const success = app.sendMessage
+  app.sendMessage = async () => ({isError:true})
+  await assert.rejects(session.send(), /未确认发送/)
+  assert.equal(session.undelivered,true)
+  await session.refresh()
+  assert.equal(calls.length,1)
+  assert.equal(note.text(),'新大纲')
+  app.sendMessage = success
+  await session.send()
+  assert.equal(session.undelivered,false)
+  assert.deepEqual(messages, [{space_id:'one',revision:'r2'}])
+  assert.deepEqual(calls.map(c => c.name), ['mu_space_save','mu_space_read'])
+})
+
+test('hosts lacking either capability require manual handoff without writing', async () => {
+  for (const caps of [{serverTools:{}},{message:{text:{}}}]) {
+    const {app, session, calls, messages, note} = editor()
+    app.getHostCapabilities = () => caps
+    note.type('最新正文')
+    await assert.rejects(session.send(), /不支持直接发送/)
+    assert.deepEqual(calls,[])
+    assert.deepEqual(messages,[])
+    assert.equal(note.dirty,true)
+    assert.match(manualSpaceMessage({spaceId:original.spaceId,markdown:note.text()}), /最新正文/)
+  }
+})
+
+test('conflicts retain local text and never send the remote version in its place', async () => {
+  const {note, calls, messages, session} = editor(stale, ok(latest))
   note.type('本地编辑')
-  await assert.rejects(session.flush())
+  await assert.rejects(session.send(), /别处更新/)
   assert.equal(session.conflict.markdown,'新大纲')
-  await assert.rejects(session.verify())
-  await assert.rejects(session.publish('副本.md'))
+  await assert.rejects(session.send())
   assert.equal(note.text(),'本地编辑')
   assert.equal(calls.length,2)
+  assert.deepEqual(messages,[])
   session.discard()
   assert.equal(note.text(),'新大纲')
   assert.equal(note.dirty,false)
 })
 
-test('a lost save acknowledgment requires an explicit retry and a read before writing', async () => {
-  const {note, calls, session} = editor({isError:true}, ok(latest))
-  note.type('新大纲')
-  await assert.rejects(session.flush())
-  await assert.rejects(session.flush())
-  assert.equal(calls.length,1)
-  await session.retry()
-  assert.equal(note.dirty,false)
-  assert.deepEqual(calls.map(c => c.name), ['mu_space_save','mu_space_read'])
-})
-
-test('handoff checks for concurrent changes, even if typing starts during verification', async () => {
-  const slow = Promise.withResolvers()
-  const {session, note} = editor(ok(latest), slow.promise)
-  await assert.rejects(session.verify(), /新版/)
-  assert.equal(note.text(),'新大纲')
-  const request = session.verify()
-  await Promise.resolve()
-  note.type('修改')
-  slow.resolve(ok({...latest, unchanged:true}))
-  await assert.rejects(request, /变化/)
-})
-
-test('a comment advances the space revision, publishing a copy never changes the save target', async () => {
+test('selection comments cannot submit edits, unchanged body and comments need only a version check', async () => {
   const event = {id:'c', kind:'comment', author:'user', version:1, body:'补充'}
-  const {session, calls, note} = editor(ok({revision:'r2', event}), ok({...original, revision:'r2',events:[event]}),
-    ok({path:'副本.md',revision:'note'}), ok({...latest,revision:'r3'}))
-  await session.comment({quote:'大纲',quoteStart:1,body:'补充'})
-  assert.deepEqual(session.events,[event])
-  await session.publish('副本.md')
-  assert.deepEqual(calls[2], {name:'mu_space_publish',arguments:{spaceId:'one',revision:'r2',path:'副本.md',confirmed:true}})
+  const {session, calls, messages, note} = editor(ok({revision:'r2', event}), ok({...original, revision:'r2',events:[event]}))
+  const input = {quote:'大纲',quoteStart:1,body:'补充'}
+  note.type('大纲不提交')
+  await assert.rejects(session.comment({...input, quoteStart:3, quote:'不提交'}), /无法单独保存/)
+  assert.equal(calls.length,0)
+  await session.comment(input)
+  assert.equal(note.text(),'大纲不提交')
+  assert.deepEqual(calls.map(c=>c.name), ['mu_space_comment'])
+  note.type(original.markdown)
+  await session.send({comments:[event]})
+  assert.deepEqual(calls.map(c=>c.name), ['mu_space_comment','mu_space_read'])
+  assert.deepEqual(messages, [{space_id:'one',revision:'r2',comments:[{id:'c',version:1}]}])
+})
+
+test('teardown during approval cannot initiate a user message afterwards', async () => {
+  const pending = Promise.withResolvers()
+  const {session, messages, lifetime, note} = editor(pending.promise)
   note.type('新大纲')
-  await session.flush()
-  assert.deepEqual(calls[3], {name:'mu_space_save',arguments:{spaceId:'one',revision:'r2',markdown:'新大纲'}})
+  const sending = session.send()
+  lifetime.abort()
+  pending.resolve(ok(latest))
+  await assert.rejects(sending)
+  assert.deepEqual(messages,[])
 })
 
 test('handoff sends only selected refs, immediate rewrite sends exact raw positions', () => {

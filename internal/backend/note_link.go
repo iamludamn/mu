@@ -43,7 +43,7 @@ func resolveNoteLink(endpoint string, params *mcp.CallToolParamsRaw) error {
 	if json.Unmarshal(params.Arguments, &input) != nil {
 		return nil // Schema errors are handled by the tool.
 	}
-	creating := params.Name == "mu_space_publish" || (params.Name == "write_note" || params.Name == "mu_save") && input.Revision == ""
+	creating := (params.Name == "write_note" || params.Name == "mu_save") && input.Revision == ""
 	if !strings.Contains(input.Path, "://") {
 		// Enforce creation rules before either direct execution or stdio forwarding.
 		if creating {

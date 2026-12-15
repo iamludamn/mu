@@ -20,8 +20,7 @@ import (
 var (
 	drafts          = []byte("chat-drafts")
 	reviews         = []byte("chat-reviews")
-	selections      = []byte("chat-selections")
-	errDraftChanged = errors.New("draft changed; reopen with mu_edit using the same space_id before continuing")
+	errDraftChanged = errors.New("chat document changed; read the latest version using mu_edit with space_id alone and check with the reader before continuing")
 )
 
 type card struct {
@@ -52,7 +51,6 @@ func (n *Notebook) addSpaces(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 	// notebook. The stdio bridge has no local database or draft cache.
 	n.addEditor(s, forward, meta)
 	n.addReview(s, forward, meta)
-	n.addPicker(s, forward, meta)
 	addTool(s, forward, spaceTool("mu_view", "Show a read-only reference in chat. Provide exactly one path, space_id or unsaved markdown. For a passage send an exact quote with its revision. Returns only the requested text (up to 128 KiB), without comments.", meta),
 		func(_ context.Context, _ *mcp.CallToolRequest, in viewInput) (*mcp.CallToolResult, viewResult, error) {
 			var out viewResult
@@ -69,7 +67,7 @@ func (n *Notebook) addSpaces(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 				out.Markdown = in.Markdown
 			} else {
 				err = n.db.View(func(tx *bolt.Tx) error {
-					doc, err := source(tx, in.Path, in.SpaceID, in.Revision, true, false)
+					doc, err := source(tx, in.Path, in.SpaceID, in.Revision, false)
 					if err != nil {
 						return err
 					}
@@ -97,7 +95,7 @@ func (n *Notebook) addSpaces(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 
 type viewInput struct {
 	previewInput
-	SpaceID string `json:"space_id,omitempty" jsonschema:"Temporary draft ID from mu_edit. Use instead of path."`
+	SpaceID string `json:"space_id,omitempty" jsonschema:"Chat document ID from mu_edit. Use instead of path."`
 }
 
 type viewResult struct {
@@ -113,7 +111,7 @@ type document struct {
 }
 
 // Obtain the text, revision and referenced comments from one snapshot.
-func source(tx *bolt.Tx, path, id, revision string, body, comments bool) (document, error) {
+func source(tx *bolt.Tx, path, id, revision string, comments bool) (document, error) {
 	var doc document
 	if (path == "") == (id == "") {
 		return doc, errors.New("provide exactly one path or space_id")
@@ -133,11 +131,7 @@ func source(tx *bolt.Tx, path, id, revision string, body, comments bool) (docume
 	if revision != "" && revision != doc.Revision {
 		return doc, errStale
 	}
-	// The picker may inspect many large notes. A whole-note choice
-	// needs only a revision, never the contents or history.
-	if body {
-		doc.Markdown = string(tx.Bucket(notes).Get(key))
-	}
+	doc.Markdown = string(tx.Bucket(notes).Get(key))
 	if comments {
 		var err error
 		doc.Events, err = readEvents(tx, key)

@@ -65,4 +65,4 @@ main[data-mode=inline] .mu-read .mu-patch-content { max-height: 420px }
   .mu-read .mu-patch > footer button { padding-inline: 8px }
   .mu-read-heading { gap: 2px; padding-left: 12px }
 }
-.mu-patch-lines mark[data-ending]::before { content: attr(data-ending); color: var(--diff); user-select: none }
+.mu-patch-lines mark[data-ending]::before { content: attr(data-ending); color: var(--mark); user-select: none }

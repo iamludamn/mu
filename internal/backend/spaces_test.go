@@ -24,11 +24,18 @@ func rejectSpace(t *testing.T, s *mcp.ClientSession, name string, args any) {
 // Exercise the same wire format both directly over HTTP and through RunBridge.
 func checkSpaces(t *testing.T, s *mcp.ClientSession, tools []*mcp.Tool) {
 	t.Helper()
-	public := map[string]bool{"mu_edit": true, "mu_select": true, "mu_view": true, "mu_propose": true}
-	private := map[string]bool{"mu_space_read": true, "mu_space_save": true, "mu_space_comment": true, "mu_space_publish": true, "mu_confirm_selection": true, "mu_apply_proposal": true}
+	discovery, err := s.Discover(t.Context(), nil)
+	if err != nil || !strings.Contains(discovery.Instructions, "Ask User") {
+		t.Fatalf("missing host choice guidance: %v %v", discovery, err)
+	}
+	public := map[string]bool{"mu_edit": true, "mu_view": true, "mu_propose": true}
+	private := map[string]bool{"mu_space_read": true, "mu_space_save": true, "mu_space_comment": true, "mu_apply_proposal": true}
 	bundled := previewHTML() != ""
 	for _, tool := range tools {
 		ui, _ := tool.Meta["ui"].(map[string]any)
+		if tool.Name == "list_notes" && !strings.Contains(tool.Description, "Ask User") {
+			t.Fatal("missing host choice guidance on note discovery")
+		}
 		if public[tool.Name] {
 			if (ui["resourceUri"] == previewURI) != bundled || tool.Annotations == nil || tool.Annotations.ReadOnlyHint != (tool.Name != "mu_edit") {
 				t.Fatalf("bad card metadata: %+v", tool)
@@ -56,6 +63,14 @@ func checkSpaces(t *testing.T, s *mcp.ClientSession, tools []*mcp.Tool) {
 		t.Fatal(d)
 	}
 	rejectSpace(t, s, "mu_space_save", save)
+	// The next agent turn receives the submitted version, never a stale
+	// tool snapshot or an implicit write to an existing note.
+	sent := map[string]any{"space_id": d.SpaceID, "revision": d.Revision}
+	if got := callCollab[editResult](t, s, "mu_edit", sent); got.Markdown != markdown || got.Revision != d.Revision || len(got.Events) != 0 {
+		t.Fatalf("wrong submission: %+v", got)
+	}
+	rejectSpace(t, s, "mu_edit", editInput{SpaceID: d.SpaceID, Revision: create.Revision})
+	rejectSpace(t, s, "mu_space_save", map[string]any{"spaceId": d.SpaceID, "revision": d.Revision, "markdown": "wrong target", "path": "note.md"})
 	read := callCollab[editResult](t, s, "mu_space_read", spaceReadInput{SpaceID: d.SpaceID})
 	if !reflect.DeepEqual(read, d) {
 		t.Fatalf("read %v want %v", read, d)
@@ -85,14 +100,6 @@ func checkSpaces(t *testing.T, s *mcp.ClientSession, tools []*mcp.Tool) {
 	if updated.Revision != accepted.Revision || updated.Markdown != "🌿\r\n桥和船\n不公开的段落" {
 		t.Fatal(updated)
 	}
-	pick := callCollab[pickerResult](t, s, "mu_select", pickerInput{Prompt: "选择范围", Options: []optionInput{{SpaceID: d.SpaceID, ID: "A", Quote: "船"}}})
-	if pick.Intent != "select" || pick.SelectionID == "" || pick.DisplayMode != "inline" {
-		t.Fatal(pick)
-	}
-	scope := callCollab[selectionResult](t, s, "mu_confirm_selection", selectionInput{SelectionID: pick.SelectionID, IDs: []string{"A"}})
-	if len(scope.Options) != 1 || scope.Options[0].QuoteStart != 7 || scope.Options[0].Revision != updated.Revision {
-		t.Fatal(scope)
-	}
 }
 
 func TestSpacesHTTP(t *testing.T) {
@@ -107,7 +114,7 @@ func TestSpacesHTTP(t *testing.T) {
 	}
 }
 
-func TestSpaceCommentsAndPublish(t *testing.T) {
+func TestSpaceCommentHandoff(t *testing.T) {
 	n, _, s := collabServer(t)
 	original := "🌦\r\n桥\n码头"
 	d := callCollab[editResult](t, s, "mu_edit", editInput{Markdown: &original})
@@ -131,7 +138,10 @@ func TestSpaceCommentsAndPublish(t *testing.T) {
 		spaceVersion: c.spaceVersion, Body: "未交出的反馈", Quote: "码头", QuoteStart: 7,
 	})
 	v.Revision = next.Revision
-	reopen := editInput{SpaceID: v.SpaceID}
+	// A reader can send the edited document and one selected comment.
+	submitted := callCollab[editResult](t, s, "mu_space_save", spaceSaveInput{v, original + "。"})
+	v.Revision = submitted.Revision
+	reopen := editInput{SpaceID: v.SpaceID, Revision: v.Revision}
 	if r := callCollab[editResult](t, s, "mu_edit", reopen); len(r.Events) != 0 || r.Revision != v.Revision {
 		t.Fatal(r)
 	}
@@ -139,7 +149,7 @@ func TestSpaceCommentsAndPublish(t *testing.T) {
 	rejectSpace(t, s, "mu_edit", reopen)
 	reopen.Comments[0].Version = 1
 	selected := callCollab[editResult](t, s, "mu_edit", reopen)
-	if len(selected.Events) != 1 || selected.Events[0].Body != c.Body {
+	if selected.Markdown != original+"。" || len(selected.Events) != 1 || selected.Events[0].Body != c.Body {
 		t.Fatal(selected)
 	}
 	propose := reviewInput{SpaceID: d.SpaceID, Revision: v.Revision, Quote: "桥", Replacement: new("咖啡馆"), Summary: "改地点", Comments: reopen.Comments}
@@ -149,30 +159,11 @@ func TestSpaceCommentsAndPublish(t *testing.T) {
 		t.Fatal(acc)
 	}
 	doc := callCollab[editResult](t, s, "mu_space_read", spaceReadInput{SpaceID: d.SpaceID})
-	if len(doc.Events) != 3 || !doc.Events[0].Addressed || !doc.Events[1].OpenComment() || doc.Markdown != "🌦\r\n咖啡馆\n码头" {
+	if len(doc.Events) != 3 || !doc.Events[0].Addressed || !doc.Events[1].OpenComment() || doc.Markdown != "🌦\r\n咖啡馆\n码头。" {
 		t.Fatal(doc)
 	}
 	if m, err := n.manifest(); err != nil || len(m.EventRevisions)+len(m.Notes) != 0 {
 		t.Fatal(m, err)
-	}
-	pub := publishInput{v, "旅行/路线.md", true}
-	rejectSpace(t, s, "mu_space_publish", pub)
-	pub.Revision = acc.Revision
-	for _, path := range []string{"bad/nested/note.md", "../outside.md", "invalid.txt"} {
-		rejectSpace(t, s, "mu_space_publish", publishInput{pub.spaceVersion, path, true})
-	}
-	pub.Confirmed = false
-	rejectSpace(t, s, "mu_space_publish", pub)
-	pub.Confirmed = true
-	saved := callCollab[publishResult](t, s, "mu_space_publish", pub)
-	rejectSpace(t, s, "mu_space_publish", pub)
-	if saved.Path != pub.Path || saved.Revision == acc.Revision {
-		t.Fatal(saved)
-	}
-	callCollab[editResult](t, s, "mu_space_save", spaceSaveInput{pub.spaceVersion, "后续编辑"})
-	note := callCollab[timelineResult](t, s, "get_timeline", pathInput{pub.Path})
-	if note.Content != doc.Markdown || len(note.Events) != 0 || note.Revision != saved.Revision {
-		t.Fatal(note)
 	}
 }
 
@@ -221,46 +212,6 @@ func TestSpaceReviewConcurrencyAndScope(t *testing.T) {
 	}
 }
 
-func TestSpacePickerOnlyChecksChosenVersions(t *testing.T) {
-	_, _, s := collabServer(t)
-	const path = "notes.md"
-	base := callCollab[revisionResult](t, s, "mu_save", appSaveInput{Path: path, Content: "原文\n未选段落"})
-	c := callCollab[commentResult](t, s, "mu_comment", appCommentInput{Path: path, Revision: base.Revision, Body: "未交出的反馈", Quote: "原文", QuoteStart: 1})
-	ref := &collab.CommentRef{ID: c.Event.ID, Version: c.Event.Version}
-	d := callCollab[editResult](t, s, "mu_edit", editInput{Markdown: new("未公开的草稿")})
-	in := pickerInput{Prompt: "选范围", Multiple: true, RequireTarget: true, Options: []optionInput{
-		{ID: "draft", SpaceID: d.SpaceID}, {ID: "ref", Path: path, Comment: ref}, {ID: "passage", Path: path, Quote: "原文"},
-	}}
-	p := callCollab[pickerResult](t, s, "mu_select", in)
-	callCollab[editResult](t, s, "mu_space_save", spaceSaveInput{spaceVersion{d.SpaceID, d.Revision}, "新草稿"})
-	for _, fail := range []selectionInput{
-		{p.SelectionID, []string{"draft"}, "draft"}, {p.SelectionID, nil, ""}, {p.SelectionID, []string{"ref", "ref"}, "ref"},
-		{p.SelectionID, []string{"ref"}, "passage"}, {p.SelectionID, []string{"ref"}, ""}, {p.SelectionID, []string{"bad"}, "bad"},
-	} {
-		rejectSpace(t, s, "mu_confirm_selection", fail)
-	}
-	ok := selectionInput{p.SelectionID, []string{"passage", "ref"}, "passage"}
-	for range 2 {
-		got := callCollab[selectionResult](t, s, "mu_confirm_selection", ok)
-		if got.TargetID != "passage" || !reflect.DeepEqual(got.Options, []option{p.Options[2], p.Options[1]}) {
-			t.Fatal(got)
-		}
-	}
-	user := callCollab[eventList](t, s, "mu_activity", pathInput{path})
-	if len(user.Events) != 1 || !user.Events[0].OpenComment() {
-		t.Fatal(user)
-	}
-	callCollab[commentResult](t, s, "mu_comment", appCommentInput{Path: path, Revision: base.Revision, ID: c.Event.ID, Body: "新反馈", Quote: "原文", QuoteStart: 1})
-	rejectSpace(t, s, "mu_confirm_selection", ok)
-	rejectSpace(t, s, "mu_select", in)
-	in.Options = in.Options[2:]
-	in.Multiple, in.RequireTarget = false, false
-	single := callCollab[pickerResult](t, s, "mu_select", in)
-	rejectSpace(t, s, "mu_confirm_selection", selectionInput{single.SelectionID, []string{"passage"}, "passage"})
-	callCollab[revisionResult](t, s, "mu_save", appSaveInput{Path: path, Revision: base.Revision, Content: "新内容"})
-	rejectSpace(t, s, "mu_confirm_selection", selectionInput{single.SelectionID, []string{"passage"}, ""})
-}
-
 func TestSpacePersistsAcrossRestarts(t *testing.T) {
 	db := filepath.Join(t.TempDir(), "drafts.db")
 	open := func(path string) *Notebook {
@@ -291,7 +242,7 @@ func TestSpacePersistsAcrossRestarts(t *testing.T) {
 	}
 }
 
-func TestSpaceConcurrentSaves(t *testing.T) {
+func TestSpaceConcurrentSubmissions(t *testing.T) {
 	_, _, s := collabServer(t)
 	d := callCollab[editResult](t, s, "mu_edit", editInput{Markdown: new("旧稿")})
 	v := spaceVersion{d.SpaceID, d.Revision}
@@ -310,7 +261,7 @@ func TestSpaceConcurrentSaves(t *testing.T) {
 	}
 	wg.Wait()
 	if len(won) != 1 {
-		t.Fatalf("%d concurrent saves succeeded", len(won))
+		t.Fatalf("%d concurrent submissions succeeded", len(won))
 	}
 	got := callCollab[editResult](t, s, "mu_edit", editInput{SpaceID: d.SpaceID})
 	if got.Markdown != <-won {
@@ -342,7 +293,6 @@ func TestSpaceFallbacksAndInvalidSources(t *testing.T) {
 	d := callCollab[editResult](t, s, "mu_edit", editInput{Markdown: new("公开\n私密")})
 	call("mu_view", viewInput{previewInput: previewInput{Quote: "公开"}, SpaceID: d.SpaceID}, "公开")
 	call("mu_propose", reviewInput{SpaceID: d.SpaceID, Revision: d.Revision, Summary: "改写", Quote: "公开", Replacement: new("引用")}, "- 公开\n+ 引用")
-	call("mu_select", pickerInput{Prompt: "范围", Options: []optionInput{{SpaceID: d.SpaceID, ID: "a"}}}, "Choose one ID")
 	for _, in := range []map[string]any{
 		{}, {"markdown": "x", "space_id": d.SpaceID}, {"path": "x.md"}, {"space_id": "unknown"}, {"markdown": strings.Repeat("x", previewLimit+1)}, {"markdown": "x", "display_mode": "window"},
 	} {
@@ -352,9 +302,6 @@ func TestSpaceFallbacksAndInvalidSources(t *testing.T) {
 	rejectSpace(t, s, "mu_view", map[string]any{"space_id": d.SpaceID, "quote": "公开", "quote_start": 2})
 	rejectSpace(t, s, "mu_view", map[string]any{"space_id": d.SpaceID, "revision": "stale"})
 	rejectSpace(t, s, "mu_propose", reviewInput{SpaceID: d.SpaceID, Revision: d.Revision, Path: "x.md", Content: new("x"), Summary: "rewrite"})
-	rejectSpace(t, s, "mu_select", pickerInput{Prompt: "?", Options: []optionInput{{ID: "a", SpaceID: d.SpaceID}, {ID: "a", SpaceID: d.SpaceID}}})
-	rejectSpace(t, s, "mu_select", pickerInput{Prompt: "?", Options: []optionInput{{ID: "a", SpaceID: d.SpaceID, Quote: "公开", QuoteStart: 4}}})
-	rejectSpace(t, s, "mu_select", pickerInput{Prompt: "?", Options: []optionInput{{ID: "a", SpaceID: d.SpaceID, Revision: "old"}}})
 }
 
 func TestSpaceCardRetention(t *testing.T) {
@@ -376,9 +323,6 @@ func TestSpaceCardRetention(t *testing.T) {
 		for _, i := range []int{1, cardLimit} {
 			if err := recallCard(b, ids[i], &v); err != nil || v != i {
 				t.Errorf("missing current card %d: %d %v", i, v, err)
-			}
-			if err := recallCard(tx.Bucket(selections), ids[i], &v); err == nil {
-				t.Error("proposal accepted as a picker")
 			}
 		}
 		return nil

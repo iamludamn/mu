@@ -41,16 +41,18 @@ func addTool[In, Out any](s *mcp.Server, forward mcp.ToolHandler, tool *mcp.Tool
 	})
 }
 
+const choiceHint = "When the reader needs to choose a document, target or scope, use the host's Ask User capability. A choice does not authorize edits."
+
 func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, &mcp.ServerOptions{
-		Instructions: skillHint,
+		Instructions: skillHint + " " + choiceHint,
 		Capabilities: &mcp.ServerCapabilities{Extensions: map[string]any{skillsExtension: struct{}{}}},
 	})
 	addHTMLSkill(s)
 	n.addExport(s, forward)
 	n.addPreview(s, forward)
 	s.AddReceivingMiddleware(noteLinks(endpoint))
-	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
+	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook. " + choiceHint}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()
 		return nil, m.Notes, err
 	})

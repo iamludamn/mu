@@ -5,11 +5,13 @@ const path = require('node:path')
 
 module.exports = async function checkSpaces({mount, tools, agent, client, call}) {
   const uri = tools.find(t => t.name === 'preview_note')._meta.ui.resourceUri
-  for (const name of ['mu_view', 'mu_edit', 'mu_propose', 'mu_select', 'propose_edit']) {
+  for (const name of ['mu_view', 'mu_edit', 'mu_propose', 'propose_edit']) {
     assert.equal(tools.find(t => t.name === name)._meta.ui.resourceUri, uri)
   }
-  const internal = ['mu_space_read', 'mu_space_save', 'mu_space_comment', 'mu_space_publish',
-    'mu_apply_proposal', 'mu_confirm_selection']
+  for (const name of ['mu_select', 'mu_confirm_selection', 'mu_space_publish']) {
+    assert.ok(!tools.some(t => t.name === name), name + ' must not be advertised')
+  }
+  const internal = ['mu_space_read', 'mu_space_save', 'mu_space_comment', 'mu_apply_proposal']
   for (const name of internal) assert.deepEqual(tools.find(t => t.name === name)._meta.ui.visibility, ['app'])
 
   const requests = [], cards = []
@@ -56,29 +58,67 @@ module.exports = async function checkSpaces({mount, tools, agent, client, call})
     const body = edit.app.locator('.mu-space-editor .cm-content[contenteditable=true]')
     await body.locator('.mu-md-strong').selectText()
     await edit.page.keyboard.insertText('木桥')
+    await edit.page.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s')
     await edit.button('收起').click()
     await edit.mode('inline')
     await edit.replay()
     await edit.capture('space-edit')
     await body.getByText('木桥', {exact:false}).first().waitFor()
-    assert.equal(forwarded('mu_space_save').length, 0, 'typing, blur and collapse must not trigger approval')
-    await edit.button('同步草稿').click()
-    await edit.button('同步草稿').waitFor({state:'hidden'})
+    assert.equal(forwarded('mu_space_save').length, 0, 'typing, Cmd/Ctrl+S and collapse must not write')
+    const send = edit.button('发送给 Agent')
+    const copy = edit.app.getByRole('textbox', {name:'手动复制内容'})
+    const expected = markdown.replace('石桥','木桥')
+    const attempts = () => edit.page.evaluate(() => window.messages.length)
+    assert.equal(await attempts(), 0)
+    const noSave = async () => assert.equal(await edit.app.getByRole('button', {
+      name:/同步草稿|保存到 Mu|新建笔记|重新同步/, includeHidden:true,
+    }).count(), 0)
+    await noSave()
+
+    // Reject the write before forwarding it. The editor must neither send
+    // the old version nor require a separate save before the next attempt.
+    await edit.page.evaluate(() => {
+      const forward = window.callMu
+      window.callMu = request => {
+        if (request.name !== 'mu_space_save') return forward(request)
+        window.callMu = forward
+        return {isError:true, content:[{type:'text',text:'Permission denied'}]}
+      }
+    })
+    await send.click()
+    await edit.app.getByRole('alert').filter({hasText:'未能提交正文'}).waitFor()
+    assert.ok((await copy.inputValue()).includes('木桥'))
+    assert.match(await body.innerText(), /木桥/)
+    assert.equal(await attempts(), 0)
+    assert.equal((await nextTurn('mu_edit', {space_id:spaceId})).structuredContent.markdown, markdown)
+
+    // The host may accept the write but decline the user message. A retry
+    // should send that version exactly once, without another write.
+    await edit.page.evaluate(() => { window.failMessage = true })
+    await send.click()
+    await edit.app.getByRole('alert').filter({hasText:'未确认发送'}).waitFor()
+    assert.ok((await copy.inputValue()).includes('木桥'))
+    assert.equal(await attempts(), 1)
+    assert.match(await body.innerText(), /木桥/)
+    assert.equal(await edit.app.getByText('已发送给 Agent').count(), 0)
+    assert.deepEqual(await edit.page.evaluate(() => [!!window.reply, !!window.decision]), [false,false])
+    await edit.page.evaluate(() => { window.failMessage = false; window.delayMessage = 50 })
+    await send.evaluate(el => { el.click(); el.click() })
+    await edit.app.getByText('已发送给 Agent').waitFor()
+    await noSave()
+    assert.equal(await attempts(), 2)
     assert.equal(forwarded('mu_space_save').length, 1)
-    await edit.button('交给 Agent').click()
-    await edit.page.waitForFunction(() => window.messages.length === 1)
-    const reply = await edit.page.evaluate(() => window.messages[0])
+    const reply = await edit.page.evaluate(() => window.reply)
     assert.ok(!reply.includes('未公开的附录'))
     const shared = JSON.parse(reply.split('\n').at(-1))
     assert.equal(shared.space_id, spaceId)
     assert.notEqual(shared.revision, revision)
     const fresh = (await nextTurn('mu_edit', shared)).structuredContent
-    assert.equal(fresh.markdown, markdown.replace('石桥','木桥'))
+    assert.equal(fresh.markdown, expected)
     assert.equal(fresh.revision, shared.revision)
     await rejected('mu_space_save', {spaceId, revision, markdown:'过时的编辑'})
-    await rejected('mu_space_publish', {spaceId, revision:fresh.revision, path:'未确认.md', confirmed:false})
     assert.deepEqual(await notes(), initial)
-    console.log('Independent stdio turn read the edited draft, stale and unconfirmed writes rejected')
+    console.log('Send retry, independent stdio readback and stale write rejection passed')
 
     const context = {space_id:spaceId, revision:fresh.revision, quote:'木桥'}
     const excerpt = await nextTurn('mu_view', {...context,display_mode:'pip'})
@@ -123,66 +163,31 @@ module.exports = async function checkSpaces({mount, tools, agent, client, call})
     await review.replay()
     await rejected('mu_apply_proposal', {proposalId, confirmed:true})
     assert.equal(forwarded('mu_apply_proposal').length, 1)
-    const latest = (await nextTurn('mu_edit', {space_id:spaceId})).structuredContent
+    const refreshed = await nextTurn('mu_edit', {space_id:spaceId})
+    const latest = refreshed.structuredContent
     assert.equal(latest.markdown, fresh.markdown.replace('木桥','老街'))
     await body.getByText('老街', {exact:false}).first().waitFor({timeout:12000})
     assert.deepEqual(await notes(), initial)
     await review.page.close()
     console.log('Read-only excerpt, retained feedback, single confirmed change and live editor refresh passed')
 
-    const saved = '散步定稿.md'
-    await edit.button('保存到 Mu').click()
-    await edit.app.getByRole('textbox', {name:'新笔记路径'}).fill('散步定稿')
-    assert.equal(forwarded('mu_space_publish').length, 0)
-    await edit.button('新建笔记').click()
-    await edit.app.getByText(saved, {exact:false}).first().waitFor()
-    assert.equal(forwarded('mu_space_publish').length, 1)
-    const read = async () => (await nextTurn('read_note', {path:saved})).structuredContent
-    assert.equal((await read()).content, latest.markdown)
-    await rejected('mu_space_publish', {spaceId, revision:latest.revision, path:saved, confirmed:true})
-
-    const choices = await nextTurn('mu_select', {
-      prompt:'安排参考顺序', multiple:true, require_target:true, options:[
-        {id:'first', label:'正式笔记', path:saved},
-        {id:'second', label:'路线草稿', space_id:spaceId},
-        {id:'third', label:'<img src=x onerror=alert(1)>', path:saved, quote:'未公开的附录'},
-      ],
-    })
-    const choose = async picker => {
-      const rows = picker.app.locator('.mu-picker-row')
-      assert.equal(await rows.locator('img,script').count(), 0)
-      await rows.nth(0).getByRole('checkbox').check()
-      await rows.nth(1).getByRole('checkbox').check()
-      assert.ok(await picker.app.locator('.mu-picker-confirm').isDisabled())
-      await rows.nth(1).locator('.mu-picker-target').click()
+    // Without either capability, offer editable text for a manual handoff.
+    // Context updates cannot substitute for an explicit user message.
+    for (const caps of [{serverTools:{}}, {message:{text:{}}}]) {
+      const limited = await open(refreshed, {...caps, updateModelContext:{text:{}}}, ['inline'])
+      const text = limited.app.locator('.mu-space-editor .cm-content[contenteditable=true]')
+      await text.locator('.mu-md-strong').selectText()
+      await limited.page.keyboard.insertText('手动交接')
+      await limited.button('发送给 Agent').click()
+      const manual = await limited.app.getByRole('textbox', {name:'手动复制内容'}).inputValue()
+      assert.equal(JSON.parse(manual.split('\n').at(-1)).markdown, latest.markdown.replace('老街','手动交接'))
+      assert.match(await text.innerText(), /手动交接/)
+      assert.deepEqual(await limited.page.evaluate(() => [window.messages, !!window.decision]), [[],false])
+      await limited.page.close()
     }
-    const picker = await open(choices)
-    await choose(picker)
-    await picker.app.locator('.mu-picker-order').click()
-    await picker.button('上移 路线草稿').click()
-    await picker.replay()
-    await picker.button('展开').click()
-    await picker.mode('fullscreen')
-    await picker.button('收起').click()
-    await picker.capture('space-select')
-    await picker.button('确认选择').click()
-    await picker.app.getByText('已发送所选范围', {exact:false}).waitFor()
-    const messages = await picker.page.evaluate(() => window.messages)
-    assert.equal(messages.length, 1)
-    assert.ok(!messages[0].includes('未公开的附录'))
-    const selected = JSON.parse(messages[0].split('\n').at(-1))
-    assert.deepEqual(selected.options.map(item => item.id), ['second','first'])
-    assert.equal(selected.targetId, 'second')
-    const limited = await open(choices, {updateModelContext:{text:{}}}, ['inline'])
-    await choose(limited)
-    await limited.button('生成选择文本').click()
-    const manual = await limited.app.locator('.mu-picker textarea').inputValue()
-    assert.ok(manual.includes('版本尚未校验') && !manual.includes('未公开的附录'))
-    assert.deepEqual(await limited.page.evaluate(() => [window.messages, !!window.decision]), [[],false])
-    assert.equal(forwarded('mu_confirm_selection').length, 1)
-    assert.equal((await read()).content, latest.markdown)
-    assert.deepEqual(Object.keys(await notes()).sort(), [...Object.keys(initial),saved].sort())
-    console.log('Explicit new-note save, picker ordering, target, privacy and manual fallback passed')
+    assert.equal(forwarded('mu_space_save').length, 1)
+    assert.deepEqual(await notes(), initial)
+    console.log('Manual handoff without host messages or tools leaves the notebook unchanged')
 
     // Force a genuine conflict by holding the editor's request at the host
     // until a second connection has changed the same revision.
@@ -198,7 +203,7 @@ module.exports = async function checkSpaces({mount, tools, agent, client, call})
     })
     await body.locator('.mu-md-strong').selectText()
     await edit.page.keyboard.insertText('本地起点')
-    await edit.page.keyboard.press(process.platform === 'darwin' ? 'Meta+s' : 'Control+s')
+    await send.click()
     await edit.page.waitForFunction(() => !!window.releaseSave)
     await nextTurn('mu_space_save', {spaceId, revision:latest.revision, markdown:'另一张卡片'})
     await edit.page.evaluate(() => window.releaseSave())
@@ -206,8 +211,9 @@ module.exports = async function checkSpaces({mount, tools, agent, client, call})
     await edit.replay()
     assert.match(await body.innerText(), /本地起点/)
     assert.equal((await nextTurn('mu_edit', {space_id:spaceId})).structuredContent.markdown, '另一张卡片')
-    assert.equal((await read()).content, latest.markdown)
-    console.log('Conflicting local text, remote draft and published note all preserved')
+    assert.equal(await attempts(), 2)
+    assert.deepEqual(await notes(), initial)
+    console.log('Conflict preserved local text and the remote version without sending')
 
     const mixed = '雨后散步，梧桐、鸢尾与龘。'
     const sample = await nextTurn('mu_view', {markdown:mixed + '\n\n![x](https://example.invalid/track)', display_mode:'pip'})
@@ -217,6 +223,7 @@ module.exports = async function checkSpaces({mount, tools, agent, client, call})
     assert.equal(await fallback.app.locator('.mu-reference img, .mu-reference script').count(), 0)
     assert.ok(await fallback.button('画中画').isHidden())
     await fallback.capture('space-fonts')
+    await require('./test-chat-diff.cjs')({mount, call, client})
   } catch (error) {
     if (process.env.MU_TRACE) for (const [index, page] of cards.entries()) {
       if (!page.isClosed()) await page.screenshot({path:path.join(process.env.MU_TRACE, 'space-failure-'+index+'.png')})

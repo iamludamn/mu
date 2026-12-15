@@ -12,7 +12,7 @@ import (
 
 type reviewInput struct {
 	DisplayMode string              `json:"display_mode,omitempty"`
-	SpaceID     string              `json:"space_id,omitempty" jsonschema:"Temporary document from mu_edit. Omit path."`
+	SpaceID     string              `json:"space_id,omitempty" jsonschema:"Chat document from mu_edit. Omit path."`
 	Path        string              `json:"path,omitempty" jsonschema:"Existing note path or share URL. Omit space_id."`
 	Revision    string              `json:"revision" jsonschema:"Exact current revision from mu_view, mu_edit or read_note."`
 	Summary     string              `json:"summary" jsonschema:"Short explanation for the reader, up to 60 characters."`
@@ -36,7 +36,7 @@ type applyInput struct {
 }
 
 func (n *Notebook) addReview(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Meta) {
-	addTool(s, forward, spaceTool("mu_propose", "Ask the reader to review one change to a note (path) or temporary draft (space_id). Prefer one quote + replacement per independent passage. Use content only for whole-document review. Nothing is applied until the reader accepts. Wait for an explicit decision. Never call write_note or settle_comments automatically.", meta),
+	addTool(s, forward, spaceTool("mu_propose", "Ask the reader to review one change to a note (path) or chat document (space_id). Prefer one quote + replacement per independent passage. Use content only for whole-document review. Nothing is applied until the reader accepts. Wait for an explicit decision. Never call write_note or settle_comments automatically.", meta),
 		func(_ context.Context, _ *mcp.CallToolRequest, in reviewInput) (*mcp.CallToolResult, reviewResult, error) {
 			var out reviewResult
 			mode, err := newCard("propose", in.DisplayMode)
@@ -45,7 +45,7 @@ func (n *Notebook) addReview(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 			}
 			out.card, out.SpaceID = mode, in.SpaceID
 			err = n.db.Update(func(tx *bolt.Tx) error {
-				doc, err := source(tx, in.Path, in.SpaceID, in.Revision, true, len(in.Comments) > 0)
+				doc, err := source(tx, in.Path, in.SpaceID, in.Revision, len(in.Comments) > 0)
 				if err != nil {
 					return err
 				}
@@ -57,7 +57,7 @@ func (n *Notebook) addReview(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Me
 					return err
 				}
 				if in.SpaceID != "" && len(doc.Markdown)-len(out.Before)+len(out.After) > previewLimit {
-					return errors.New("draft would exceed 128 KiB")
+					return errors.New("chat document would exceed 128 KiB")
 				}
 				out.ProposalID, err = rememberCard(tx.Bucket(reviews), out)
 				return err

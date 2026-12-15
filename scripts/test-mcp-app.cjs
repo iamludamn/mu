@@ -78,8 +78,17 @@ async function main() {
         frame.srcdoc = resource
       }, {resource, result})
       const app = page.frameLocator('iframe')
-      await app.getByRole('heading', {name:'下雨天的散步指南'}).waitFor()
-      assert.equal(await app.locator('table tr').count(), 4)
+      const body = app.locator('.mu-workspace > .mu-sheet > .mu-editor-parent .cm-content')
+      await body.locator('.mu-md-h1').waitFor()
+      assert.equal(await body.locator('.mu-md-h1').innerText(), '下雨天的散步指南')
+      assert.equal(await body.locator('.mu-table-row:not(.mu-table-separator)').count(), 4)
+      assert.equal(await body.getAttribute('contenteditable'), 'false')
+      await body.evaluate(async el => {
+        const doc = el.ownerDocument
+        await doc.fonts.ready
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      })
+      assert.equal(await body.evaluate(el => Array.from(el.ownerDocument.fonts).filter(f => f.family.includes('Mu Han') && f.status === 'loaded').length), 2)
       const trace = process.env.MU_TRACE
       if (trace) {
         await fs.writeFile(path.join(trace,'result.json'), JSON.stringify(result))
@@ -87,34 +96,41 @@ async function main() {
         await fs.writeFile(path.join(trace,'bridge.js'), outputFiles[0].text)
         await page.locator('iframe').screenshot({path:path.join(trace, 'preview.png')})
       }
-      await app.getByRole('button',{name:'源码'}).click()
-      assert.equal(await app.locator('pre').innerText(), markdown)
-      await app.getByRole('button',{name:'预览'}).click()
-      await app.locator('article strong, article .mu-md-strong').first().selectText()
+      await body.locator('.mu-md-strong').first().selectText()
       await app.getByRole('button',{name:'请 AI 解释选段'}).click()
       await page.waitForFunction(() => window.reply)
       const text = await page.evaluate(() => window.reply)
       assert.ok(text.includes('梧桐树下') && !text.includes('咖啡馆'))
-      console.log('Source, preview, selection and ui/message passed')
+      console.log('Mu editor, fonts, selection and ui/message passed')
       await page.setViewportSize({width:340,height:760})
       await page.evaluate(() => window.bridge.setHostContext({theme:'dark'}))
-      await app.locator('html[data-theme=dark]').waitFor()
+      await body.locator('.mu-table-head').waitFor()
       assert.ok(await app.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth))
-      const block = '```mu-html height=90\n<p>静态预览</p><script>alert(1)</script>\n```'
-      await page.evaluate(markdown => window.bridge.sendToolResult({
+      const render = markdown => page.evaluate(markdown => window.bridge.sendToolResult({
         structuredContent:{markdown}, content:[{type:'text',text:markdown}],
-      }), block)
-      const diagram = app.frameLocator('article iframe')
+      }), markdown)
+      await render('- [ ] [散步](https://example.invalid/)\n\n' + '沿着河岸走。\n\n'.repeat(200))
+      assert.ok(await body.locator('.mu-md-task').isDisabled())
+      assert.equal(await body.locator('.mu-link-target').innerText(), '散步')
+      assert.equal(await body.locator('a').count(), 0)
+      const scroller = app.locator('.cm-scroller')
+      assert.ok(await scroller.evaluate(el => el.scrollHeight > el.clientHeight))
+      await scroller.evaluate(el => { el.scrollTop = el.scrollHeight })
+      await render('```mu-html height=90\n<p>静态预览</p><script>alert(1)</script>\n```')
+      const diagram = app.frameLocator('.mu-html-preview iframe')
       await diagram.getByText('静态预览').waitFor()
       assert.equal(await diagram.locator('script').count(), 0)
-      const unsafe = '</script><script>window.ran=true</script>\n\n![x](https://example.invalid/track)'
-      await page.evaluate(markdown => window.bridge.sendToolResult({
-        structuredContent:{markdown}, content:[{type:'text',text:markdown}],
-      }), unsafe)
-      await app.getByText('图片不可用', {exact:false}).waitFor()
-      assert.equal(await app.locator('article script, article img').count(), 0)
+      await app.getByRole('button',{name:'View HTML source'}).click()
+      await body.locator('.mu-html-source').waitFor()
+      await app.getByRole('button',{name:'Preview HTML'}).click()
+      await diagram.getByText('静态预览').waitFor()
+      await render('</script><script>window.ran=true</script>\n\n![x](https://example.invalid/track)\n\n![y](test.png)')
+      await body.getByText('window.ran=true', {exact:false}).waitFor()
+      assert.equal(await app.locator('.cm-content script, .cm-content img').count(), 0)
+      await page.waitForFunction(() => document.querySelector('iframe').clientHeight < 360)
+      assert.equal(await scroller.evaluate(el => el.scrollTop), 0)
       assert.deepEqual(errors, [])
-      console.log('Mobile width, dark theme and untrusted Markdown passed')
+      console.log('Narrow sheet, Mu HTML source toggle and untrusted Markdown passed')
     } finally { await browser.close() }
   } finally { await fs.rm(home, {recursive:true, force:true}) }
 }

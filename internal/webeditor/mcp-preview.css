@@ -1,34 +1,5 @@
-:root {
-  color-scheme: light dark;
-  --mu-ink: var(--color-text-primary, light-dark(#232529, #f1f2f4));
-  --mu-muted: var(--color-text-secondary, light-dark(#676f79, #b7bfc8));
-  --mu-line: var(--color-border-tertiary, light-dark(#e3e5e8, #3d434b));
-  --mu-soft: var(--color-background-secondary, light-dark(#f2f4f7, #292f38));
-  --mu-focus: var(--color-text-info, light-dark(#2562aa, #91baff));
-}
-* { box-sizing: border-box }
-[hidden] { display: none !important }
-body { margin: 0; color: var(--mu-ink); font: 15px/1.7 var(--font-sans, system-ui, sans-serif) }
-header, footer { display: flex; align-items: center; gap: 12px; color: var(--mu-muted); font-size: 12px; padding: 9px 12px }
-header { border-bottom: 1px solid var(--mu-line) }
-header strong { color: var(--mu-ink); font-size: 18px; letter-spacing: -.7px }
-#name { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
-nav { margin-left: auto; display: flex; flex-shrink: 0 }
-button { color: inherit; font: inherit; padding: 4px 10px; background: transparent; border: 0; border-radius: 6px; cursor: pointer }
-button:hover, button[aria-pressed=true] { background: var(--mu-soft); color: var(--mu-ink) }
-main { max-height: 560px; overflow: auto; padding: 18px clamp(12px, 3vw, 24px) }
-article, pre { margin: auto; max-width: 696px }
-pre { font: 13px/1.65 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
-article .mu-review-block > * + * { margin-top: .85em }
-article .mu-review-block > h2:not(:first-child) { margin-top: 1.25em }
-.mu-review-block h1 { font-size: 23px; letter-spacing: -.5px; line-height: 1.4 }
-.mu-review-block h2 { font-size: 18px }
-.mu-review-block .mu-quote-prose { text-align: left; font: inherit; border: 0; border-left: 3px solid var(--mu-focus) }
-.mu-review-block img { max-width: 100% }
-.mu-review-block .mu-table-cell { padding: 7px 12px }
-.mu-review-block tr:first-child { background: var(--mu-soft) }
-.mu-review-block .mu-review-task { padding-block: 2px }
-[data-theme=dark] .mu-review-block { --mu-code-key: #ffb7cd; --mu-code-type: #fad1a6; --mu-code-string: #b7dd95; --mu-code-var: #ffd196 }
-footer { border-top: 1px solid var(--mu-line); justify-content: space-between; min-height: 46px }
-#ask { color: var(--mu-focus); font-weight: 550 }
-#ask:disabled { opacity: .5; cursor: default }
+/* Let the Apps host measure a short sheet and scroll long notes in Mu. */
+body { margin: 0 }
+main.mu-app, main .mu-sheet { position: relative; inset: auto }
+main .mu-workspace { height: auto; padding: var(--sheet-inset) }
+main .mu-editor-parent > .cm-editor { height: auto; max-height: 640px }

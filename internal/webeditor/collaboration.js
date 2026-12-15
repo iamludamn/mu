@@ -79,6 +79,28 @@ function dialog(parent, label) {
   return el
 }
 
+export function positionSelectionAction(root, view, node, blockButton) {
+  const {from, to} = view.state.selection.main
+  const bounds = view.scrollDOM.getBoundingClientRect()
+  const column = view.contentDOM.getBoundingClientRect()
+  const scale = parseFloat(getComputedStyle(root).getPropertyValue('--mu-zoom')) || 1
+  const button = blockButton?.getBoundingClientRect()
+  const starts = button ?? view.coordsAtPos(from), ends = button ?? view.coordsAtPos(to)
+  const visible = r => r && r.bottom > bounds.top && r.top < bounds.bottom
+  const first = visible(starts) ? starts : ends
+  if (!visible(first)) return false
+  const center = visible(ends) && first.top === ends.top ? (first.left + ends.left) / 2 : first.left
+  node.style.maxWidth = column.width / scale + 'px'
+  const {width, height} = node.getBoundingClientRect()
+  const gap = 5 * scale
+  const frame = blockButton?.parentElement?.querySelector('iframe')
+  const top = (frame?.getBoundingClientRect().top ?? first.top) - height - gap
+  node.style.left = Math.max(column.left, Math.min(center - width / 2, column.right - width)) / scale + 'px'
+  node.style.top = (top >= bounds.top + 2 * scale ? top :
+    Math.min(first.bottom + gap, bounds.bottom - height - 2 * scale)) / scale + 'px'
+  return true
+}
+
 export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawText, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread }) {
   const root = editorParent.closest('.mu-app')
   const panel = tag('aside', null, 'mu-timeline')
@@ -108,25 +130,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
   function positionComment(node) {
     const view = editor()
     if (!view || view.composing || review || (!blockButton && view.state.selection.main.empty)) return false
-    const {from, to} = view.state.selection.main
-    const bounds = view.scrollDOM.getBoundingClientRect()
-    const column = view.contentDOM.getBoundingClientRect()
-    const scale = parseFloat(getComputedStyle(root).getPropertyValue('--mu-zoom')) || 1
-    const button = blockButton?.getBoundingClientRect()
-    const starts = button ?? view.coordsAtPos(from), ends = button ?? view.coordsAtPos(to)
-    const visible = r => r && r.bottom > bounds.top && r.top < bounds.bottom
-    const first = visible(starts) ? starts : ends
-    if (!visible(first)) return false
-    const center = visible(ends) && first.top === ends.top ? (first.left + ends.left) / 2 : first.left
-    node.style.maxWidth = column.width / scale + 'px'
-    const {width, height} = node.getBoundingClientRect()
-    const gap = 5 * scale
-    const frame = blockButton?.parentElement?.querySelector('iframe')
-    const top = (frame?.getBoundingClientRect().top ?? first.top) - height - gap
-    node.style.left = Math.max(column.left, Math.min(center - width / 2, column.right - width)) / scale + 'px'
-    node.style.top = (top >= bounds.top + 2 * scale ? top :
-      Math.min(first.bottom + gap, bounds.bottom - height - 2 * scale)) / scale + 'px'
-    return true
+    return positionSelectionAction(root, view, node, blockButton)
   }
 
   function positionTrigger() {

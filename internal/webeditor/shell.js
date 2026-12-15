@@ -1,4 +1,4 @@
-import "./shell.css";
+import {createNoteSheet} from "./note-sheet.js";
 import {downloadFile} from "./browser-markdown.js";
 import {actionButton, browserButton, duplicateTitles, icon, node, noteTitle, shortcut} from "./controls.js";
 import {dateInfo, parentFolder} from "./library-model.js";
@@ -8,7 +8,7 @@ const sounds = ["Off", "Thocky", "Creamy", "Tactile"];
 const zoomFactors = [.75, .8, .9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 
 export function createShell(root, actions) {
-  root.classList.add("mu-app");
+  const {workspace, sheet, editorParent} = createNoteSheet(root);
   let model = { home: true, allEntries: [], session: {} };
   let popup = null;
   let modal = null;
@@ -34,14 +34,11 @@ export function createShell(root, actions) {
   const libraryView = createLibrary({actions, run, menu, pathForm, settingsMenu});
   const library = libraryView.element;
 
-  const workspace = node("section", "mu-workspace");
   const outline = node("aside", "mu-outline");
   outline.setAttribute("aria-label", "Outline sidebar");
   const outlineTop = node("div", "mu-outline-top mu-drag");
   const outlineList = node("nav", "mu-outline-list");
   outline.append(outlineTop, node("h2", "", "Outline"), outlineList);
-  const sheet = node("section", "mu-sheet");
-  sheet.setAttribute("aria-label", "Note sheet");
   const nav = node("nav", "mu-note-nav mu-drag");
   const back = actionButton("Back to library", "back", () => run("home"));
   back.classList.add("mu-to-library");
@@ -92,14 +89,14 @@ export function createShell(root, actions) {
   conflictText.setAttribute("role", "alert");
   conflict.append(conflictText, actionButton("Save as", null, () => pathForm("saveCopy", model.current)),
     actionButton("Discard changes", null, confirmDiscard), actionButton("Retry", null, () => run("retry")));
-  const editorParent = node("div", "mu-editor-parent");
   const rail = actionButton("Toggle outline sidebar", null, toggleOutline);
   rail.className = "mu-outline-toggle"; rail.replaceChildren();
   const edge = actionButton("Close outline", null, toggleOutline);
   edge.className = "mu-outline-scrim"; edge.replaceChildren();
   const backEdge = node("div", "mu-back-edge");
   swipe(backEdge, 64, delta => { if (delta > 0) run("home"); });
-  sheet.append(nav, conflict, editorParent, edge, backEdge, rail);
+  sheet.prepend(nav, conflict);
+  sheet.append(edge, backEdge, rail);
   const timelineParent = node("aside", "mu-timeline-parent");
   timelineParent.setAttribute("aria-label", "事件流");
   const closeTimeline = actionButton("关闭事件流", null, () => run("toggleCollab"));
@@ -131,9 +128,10 @@ export function createShell(root, actions) {
   }
   timelineEdge.addEventListener("pointerup", releaseEdge);
   timelineEdge.addEventListener("lostpointercapture", releaseEdge);
-  workspace.append(outline, sheet, closeTimeline, timelineParent, timelineEdge);
+  workspace.prepend(outline);
+  workspace.append(closeTimeline, timelineParent, timelineEdge);
   library.prepend(banner);
-  root.replaceChildren(library, workspace);
+  root.prepend(library);
   const importPicker = node("input");
   if (actions.importMarkdown) {
     importPicker.type = "file";

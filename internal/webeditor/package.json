@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:preview": "esbuild mcp-preview.js --pure:console.debug --bundle --minify --format=iife --target=es2022 --legal-comments=inline --outfile=../backend/preview/app.js",
+    "build:preview": "node build-preview.mjs",
     "build:render": "esbuild ../render/client/export.js --bundle --minify --format=iife --target=es2022 --legal-comments=inline --outfile=../render/client/bundle.js",
     "build": "esbuild app.js --bundle --minify --format=esm --target=es2022 --loader:.svg=dataurl --external:./fonts/* --outfile=../webhost/assets/client/app.js"
   },
@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
-    "esbuild": "0.28.2"
+    "esbuild": "0.28.2",
+    "subset-font": "2.10.0"
   }
 }

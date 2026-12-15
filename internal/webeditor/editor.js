@@ -175,30 +175,42 @@ export class NoteEditor {
     this.endings = new LineEndings(raw);
     this.pastes = new Set();
     this.hooks = hooks;
+    const {readOnly = false} = hooks;
     const caret = /^#\s/.test(raw) ? 2 : 0;
     this.view = new EditorView({parent, state: EditorState.create({
       doc: raw, selection: {anchor: caret},
       extensions: [
         EditorView.contentAttributes.of({'aria-label': 'Note body', spellcheck: 'false'}),
-        EditorView.lineWrapping, history(), drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
-        ViewPlugin.define(view => this.outline = new Outline(view, rows => hooks.outlineChanged(this, rows))),
+        readOnly ? [
+          EditorState.readOnly.of(true), EditorView.editable.of(false),
+          EditorView.contentAttributes.of({tabindex:'0', 'aria-readonly':'true'}),
+          EditorState.changeFilter.of(() => false),
+        ] : history(),
+        EditorView.lineWrapping, drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
         windowCaret, textSelection, placeholder('Write your first line…'),
         markdownExtensions({
-          openLink: hooks.openLink, resolveImage: ref => imageURL(this.path, ref),
+          readOnly, openLink: hooks.openLink,
+          resolveImage: ref => {
+            const src = imageURL(this.path, ref);
+            return !readOnly || /^data:/i.test(src) ? src : '';
+          },
           openImage: hooks.openImage,
         }),
-        keymap.of([...historyKeymap, ...defaultKeymap]),
-        EditorView.domEventHandlers({paste: event => this.paste(event)}),
-        ViewPlugin.define(view => listenForKeySounds(view.contentDOM, kind => playSound(hooks.sound(), kind))),
-        EditorView.updateListener.of(update => {
-          if (!update.docChanged || update.transactions.some(tr => tr.annotation(Transaction.remote))) return;
-          this.endings.apply(update);
-          for (const marker of this.pastes) {
-            marker.from = update.changes.mapPos(marker.from, -1);
-            marker.to = update.changes.mapPos(marker.to, marker.empty ? -1 : 1);
-          }
-          hooks.changed(this);
-        }),
+        readOnly ? [] : [
+          ViewPlugin.define(view => this.outline = new Outline(view, rows => hooks.outlineChanged(this, rows))),
+          keymap.of([...historyKeymap, ...defaultKeymap]),
+          EditorView.domEventHandlers({paste: event => this.paste(event)}),
+          ViewPlugin.define(view => listenForKeySounds(view.contentDOM, kind => playSound(hooks.sound(), kind))),
+          EditorView.updateListener.of(update => {
+            if (!update.docChanged || update.transactions.some(tr => tr.annotation(Transaction.remote))) return;
+            this.endings.apply(update);
+            for (const marker of this.pastes) {
+              marker.from = update.changes.mapPos(marker.from, -1);
+              marker.to = update.changes.mapPos(marker.to, marker.empty ? -1 : 1);
+            }
+            hooks.changed(this);
+          }),
+        ],
       ],
     })});
     this.clean = this.view.state.doc;

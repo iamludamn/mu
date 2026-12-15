@@ -18,7 +18,7 @@ const esbuild = fromEditor('esbuild')
 async function connect(home, client, server) {
   const config = path.join(home, process.platform === 'darwin' ? 'Library/Application Support' : '.config', 'Mu')
   await fs.mkdir(config, {recursive:true})
-  await fs.writeFile(path.join(config, 'sync.json'), JSON.stringify({directory:home, server}))
+  await fs.writeFile(path.join(config, 'sync.json'), JSON.stringify({directory:path.join(home,'notes'), server}))
   await fs.writeFile(path.join(config, 'sync.token'), 'offline-test', {mode:0o600})
   await client.connect(new StdioClientTransport({
     command:process.argv[3] || path.resolve(__dirname, '../bin/mdnote'), args:['-mcp'],
@@ -43,6 +43,37 @@ async function preview(home, markdown) {
     console.log(tool.name, uri, resource.mimeType, Buffer.byteLength(resource.text), 'bytes')
     return {resource:resource.text, result}
   } finally { await client.close() }
+}
+
+// Two separate surfaces. Use a real web workspace on the same temporary
+// sync target, without giving either iframe the other surface's URL.
+async function checkReader(home, page, app, name, original, button) {
+  const folder = path.join(home, 'notes')
+  await fs.mkdir(path.dirname(path.join(folder, name)), {recursive:true})
+  await fs.writeFile(path.join(folder, name), original)
+  const reader = await page.context().browser().newPage()
+  const helper = spawn(process.argv[3] || path.resolve(__dirname, '../bin/mdnote'), ['-web','-dir',folder],
+    {env:{HOME:home, XDG_CONFIG_HOME:path.join(home, '.config')}, stdio:['ignore','pipe','pipe']})
+  try {
+    const [url] = await Promise.race([once(helper.stdout,'data'), once(helper,'exit').then(() => {throw Error('workspace stopped')})])
+    const waiting = reader.waitForRequest(r => r.method() === 'POST' && r.postDataJSON()?.Op === 'workspace.reveal', {timeout:8000})
+    await reader.goto(url.toString().trim() + '#note=' + encodeURIComponent(name))
+    await waiting
+    const editor = reader.locator('.mu-sheet .cm-content')
+    await editor.waitFor()
+    const position = () => editor.evaluate(el => el.ownerDocument.getSelection().anchorOffset)
+    const start = await position()
+    await button('定位原文').click()
+    await reader.locator('.mu-comment-located').first().waitFor({timeout:4000})
+    await app.getByText('已定位',{exact:true}).waitFor()
+    assert.equal(await position(), start)
+    assert.equal(await page.evaluate(() => window.mode),'inline')
+    if (process.env.MU_TRACE) await reader.screenshot({path:path.join(process.env.MU_TRACE,'web.png')})
+    console.log('Web reader located the citation without changing selection or expanding chat')
+  } finally {
+    await reader.close()
+    helper.kill()
+  }
 }
 
 // Start a real, temporary sync target. The UI can write only through the
@@ -72,13 +103,13 @@ async function checkReview(home, page, app, original) {
     }
     const writes = [], manual = []
     const tools = (await client.listTools()).tools
-    for (const name of ['mu_activity','mu_comment','mu_save']) {
+    for (const name of ['mu_activity','mu_comment','mu_save','mu_accept_edit','mu_reveal_quote']) {
       assert.deepEqual(tools.find(t => t.name === name)._meta.ui.visibility, ['app'])
     }
     await page.exposeFunction('callMu', async request => {
       if (request.name === 'mu_save') manual.push(request.arguments)
-      if (['read_note', 'mu_activity', 'mu_comment', 'mu_save'].includes(request.name)) return client.callTool(request)
-      assert.equal(request.name, 'write_note')
+      if (['read_note', 'mu_reveal_quote', 'mu_activity', 'mu_comment', 'mu_save'].includes(request.name)) return client.callTool(request)
+      assert.ok(['write_note','mu_accept_edit'].includes(request.name))
       writes.push(request.arguments)
       return client.callTool(request)
     })
@@ -87,12 +118,14 @@ async function checkReview(home, page, app, original) {
     const button = name => app.getByRole('button', {name, exact:true})
     const {revision} = (await call('write_note', {path:name, content:original})).structuredContent
     const quote = original.split('\n\n')[1]
+    await page.setViewportSize({width:710,height:760})
     const excerpt = await call('preview_note', {path:link, quote, revision})
     assert.equal(excerpt.structuredContent.markdown, quote)
     await send(excerpt)
     await app.getByText('原文摘录').waitFor()
     assert.equal(await app.locator('.mu-md-h1').count(), 0)
     await app.getByText(name).waitFor()
+    await checkReader(home, page, app, name, original, button)
     await page.setViewportSize({width:1030,height:760})
     await button('展开').click()
     await app.locator('.mu-md-h1:visible').waitFor()
@@ -103,6 +136,13 @@ async function checkReview(home, page, app, original) {
     await button('提问').click()
     await page.waitForFunction(() => window.reply.includes('屋檐'))
     assert.ok(!(await page.evaluate(() => window.reply)).includes('石桥'))
+    await button('改写').click()
+    await app.getByLabel('改写要求').fill('加一个地标')
+    await button('发送').click()
+    await page.waitForFunction(() => window.reply.includes('加一个地标'))
+    const request = JSON.parse((await page.evaluate(() => window.reply)).split('\n')[1])
+    assert.deepEqual(request,{path:name,revision,quote,quote_start:original.indexOf(quote)+1,feedback:'加一个地标'})
+    assert.deepEqual(writes,[])
     await button('大纲').click()
     await button('沿途停三次').click()
     if (trace) await page.locator('iframe').screenshot({path:path.join(trace,'expanded.png')})
@@ -177,13 +217,85 @@ async function checkReview(home, page, app, original) {
     assert.equal(writes[0].path, name)
     const next = await call('propose_edit', {path:name, revision:saved.revision, quote:'旧书店。', replacement:'小书店。', summary:'调整名称'})
     await send(next)
-    await button('确认写入').waitFor()
+    await button('接受').waitFor()
     await call('write_note', {path:name, revision:saved.revision, content:'并行编辑'})
-    await button('确认写入').click()
+    await button('接受').click()
     await app.getByText('原文已更新，请重新生成提案').waitFor()
     assert.equal((await read()).content, '并行编辑')
     assert.equal(writes.length, 2)
     console.log('MCP excerpt, review navigation, cancellation, guarded write and conflict passed')
+
+
+    // Each result can be mounted as its own chat turn. No draft or decision
+    // depends on having a previous card in this iframe.
+    const example = '随笔/散步路线.md'
+    const first = '沿着河岸走到旧书店，听屋檐的水一滴滴落下来。'
+    const second = '不必走得太远，换条路回家就好。'
+    const start = (await call('write_note',{path:example,content:original})).structuredContent
+    const input = {path:example, revision:start.revision}
+    const revisedFirst = '沿河走，过了石桥就是旧书店。站在檐下，听雨水一滴滴落下来。'
+    const revisedSecond = '回家时换条路，看看雨后的城。'
+    const block1 = await call('propose_edit',{...input,quote:first,replacement:revisedFirst,summary:'补上石桥这个地标'})
+    const block2 = await call('propose_edit',{...input,quote:second,replacement:revisedSecond,summary:'把结尾写得更轻一点'})
+    const citation = await call('preview_note',{...input, quote})
+    const readExample = () => call('read_note',{path:example})
+    const sourceNote = await readExample()
+    assert.equal(block1.structuredContent.before, first)
+    assert.equal(block2.structuredContent.after, revisedSecond)
+    if (trace) for (const [key,result] of Object.entries({block1,block2,citation,source:sourceNote})) {
+      await fs.writeFile(path.join(trace,key+'.json'), JSON.stringify(result))
+    }
+    await send(await call('preview_note',{...input, quote, display_mode:'fullscreen'}))
+    await app.locator('main[data-mode=fullscreen] .mu-document .mu-selected-text').first().waitFor()
+    await button('收起').click()
+    await send(citation)
+    await button('定位原文').click()
+    await app.locator('.mu-document .mu-selected-text').first().waitFor()
+    assert.equal(await page.evaluate(() => window.mode), 'fullscreen')
+    await button('收起').click()
+    await page.setViewportSize({width:360,height:760})
+    await send(block1)
+    await button('接受').waitFor()
+    assert.equal(await app.locator('.mu-patch').evaluate(el => el.scrollWidth <= el.clientWidth), true)
+    await button('请重改').click()
+    await app.getByLabel('修改意见').fill('不换行')
+    await button('发送').click()
+    await page.waitForFunction(() => window.reply.includes('不换行'))
+    await app.getByText('已请助手重改，原文未改动').waitFor()
+    await send(block2)
+    await button('拒绝').click()
+    await app.getByText('已拒绝，原文未改动').waitFor()
+    assert.equal((await readExample()).structuredContent.content, original)
+    await page.setViewportSize({width:710,height:760})
+    for (const [i,block] of [block2,block1].entries()) {
+      await send(block)
+      await button('接受').waitFor()
+      await button('展开').click()
+      await app.locator('.mu-document .mu-selected-text').first().waitFor()
+      await button('收起').click()
+      if (trace) await page.locator('iframe').screenshot({path:path.join(trace,'block'+(2-i)+'.png')})
+      await button('接受').evaluate(el => {el.click(); el.click()})
+      await app.getByText('已接受并写入笔记').waitFor()
+      const expected = original.replace(second, revisedSecond)
+      assert.equal((await readExample()).structuredContent.content, i ? expected.replace(first,revisedFirst) : expected)
+      assert.equal(writes.length, 3+i)
+    }
+    // A host without tools or messages must never imply it can save.
+    await page.evaluate(async result => {
+      const f = document.createElement('iframe')
+      f.id = 'readonly'
+      f.sandbox = 'allow-scripts'
+      f.srcdoc = document.querySelector('iframe').srcdoc
+      document.body.append(f)
+      const bridge = new MCP.AppBridge(null,{name:'reader',version:'1'},{},{hostContext:{displayMode:'inline',availableDisplayModes:['inline']}})
+      bridge.oninitialized = () => bridge.sendToolResult(result)
+      await bridge.connect(new MCP.PostMessageTransport(f.contentWindow,f.contentWindow))
+    }, block1)
+    const restricted = page.frameLocator('#readonly')
+    await restricted.getByText('仅供审阅 · 当前对话无法写入').waitFor()
+    assert.equal(await restricted.locator('.mu-patch button').count(), 0)
+    await page.evaluate(() => document.querySelector('#readonly').remove())
+    console.log('Independent chat diffs, revision mapping, rework, reject, double click, fullscreen and excerpt fallback passed')
 
     const base = (await call('write_note', {path:name, revision:(await read()).revision, content:original})).structuredContent
     await send(await call('preview_note',{path:name,quote}))
@@ -377,7 +489,9 @@ async function main() {
       console.log('Fullscreen, host collapse, picture-in-picture and denied fullscreen fallback passed')
       await page.setViewportSize({width:340,height:760})
       await page.evaluate(() => window.bridge.setHostContext({theme:'dark'}))
-      await body.locator('.mu-table-head').waitFor()
+      await app.locator('html[data-theme=dark] .mu-table-head:visible').waitFor()
+      await page.evaluate(() => window.bridge.setHostContext({theme:'light'}))
+      await app.locator('html[data-theme=light]').waitFor()
       assert.ok(await app.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth))
       const render = markdown => page.evaluate(markdown => window.bridge.sendToolResult({
         structuredContent:{markdown}, content:[{type:'text',text:markdown}],

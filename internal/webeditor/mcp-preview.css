@@ -1,6 +1,25 @@
 /* Let the Apps host measure a short sheet and scroll long notes in Mu. */
 body { margin: 0 }
-main.mu-app { position: relative; inset: auto }
+main.mu-app {
+  position: relative; inset: auto; box-sizing: border-box;
+  padding: var(--inset-top,0) var(--inset-right,0) var(--inset-bottom,0) var(--inset-left,0);
+}
+:root[data-theme=dark] { color-scheme: dark; background: transparent }
+:root[data-theme=dark] .mu-app {
+  --mu-shell: transparent; --mu-canvas: var(--color-background-primary,#1d1e21);
+  --mu-surface: #292a2d; --mu-soft: #343539; --mu-ink: #f4f4f5; --mu-prose: #e6e6e8;
+  --mu-secondary: #c0c1c5; --mu-muted: #a3a5ab; --mu-line: #ffffff21; --mu-border-strong: #ffffff45;
+  --mu-hover: #ffffff12; --mu-tint: #ffffff16; --mu-danger: #ff9292; --accent: #ededee; --mu-action-text: #191a1b;
+}
+:root[data-theme=dark] .mu-sheet { --mu-ink: inherit; --mu-prose: inherit; background: var(--mu-canvas) }
+:root[data-theme=dark] :is(.cm-editor .cm-content,.mu-review-block) {
+  --mu-code-key: #f9b1c8; --mu-code-type: #e1c291; --mu-code-string: #b5d992; --mu-code-var: #fcac88;
+}
+.mu-rewrite { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--mu-line) }
+.mu-rewrite input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--mu-ink); outline: none }
+.mu-rewrite button { padding: 5px 10px; background: var(--mu-tint); border: 0; border-radius: 6px }
+.mu-rewrite button:last-child { background: var(--mu-action); color: var(--mu-action-text) }
+.mu-patch footer[inert] { opacity: .45 }
 main:is([data-mode=fullscreen],[data-mode=pip]) { height: 100dvh }
 main[data-mode=expanded] { height: 720px }
 main[data-mode=inline] .mu-sheet { position: relative; inset: auto }
@@ -38,3 +57,34 @@ main:has(.mu-document:where([hidden])) > :is(.mu-comment-trigger:not([aria-label
   main .mu-note-nav { padding-inline: 4px; gap: 2px }
   .mu-document .mu-note-nav bdi { font-size: 12px }
 }
+
+/* Excerpts keep Mu's Markdown decorations without the full sheet's writing space. */
+main.mu-excerpt[data-mode=inline] .mu-editor-parent .cm-scroller { margin-block: 12px 14px }
+main.mu-excerpt[data-mode=inline] .mu-editor-parent .cm-scroller .cm-content { padding-bottom: 0 }
+.mu-preview-info :is(.mu-locate,bdi,span) { min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
+.mu-preview-info bdi { max-width: 45% }
+.mu-preview-info .mu-locate { flex: none; padding: 4px 7px; font: inherit; border: 0; background: none; color: var(--mu-ink); border-radius: 5px }
+.mu-patch { font: 14px/1.65 "Mu Sans","Mu Han",-apple-system,system-ui,sans-serif; overflow: auto }
+.mu-patch-lines { max-height: 420px; overflow-y: auto; overscroll-behavior: contain }
+.mu-patch-lines > div { display: grid; grid-template-columns: 15px minmax(0, 1fr); gap: 7px; padding: 10px 15px; background: color-mix(in srgb, var(--diff) 8%, transparent); overflow-wrap: anywhere; white-space: pre-wrap }
+.mu-patch-lines :is(span,em) { color: var(--diff); font-style: normal; user-select: none }
+.mu-patch-lines mark { color: inherit; background: color-mix(in srgb, var(--diff) 19%, transparent); border-radius: 3px }
+.mu-removed { --diff: #ce4545 }
+.mu-added { --diff: #158955 }
+.mu-patch footer { display: flex; align-items: center; gap: 6px; padding: 8px 12px; font-size: 12px; color: var(--mu-secondary) }
+.mu-patch footer span { margin-right: auto }
+.mu-patch footer input { min-width: 0; flex: auto; background: transparent; color: inherit; border: 1px solid var(--mu-line); padding: 5px; border-radius: 6px }
+.mu-patch button { color: var(--mu-ink); background: none; font: inherit; border-radius: 6px; padding: 5px 11px; border: none; white-space: nowrap }
+.mu-preview-info .mu-locate:hover, .mu-patch button:hover { background: var(--mu-tint) }
+.mu-patch footer .mu-accept { background: var(--mu-action); color: var(--mu-action-text) }
+.mu-patch footer .mu-accept:hover { opacity: .85 }
+:root[data-theme=dark] .mu-removed { --diff: #ff8686 }
+:root[data-theme=dark] .mu-added { --diff: #6bd8a7 }
+@media (width < 430px) {
+  .mu-preview-info:has(.mu-locate) { gap: 3px; padding-left: 10px }
+  .mu-preview-info:has(.mu-locate) span { display:none }
+  .mu-preview-info:has(.mu-locate) bdi { flex: 1 }
+}
+
+:root[data-theme=dark] .mu-changes .before { --mark: #c8d2e1; background: #33363c }
+:root[data-theme=dark] .mu-changes .after { --mark: #a4cafa; background: #24354a }

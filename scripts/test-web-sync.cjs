@@ -1362,6 +1362,18 @@ async function runTest() {
       await buttons(path).click();
       const scroller = page.locator('.cm-scroller');
       await body.waitFor();
+      const before = 'Reading paragraph 85';
+      const citation = {path, revision, before, quoteStart:content.indexOf(before) + 1};
+      const caret = () => body.evaluate(el => {
+        const selection = el.ownerDocument.getSelection();
+        return [el === document.activeElement, selection.anchorNode.textContent, selection.anchorOffset];
+      });
+      const start = await caret();
+      await waitUntil(async () => (await tool('mu_reveal_quote', citation)).located, 'matching standalone Mu reader');
+      await page.locator('.mu-comment-located').first().waitFor();
+      assert.ok(await scroller.evaluate(el => el.scrollTop > 1000));
+      assert.deepEqual(await caret(), start);
+      console.log('PASS cross-origin citation scroll, temporary highlight and retained cursor');
       await scroller.evaluate(el => { el.scrollTop = el.scrollHeight; });
       const line = body.getByText('Reading paragraph 95', {exact:true});
       await line.click();

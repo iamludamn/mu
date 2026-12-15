@@ -22,19 +22,19 @@ type proposalInput struct {
 }
 
 type proposalResult struct {
-	Path     string `json:"path"`
-	Revision string `json:"revision"`
-	Summary  string `json:"summary"`
-	Before   string `json:"before"`
-	After    string `json:"after"`
+	QuoteStart int    `json:"quoteStart,omitempty"`
+	Path       string `json:"path"`
+	Revision   string `json:"revision"`
+	Summary    string `json:"summary"`
+	Before     string `json:"before"`
+	After      string `json:"after"`
 }
 
-// The proposal never mutates the note. The app submits this exact snapshot
-// through write_note on confirmation, using the original revision as its guard.
+// A positive QuoteStart distinguishes an independently reviewable passage from a full revision.
 func (n *Notebook) addProposal(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Meta) {
 	tool := &mcp.Tool{
 		Name: "propose_edit", Meta: meta,
-		Description: "Show a pending Mu diff in chat for user confirmation. Supply quote + replacement for a precise edit or content for a full revision. Never saves. Wait for the user's decision; do not call write_note to follow up automatically.",
+		Description: "Show one pending change in chat. Prefer one quote + replacement call per independent passage. Explain the reason between calls. Reuse the same original revision for disjoint changes. Use content only for a single whole-document review. Never saves. Wait for the reader to accept each change. Do not call write_note automatically.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
 	}
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in proposalInput) (*mcp.CallToolResult, proposalResult, error) {
@@ -67,7 +67,8 @@ func (n *Notebook) addProposal(s *mcp.Server, forward mcp.ToolHandler, meta mcp.
 			if err != nil {
 				return nil, out, err
 			}
-			after = before[:at] + *in.Replacement + before[at+len(in.Quote):]
+			out.QuoteStart = collab.QuoteStart(before[:at])
+			before, after = in.Quote, *in.Replacement
 		}
 		if before == after {
 			return nil, out, errors.New("proposal does not change the note")
@@ -75,11 +76,8 @@ func (n *Notebook) addProposal(s *mcp.Server, forward mcp.ToolHandler, meta mcp.
 		if len(before) > previewLimit || len(after) > previewLimit {
 			return nil, out, errors.New("review up to 128 KiB per version")
 		}
-		out = proposalResult{Path: in.Path, Revision: note.Revision, Summary: summary, Before: before, After: after}
-		// Text-only clients can review the literal Markdown too.
-		if in.Replacement != nil {
-			before, after = in.Quote, *in.Replacement
-		}
+		out.Path, out.Revision, out.Summary = in.Path, note.Revision, summary
+		out.Before, out.After = before, after
 		diff := fmt.Sprintf("Pending review (not saved): %s — %s\n- %s\n+ %s", in.Path, summary, strings.ReplaceAll(before, "\n", "\n- "), strings.ReplaceAll(after, "\n", "\n+ "))
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: diff}}}, out, nil
 	})

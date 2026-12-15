@@ -40,18 +40,20 @@ func previewHTML() string {
 }
 
 type previewInput struct {
-	Quote      string `json:"quote,omitempty" jsonschema:"With path, show only this exact Markdown excerpt. Must be unique unless quote_start is supplied."`
-	QuoteStart int    `json:"quote_start,omitempty" jsonschema:"One-based UTF-16 offset of quote in the original Markdown."`
-	Revision   string `json:"revision,omitempty" jsonschema:"Require this revision when quoting a saved note."`
-	Path       string `json:"path,omitempty" jsonschema:"Existing Mu note path or share link. Omit when previewing markdown."`
-	Markdown   string `json:"markdown,omitempty" jsonschema:"Unsaved Markdown to render instead of a note path."`
+	DisplayMode string `json:"display_mode,omitempty" jsonschema:"Default inline. Use fullscreen when asked to open the article in Mu. Use pip only on explicit request and only where supported."`
+	Quote       string `json:"quote,omitempty" jsonschema:"With path, show only this exact Markdown excerpt. Must be unique unless quote_start is supplied."`
+	QuoteStart  int    `json:"quote_start,omitempty" jsonschema:"One-based UTF-16 offset of quote in the original Markdown."`
+	Revision    string `json:"revision,omitempty" jsonschema:"Require this revision when quoting a saved note."`
+	Path        string `json:"path,omitempty" jsonschema:"Existing Mu note path or share link. Omit when previewing markdown."`
+	Markdown    string `json:"markdown,omitempty" jsonschema:"Unsaved Markdown to render instead of a note path."`
 }
 
 type previewResult struct {
-	QuoteStart int    `json:"quoteStart,omitempty"`
-	Markdown   string `json:"markdown"`
-	Path       string `json:"path,omitempty"`
-	Revision   string `json:"revision,omitempty"`
+	DisplayMode string `json:"displayMode,omitempty"`
+	QuoteStart  int    `json:"quoteStart,omitempty"`
+	Markdown    string `json:"markdown"`
+	Path        string `json:"path,omitempty"`
+	Revision    string `json:"revision,omitempty"`
 }
 
 // Use the same positions as Mu comments. An explicit anchor must match even
@@ -67,7 +69,7 @@ func excerptOffset(text, quote string, start int) (int, error) {
 func (n *Notebook) addPreview(s *mcp.Server, forward mcp.ToolHandler) {
 	tool := &mcp.Tool{
 		Name:        "preview_note",
-		Description: "Show a Mu note, exact excerpt (path + quote), or unsaved markdown in chat. Readers can expand into the Mu editor. Return only the requested Markdown, up to 128 KiB. Does not save or mark comments read.",
+		Description: "Cite a passage in chat with path + exact quote, or show a Mu note or unsaved Markdown. For an explicit request to open the article use display_mode fullscreen. Readers can expand into the Mu editor. Return only the requested Markdown, up to 128 KiB. Does not save or mark comments read.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
 	}
 	if html := previewHTML(); html != "" {
@@ -109,6 +111,12 @@ func (n *Notebook) addPreview(s *mcp.Server, forward mcp.ToolHandler) {
 			}
 		} else {
 			out.Markdown = in.Markdown
+		}
+		switch in.DisplayMode {
+		case "", "inline", "fullscreen", "pip":
+			out.DisplayMode = in.DisplayMode
+		default:
+			return nil, previewResult{}, errors.New("expected inline, fullscreen or pip")
 		}
 		if len(out.Markdown) > previewLimit {
 			return nil, previewResult{}, errors.New("preview up to 128 KiB of Markdown at a time")

@@ -189,11 +189,19 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     item.querySelector(':scope > [role=status]')?.remove()
     closeReview()
     if (root.classList.contains('mu-slide-over') && !editing) toggle(false)
-    pulse = {at, quote:target.quote}
+    reveal(at, target.quote.length)
+  }
+
+  function reveal(at, length) {
+    const view = editor()
+    if (!view || editing || review || !Number.isInteger(at) || !Number.isInteger(length) ||
+        at < 0 || length < 1 || at + length > view.state.doc.length) return false
+    pulse = {at, quote:view.state.sliceDoc(at, at + length)}
     markQuotes()
     clearTimeout(pulseTimer)
     pulseTimer = setTimeout(() => { pulse = undefined; markQuotes() }, 1800)
     view.dispatch({effects:EditorView.scrollIntoView(at, {y:'center'})})
+    return true
   }
 
   function renderComment(item, event, time) {
@@ -673,5 +681,5 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     panel.remove()
   }, {once:true})
 
-  return { panel, toggle, openCloud, comment, update, noteChanged, noteUpdated, refresh:attempt(refresh) }
+  return { panel, toggle, reveal, openCloud, comment, update, noteChanged, noteUpdated, refresh:attempt(refresh) }
 }

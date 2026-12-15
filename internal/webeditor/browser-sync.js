@@ -18,10 +18,10 @@ function endpoint(input) {
   return url.href.replace(/\/+$/, '');
 }
 
-async function request(config, route, method = 'GET', headers = {}, body) {
+async function request(config, route, method = 'GET', headers = {}, body, signal) {
   const response = await fetch(config.URL + route, {
     method, body, redirect:'error', credentials:'omit', cache:'no-store',
-    signal:AbortSignal.timeout(30000),
+    signal:signal || AbortSignal.timeout(30000),
     headers:{Authorization:'Bearer ' + config.Token, ...headers,
       ...(config.Workspace ? {'Mu-Workspace':config.Workspace} : {})},
   });
@@ -203,6 +203,12 @@ export function createBrowserSync(localRPC) {
   }
 
   return {
+    async waitReveal({key, ack = ''}, signal) {
+      const config = await get('connection');
+      if (!config) throw Error('No connected notebook.');
+      const route = '/v1/reveal?' + new URLSearchParams({key,ack});
+      return (await request(config, route, 'GET', {}, undefined, signal)).json();
+    },
     async updates(path) {
       if (pending) await pending;
       if (!supportsUpdates) return;

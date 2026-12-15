@@ -7,6 +7,7 @@ import { reviewView } from './review-view.js'
 import { actionButton, node } from './controls.js'
 import { availableDisplayModes, createDisplay } from './mcp-display.js'
 import { createDocument } from './mcp-document.js'
+import { chatDiff } from './chat-diff.js'
 import './mcp-preview.css'
 
 const app = new App({name:'Mu', version:'1.0.0'}, {availableDisplayModes})
@@ -21,13 +22,17 @@ root.append(ask)
 const info = node('div', 'mu-preview-info')
 info.hidden = true
 sheet.prepend(info)
-let view, review, citation, data, article, snapshotStatus
+let view, review, citation, data, article, snapshotStatus, patch
 const display = createDisplay(app, root, changeMode)
 
 function changeMode(open) {
   if (!data || review) return
   ask.hidden = true
-  editorParent.hidden = open
+  if (patch) {
+    patch.hidden = open
+    patch.querySelector('footer').inert = !!article?.dirty()
+  }
+  editorParent.hidden = open || !!patch
   info.hidden = open
   if (open) {
     article ??= createDocument({app, root, workspace, sheet, data, snapshotStatus})
@@ -76,6 +81,9 @@ function clear(message = '') {
   data = undefined
   view?.destroy()
   view = undefined
+  patch?.remove()
+  patch = undefined
+  root.classList.remove('mu-excerpt')
   review?.remove()
   review = citation = undefined
   info.hidden = true
@@ -96,6 +104,28 @@ function describe(path, message) {
   return status
 }
 
+function locateButton(excerpt) {
+  const {path, revision, quoteStart, markdown} = excerpt
+  const button = actionButton('定位原文', null, async () => {
+    button.disabled = true
+    let located = false
+    try {
+      const result = await app.callServerTool({name:'mu_reveal_quote', arguments:{path, revision, quoteStart, before:markdown}})
+      located = result.structuredContent?.located
+    } catch { /* Hosts without a matching reader can still open the document. */ }
+    if (data !== excerpt) return
+    button.disabled = false
+    if (!located) {
+      if (!display.expanded()) display.open()
+      return
+    }
+    button.textContent = '已定位'
+    setTimeout(() => { button.textContent = '定位原文' }, 1800)
+  })
+  button.className = 'mu-locate'
+  if (app.getHostCapabilities()?.serverTools) info.insertBefore(button, display.controls)
+}
+
 function showProposal(proposal) {
   const {path, revision, before, after, summary} = proposal
   if (!path || !revision || typeof before !== 'string' || typeof after !== 'string' || before === after) {
@@ -103,7 +133,16 @@ function showProposal(proposal) {
   }
   editorParent.hidden = true
   const canWrite = app.getHostCapabilities()?.serverTools
-  const status = describe(path, canWrite ? summary : '仅供审阅 · 当前对话无法写入')
+  const status = describe(path, canWrite || proposal.quoteStart ? summary : '仅供审阅 · 当前对话无法写入')
+  if (proposal.quoteStart) {
+    snapshotStatus = status
+    data = {...proposal, markdown:before}
+    locateButton(data)
+    patch = chatDiff(app, proposal)
+    sheet.append(patch)
+    changeMode(display.expanded())
+    return
+  }
   const cancel = actionButton('取消', null, () => finish('cancelled', '已取消，原文未改动'))
   const save = actionButton('确认写入', null, confirm)
   save.disabled = !canWrite
@@ -144,7 +183,10 @@ function showProposal(proposal) {
     const {box, actions, jump} = reviewView(proposal, null, source)
     const toggle = actionButton(source ? '排版' : '源码', null, () => render(!source))
     actions.append(toggle, cancel, save)
-    review?.remove()
+    patch?.remove()
+  patch = undefined
+  root.classList.remove('mu-excerpt')
+  review?.remove()
     sheet.append(box)
     review = box
     jump(0)
@@ -171,9 +213,14 @@ app.ontoolresult = result => {
   if (typeof markdown !== 'string') return clear('无法预览这段内容')
   if (path) citation = {path, revision, excerptStart:quoteStart}
   snapshotStatus = describe(path || '草稿', quoteStart ? '原文摘录' : '')
+  if (quoteStart) {
+    root.classList.add('mu-excerpt')
+    locateButton(data)
+  }
   view = new NoteEditor(editorParent, path || '', markdown, {
     readOnly:true, openImage:src => previewImage(src),
   }).view
   changeMode(display.expanded())
+  if (data.displayMode) display.open(data.displayMode)
 }
 app.connect().then(() => display.context(app.getHostContext() || {})).catch(() => clear('无法连接到对话'))

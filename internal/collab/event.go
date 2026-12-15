@@ -30,18 +30,25 @@ type CommentRef struct {
 	Version uint64 `json:"version" jsonschema:"Comment version from get_timeline. Use 0 when absent."`
 }
 
+// EditRange records the exact byte interval replaced in an update's Before snapshot.
+type EditRange struct {
+	From int `json:"from"`
+	To   int `json:"to"`
+}
+
 type Event struct {
-	ID        string    `json:"id"`
-	Kind      EventKind `json:"kind"`
-	Author    Author    `json:"author"`
-	Quote     string    `json:"quote,omitempty"`
-	Body      string    `json:"body,omitempty"`
-	PlainText bool      `json:"plainText,omitempty"`
-	Summary   string    `json:"summary,omitempty"`
-	Before    string    `json:"before,omitempty"`
-	After     string    `json:"after,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
-	Reverted  bool      `json:"reverted,omitempty"`
+	Edit      *EditRange `json:"edit,omitempty"`
+	ID        string     `json:"id"`
+	Kind      EventKind  `json:"kind"`
+	Author    Author     `json:"author"`
+	Quote     string     `json:"quote,omitempty"`
+	Body      string     `json:"body,omitempty"`
+	PlainText bool       `json:"plainText,omitempty"`
+	Summary   string     `json:"summary,omitempty"`
+	Before    string     `json:"before,omitempty"`
+	After     string     `json:"after,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	Reverted  bool       `json:"reverted,omitempty"`
 	// QuoteStart is one-based in UTF-16 code units, shared with CodeMirror.
 	// Zero denotes a legacy quote without a recorded position.
 	QuoteStart  int    `json:"quoteStart,omitempty"`
@@ -127,6 +134,7 @@ func (ev Event) normalized() Event {
 	}
 	if ev.Kind != KindUpdate || ev.Author != AuthorAgent {
 		ev.Reverted = false
+		ev.Edit = nil
 	}
 	if ev.Kind == KindUpdate {
 		ev.Summary = NormalizeSummary(ev.Summary)
@@ -228,7 +236,7 @@ func TrimSnapshots(events []Event, pending map[string]bool) bool {
 		}
 		if count == maxUpdates || size+len(ev.Before)+len(ev.After) > maxBytes {
 			if !pending[ev.ID] {
-				ev.Before, ev.After, changed = "", "", true
+				ev.Before, ev.After, ev.Edit, changed = "", "", nil, true
 			}
 			continue
 		}

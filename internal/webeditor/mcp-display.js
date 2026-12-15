@@ -1,3 +1,4 @@
+import {applyDocumentTheme, applyHostStyleVariables} from '@modelcontextprotocol/ext-apps'
 import {actionButton, icon, node} from './controls.js'
 
 export const availableDisplayModes = ['inline', 'fullscreen', 'pip']
@@ -31,6 +32,13 @@ export function createDisplay(app, root, changed) {
   }
 
   function context(ctx) {
+    if (ctx.theme) applyDocumentTheme(ctx.theme)
+    if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables)
+    if (ctx.safeAreaInsets) {
+      for (const edge of ['top','right','bottom','left']) {
+        root.style.setProperty('--inset-' + edge, Math.max(0,ctx.safeAreaInsets[edge] || 0) + 'px')
+      }
+    }
     if (ctx.availableDisplayModes) supported = ctx.availableDisplayModes
     if (ctx.displayMode && ctx.displayMode !== mode) {
       mode = ctx.displayMode
@@ -40,7 +48,7 @@ export function createDisplay(app, root, changed) {
   }
 
   async function switchMode(target) {
-    if (pending) return
+    if (pending || target === 'pip' && !supported.includes('pip')) return
     if (local || (target === 'fullscreen' && !supported.includes(target))) {
       local = target === 'fullscreen'
       render()
@@ -62,5 +70,8 @@ export function createDisplay(app, root, changed) {
 
   render()
   app.onhostcontextchanged = context
-  return {controls, expanded, context}
+  function open(target = 'fullscreen') {
+    if (mode === 'inline' && !local && (target === 'fullscreen' || target === 'pip')) return switchMode(target)
+  }
+  return {controls, expanded, context, open}
 }

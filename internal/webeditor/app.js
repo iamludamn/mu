@@ -11,6 +11,7 @@ import {portableMarkdown} from './portable-markdown.js';
 import {createRecovery} from './recovery.js';
 import {previewImage} from './pictures.js';
 import {playSound, prepareSound} from './sound.js';
+import {followCitations} from './reveal.js';
 
 async function start() {
   if (browserNotebook && !globalThis.isSecureContext) {
@@ -65,6 +66,9 @@ async function start() {
   const client = crypto.randomUUID();
   const root = document.getElementById('mu');
 
+  const follow = browserView && followCitations(rpc, () => {
+    if (boot.State.Cloud.Connected && !model.home && !model.reviewing && !model.conflict && note?.canReload) return note;
+  }, (from, length) => collab.reveal(from, length));
   const actions = {
     open: path => navigate(() => openNote(path)), home: () => navigate(goHome),
     newNote: () => navigate(async () => {
@@ -247,6 +251,7 @@ async function start() {
     return settingsWrite;
   }
   function editContext(heartbeat = false) {
+    if (follow) follow();
     const edit = {Path:note?.path || '', Dirty:!!note?.dirty, Frozen:frozen};
     const key = JSON.stringify(edit);
     if (!heartbeat && key === lastContext) return;

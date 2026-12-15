@@ -28,14 +28,16 @@ type appCommentInput struct {
 	Version    uint64 `json:"version,omitempty"`
 }
 
+func appTool(name, description string, readOnly bool) *mcp.Tool {
+	return &mcp.Tool{Name: name, Description: description,
+		Meta:        mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}},
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, OpenWorldHint: new(false)}}
+}
+
 // App visibility is a host routing hint, not an authorization boundary.
 // These handlers use the same authenticated notebook and validation as sync.
 func (n *Notebook) addAppTools(s *mcp.Server, forward mcp.ToolHandler) {
-	appTool := func(name, description string, readOnly bool) *mcp.Tool {
-		return &mcp.Tool{Name: name, Description: description,
-			Meta:        mcp.Meta{"ui": map[string]any{"visibility": []string{"app"}}},
-			Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, OpenWorldHint: new(false)}}
-	}
+	n.addPassageTools(s, forward)
 	addTool(s, forward, appTool("mu_save", "Save a reader's manual edits from the Mu editor. Omit revision only for a new note.", false), func(_ context.Context, _ *mcp.CallToolRequest, in appSaveInput) (*mcp.CallToolResult, revisionResult, error) {
 		// Manual editing must not create an Agent update in the timeline.
 		rev, err := n.change(in.Path, in.Revision, &in.Content)

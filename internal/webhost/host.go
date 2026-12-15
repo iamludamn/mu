@@ -185,6 +185,12 @@ func operation(ctx context.Context, ws *webworkspace.Workspace, req webrpc.Reque
 		}
 	}
 	switch req.Op {
+	case "workspace.reveal":
+		var q struct{ Key, Ack string }
+		if err := json.Unmarshal(req.Data, &q); err != nil {
+			return nil, err
+		}
+		return ws.WaitReveal(ctx, q.Key, q.Ack)
 	case "workspace.open":
 		return ws.Bootstrap(), nil
 	case "workspace.poll":

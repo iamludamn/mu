@@ -95,7 +95,7 @@ func TestExcerptAndProposedEdit(t *testing.T) {
 	for _, in := range []previewInput{
 		{Path: name, Quote: "石桥"}, {Path: name, Quote: "路"}, {Path: name, Quote: "最后一行", QuoteStart: 2},
 		{Path: name, Quote: "石桥", QuoteStart: 2}, {Path: name, QuoteStart: 9},
-		{Path: name, Quote: "最后一行", Revision: "old"}, {Markdown: original, Quote: "石桥"},
+		{Path: name, Quote: "最后一行", Revision: "old"}, {Markdown: original, Quote: "石桥"}, {Markdown: original, DisplayMode: "window"},
 	} {
 		if r, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "preview_note", Arguments: in}); err != nil || !r.IsError {
 			t.Fatalf("invalid quote accepted: %+v %v", in, err)
@@ -106,19 +106,23 @@ func TestExcerptAndProposedEdit(t *testing.T) {
 	full := proposalInput{Path: name, Revision: rev.Revision, Content: &revised, Summary: "修改地点"}
 	for _, in := range []proposalInput{partial, full} {
 		got := callCollab[proposalResult](t, s, "propose_edit", in)
-		if got != (proposalResult{Path: name, Revision: rev.Revision, Summary: "修改地点", Before: original, After: revised}) {
+		want := proposalResult{Path: name, Revision: rev.Revision, Summary: "修改地点", Before: original, After: revised}
+		if in.Replacement != nil {
+			want.QuoteStart, want.Before, want.After = 9, "石桥", "旧书店"
+		}
+		if got != want {
 			t.Fatalf("unexpected proposal: %+v", got)
 		}
 	}
 	partial.Replacement = new("")
-	if got := callCollab[proposalResult](t, s, "propose_edit", partial); got.After != prefix+"\r\n最后一行" {
+	if got := callCollab[proposalResult](t, s, "propose_edit", partial); got.After != "" || got.QuoteStart != 9 {
 		t.Fatalf("explicit deletion: %+v", got)
 	}
 	for _, mutate := range []func(*proposalInput){
 		func(i *proposalInput) { i.Revision = "stale" }, func(i *proposalInput) { i.Revision = "" }, func(i *proposalInput) { i.Summary = "  " },
 		func(i *proposalInput) { i.QuoteStart = 0 }, func(i *proposalInput) { i.QuoteStart = -1 }, func(i *proposalInput) { i.Quote = "missing" },
 		func(i *proposalInput) { i.Content = &revised }, func(i *proposalInput) { i.Replacement = nil },
-		func(i *proposalInput) { i.Replacement = new("石桥") }, func(i *proposalInput) { i.Replacement = new(strings.Repeat("x", previewLimit)) },
+		func(i *proposalInput) { i.Replacement = new("石桥") }, func(i *proposalInput) { i.Replacement = new(strings.Repeat("x", previewLimit+1)) },
 	} {
 		input := partial
 		mutate(&input)

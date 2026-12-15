@@ -23,7 +23,7 @@ func (n *Notebook) Handler(token string) http.Handler {
 // Only the notebook sync protocol supports cross-origin browser clients.
 // Each actual request still requires its explicit bearer token.
 var browserSyncMethods = map[string]string{
-	"/v1/notes": "GET, HEAD", "/v1/note": "GET, PUT, DELETE", "/v1/rename": "POST", "/v1/updates": "GET",
+	"/v1/reveal": "GET", "/v1/notes": "GET, HEAD", "/v1/note": "GET, PUT, DELETE", "/v1/rename": "POST", "/v1/updates": "GET",
 }
 
 func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) http.Handler {
@@ -44,6 +44,7 @@ func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) h
 			Updates bool `json:"updates"`
 		}{m, true})
 	})
+	mux.HandleFunc("GET /v1/reveal", n.waitReveal)
 	mux.HandleFunc("/v1/note", n.noteHTTP)
 	mux.HandleFunc("/v1/events", n.eventsHTTP)
 	mux.HandleFunc("GET /v1/updates", n.updatesHTTP)

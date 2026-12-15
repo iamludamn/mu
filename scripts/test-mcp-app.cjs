@@ -3,6 +3,9 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const os = require('node:os')
+const net = require('node:net')
+const {once} = require('node:events')
+const {spawn, execFileSync} = require('node:child_process')
 const path = require('node:path')
 const {createRequire} = require('node:module')
 const {chromium} = require('playwright-core')
@@ -12,19 +15,23 @@ const {Client} = fromEditor('@modelcontextprotocol/client')
 const {StdioClientTransport} = fromEditor('@modelcontextprotocol/client/stdio')
 const esbuild = fromEditor('esbuild')
 
-async function preview(home, markdown) {
+async function connect(home, client, server) {
   const config = path.join(home, process.platform === 'darwin' ? 'Library/Application Support' : '.config', 'Mu')
   await fs.mkdir(config, {recursive:true})
-  await fs.writeFile(path.join(config, 'sync.json'), JSON.stringify({directory:home, server:'https://offline.invalid'}))
+  await fs.writeFile(path.join(config, 'sync.json'), JSON.stringify({directory:home, server}))
   await fs.writeFile(path.join(config, 'sync.token'), 'offline-test', {mode:0o600})
+  await client.connect(new StdioClientTransport({
+    command:process.argv[3] || path.resolve(__dirname, '../bin/mdnote'), args:['-mcp'],
+    env:{HOME:home, XDG_CONFIG_HOME:path.join(home, '.config')},
+  }))
+}
+
+async function preview(home, markdown) {
   const client = new Client({name:'mu-test', version:'1'}, {capabilities:{extensions:{
     'io.modelcontextprotocol/ui':{mimeTypes:['text/html;profile=mcp-app']},
   }}})
   try {
-    await client.connect(new StdioClientTransport({
-      command:process.argv[3] || path.resolve(__dirname, '../bin/mdnote'), args:['-mcp'],
-      env:{HOME:home, XDG_CONFIG_HOME:path.join(home, '.config')},
-    }))
+    await connect(home, client, 'https://offline.invalid')
     const tool = (await client.listTools()).tools.find(t => t.name === 'preview_note')
     const uri = tool._meta.ui.resourceUri
     assert.match(uri, /^ui:\/\//)
@@ -36,6 +43,97 @@ async function preview(home, markdown) {
     console.log(tool.name, uri, resource.mimeType, Buffer.byteLength(resource.text), 'bytes')
     return {resource:resource.text, result}
   } finally { await client.close() }
+}
+
+// Start a real, temporary sync target. The UI can write only through the
+// AppBridge proxy below, which records every request before forwarding it.
+async function checkReview(home, page, app, original) {
+  const server = path.join(home, 'mu-server')
+  execFileSync('go', ['build', '-o', server, './cmd/mu-server'], {cwd:path.resolve(editor, '../..')})
+  const reservation = net.createServer()
+  reservation.listen(0, '127.0.0.1')
+  await once(reservation, 'listening')
+  const addr = '127.0.0.1:' + reservation.address().port
+  await new Promise(resolve => reservation.close(resolve))
+  const host = spawn(server, ['-listen', addr, '-db', path.join(home, 'test.db')], {
+    env:{HOME:home, MU_SYNC_TOKEN:'offline-test'}, stdio:['ignore','ignore','pipe'],
+  })
+  const client = new Client({name:'mu-test',version:'1'}, {capabilities:{}})
+  try {
+    await once(host.stderr, 'data')
+    const endpoint = 'http://' + addr
+    await connect(home, client, endpoint)
+    const name = '随笔/雨后散步.md'
+    const link = endpoint + '/app/#note=' + name
+    const call = async (name, args) => {
+      const result = await client.callTool({name, arguments:args})
+      assert.ok(!result.isError, JSON.stringify(result.content))
+      return result
+    }
+    const read = async () => (await call('read_note', {path:name})).structuredContent
+    const send = result => page.evaluate(r => window.bridge.sendToolResult(r), result)
+    const button = name => app.getByRole('button', {name, exact:true})
+    const {revision} = (await call('write_note', {path:name, content:original})).structuredContent
+    const quote = original.split('\n\n')[1]
+    const excerpt = await call('preview_note', {path:link, quote, revision})
+    assert.equal(excerpt.structuredContent.markdown, quote)
+    await send(excerpt)
+    await app.getByText('原文摘录').waitFor()
+    assert.equal(await app.locator('.mu-md-h1').count(), 0)
+    await app.getByText(name).waitFor()
+
+    const updated = original.replace(quote, '雨刚停，**梧桐叶** 还在滴水。顺着河岸往前走，第二座石桥旁就是旧书店。')
+      .replace('不必走得太远，换条路回家就好。', '回家时走另一条路，看看雨把哪家门前的花打落了。')
+    const proposal = await call('propose_edit', {path:link, revision, content:updated, summary:'补上书店的位置，改写结尾'})
+    const writes = []
+    await page.exposeFunction('callMu', async request => {
+      assert.equal(request.name, 'write_note')
+      writes.push(request.arguments)
+      return client.callTool(request)
+    })
+    await page.setViewportSize({width:710,height:760})
+    await send(proposal)
+    await button('确认写入').waitFor()
+    assert.equal(await app.locator('.mu-changes .before').count(), 2)
+    await app.locator('.mu-changes .after').first().getByText('第二座石桥', {exact:false}).waitFor()
+    const trace = process.env.MU_TRACE
+    if (trace) {
+      await fs.writeFile(path.join(trace,'proposal.json'), JSON.stringify(proposal))
+      await fs.writeFile(path.join(trace,'excerpt.json'), JSON.stringify(excerpt))
+      await page.locator('iframe').screenshot({path:path.join(trace,'review.png')})
+    }
+    await button('下一处').click()
+    await app.getByText('2 / 2').waitFor()
+    await button('源码').click()
+    await app.locator('pre').filter({hasText:'**梧桐叶**'}).waitFor()
+    await button('排版').click()
+    await button('取消').click()
+    await page.waitForFunction(() => window.decision?.decision === 'cancelled')
+    assert.deepEqual(writes, [])
+    assert.deepEqual(await read(), {revision, content:original})
+    await send(proposal)
+    await button('确认写入').evaluate(el => { el.click(); el.click() })
+    await app.getByText('已写入笔记').waitFor()
+    await page.waitForFunction(() => window.decision?.decision === 'saved')
+    assert.equal(writes.length, 1)
+    const saved = await read()
+    assert.equal(saved.content, updated)
+    assert.equal(await page.evaluate(() => window.decision.newRevision), saved.revision)
+    assert.equal(writes[0].revision, revision)
+    assert.equal(writes[0].path, name)
+    const next = await call('propose_edit', {path:name, revision:saved.revision, quote:'旧书店。', replacement:'小书店。', summary:'调整名称'})
+    await send(next)
+    await button('确认写入').waitFor()
+    await call('write_note', {path:name, revision:saved.revision, content:'并行编辑'})
+    await button('确认写入').click()
+    await app.getByText('原文已更新，请重新生成提案').waitFor()
+    assert.equal((await read()).content, '并行编辑')
+    assert.equal(writes.length, 2)
+    console.log('MCP excerpt, review navigation, cancellation, guarded write and conflict passed')
+  } finally {
+    await client.close()
+    if (host.exitCode === null) { host.kill(); await once(host, 'exit') }
+  }
 }
 
 async function main() {
@@ -66,9 +164,11 @@ async function main() {
       await page.addScriptTag({content:outputFiles[0].text})
       await page.evaluate(async ({resource, result}) => {
         const frame = document.querySelector('iframe')
-        const bridge = new MCP.AppBridge(null, {name:'mu-test',version:'1'}, {message:{text:{}}}, {hostContext:{theme:'light'}})
+        const bridge = new MCP.AppBridge(null, {name:'mu-test',version:'1'}, {message:{text:{}}, serverTools:{}, updateModelContext:{text:{}}}, {hostContext:{theme:'light'}})
         bridge.onsizechange = ({height}) => {frame.style.height = height + 'px'}
         bridge.onmessage = async ({content}) => {window.reply = content[0].text; return {}}
+        bridge.oncalltool = request => window.callMu(request)
+        bridge.onupdatemodelcontext = async ({content}) => { window.decision = JSON.parse(content[0].text); return {} }
         bridge.oninitialized = async () => {
           await bridge.sendToolInput({arguments:{markdown:result.structuredContent.markdown}})
           await bridge.sendToolResult(result)
@@ -129,8 +229,9 @@ async function main() {
       assert.equal(await app.locator('.cm-content script, .cm-content img').count(), 0)
       await page.waitForFunction(() => document.querySelector('iframe').clientHeight < 360)
       assert.equal(await scroller.evaluate(el => el.scrollTop), 0)
-      assert.deepEqual(errors, [])
       console.log('Narrow sheet, Mu HTML source toggle and untrusted Markdown passed')
+      await checkReview(home, page, app, markdown)
+      assert.deepEqual(errors, [])
     } finally { await browser.close() }
   } finally { await fs.rm(home, {recursive:true, force:true}) }
 }

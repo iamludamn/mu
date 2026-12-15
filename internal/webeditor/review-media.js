@@ -18,7 +18,9 @@ function diagram(block) {
 }
 
 function picture(note, {ref, alt}) {
-  const src = imageURL(note, ref)
+  // An embedded review has no access to the attachment server.
+  if (note == null && !/^data:image\//i.test(ref)) return
+  const src = imageURL(note || '', ref)
   // History must never re-fetch a remote image, even through the desktop proxy.
   if (!/^(?:attachment\?|data:image\/)/i.test(src)) return
   const image = document.createElement('img')

@@ -197,7 +197,8 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | --- | --- | --- |
 | `read_mu_html_guide` | Optional `file` | Reads the bundled Mu HTML guide or one reference without accessing notes |
 | [`export_mu_html`](docs/mcp-export.md) | `path` or inline `html`, optional `block`, `width`, `height`, `format` | PNG and layout measurements or Markdown with PNGs. Requires Chromium on the Mac or Linux helper or configured Go server |
-| `preview_note` | `markdown` or `path` | Read-only MCP App for drafts or saved notes up to 128 KiB. Returns Markdown for text clients |
+| `preview_note` | `markdown` or `path`, optional `quote`, `quote_start`, `revision` | Read-only MCP App for drafts, notes or exact excerpts up to 128 KiB |
+| `propose_edit` | `path`, `revision`, `summary`, plus `content` or `quote` and `replacement` | Pending two-column diff of a saved note, up to 128 KiB per version |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
@@ -208,7 +209,11 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 
 **Preview in chat.** Ask “Use Mu to preview this Markdown without saving it.” In an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, the preview mounts Mu’s own note sheet and editor in read-only mode. Select text and choose **提问** to ask about just that passage when the host supports text messages. Use the code icon on a `mu-html` block to inspect its source. The offline bundle includes Mu’s Latin fonts and a subset of its Chinese fonts. Other characters use system fallback fonts. Opening the preview does not write a note or mark comments read. The tool result includes the Markdown for the connected client. Images outside the document are unavailable.
 
-The Go server and stdio helper embed the app when built after `python3 scripts/build-web.py`. Reconnect after upgrading. The helper previews drafts offline and uses only `read_note` on the remote server for saved notes. Builds without the web bundle return text only. The Cloudflare Worker does not expose this tool.
+**Quote a passage.** Pass `path` and the exact Markdown as `quote` to `preview_note`. The result contains only that excerpt, its source path, revision and one-based UTF-16 position (`quoteStart`). For repeated text, pass that position as `quote_start`. Supply `revision` to pin the source version. An incorrect position or stale revision fails without guessing.
+
+**Review an edit before saving.** Use `propose_edit` with the original revision and a short summary. Pass the full revised Markdown as `content`, or use `quote`, optional `quote_start` and `replacement` to change one passage. An empty replacement removes the passage. The review includes both complete snapshots. Switch to **源码** to inspect literal Markdown, including link destinations. **取消** dismisses the proposal without saving. **确认写入** submits the whole reviewed version through `write_note` with the original revision. If the note changes, read it again and prepare a fresh proposal. Hosts without tool forwarding can display the diff but cannot apply it in the view.
+
+A proposal is read-only. Wait for the reader’s decision and check the saved revision before settling comments. Direct `write_note` calls still save immediately when authorized. The Go server and stdio helper embed the app after `python3 scripts/build-web.py`. Reconnect after upgrading. The helper previews drafts offline and prepares reviews locally using the remote `read_note`. Text clients and builds without the web bundle receive Markdown or a text diff. The Cloudflare Worker does not directly expose these two tools.
 
 **When handling feedback**, call `get_timeline`, make the requested changes directly in the article with `write_note` when needed, then call `settle_comments` once. Give the reader one short summary of the outcome. Leave unresolved comments out and avoid individual replies. Reserve `post_comment` for a separate question or a single direct reply.
 

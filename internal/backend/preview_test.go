@@ -83,3 +83,51 @@ func TestPreviewLeavesFeedbackEditable(t *testing.T) {
 	}
 	t.Fatal("preview changed or removed an unread comment")
 }
+
+func TestExcerptAndProposedEdit(t *testing.T) {
+	_, _, s := collabServer(t)
+	const name = "散步.md"
+	const prefix = "🌧\r\n石桥\r\n"
+	const original = prefix + "石桥\r\n最后一行"
+	rev := callCollab[revisionResult](t, s, "write_note", writeInput{Path: name, Content: original})
+	checkPreviewResult(t, s, previewInput{Path: name, Quote: "石桥", QuoteStart: 9, Revision: rev.Revision},
+		previewResult{Path: name, QuoteStart: 9, Revision: rev.Revision, Markdown: "石桥"})
+	for _, in := range []previewInput{
+		{Path: name, Quote: "石桥"}, {Path: name, Quote: "路"}, {Path: name, Quote: "最后一行", QuoteStart: 2},
+		{Path: name, Quote: "石桥", QuoteStart: 2}, {Path: name, QuoteStart: 9},
+		{Path: name, Quote: "最后一行", Revision: "old"}, {Markdown: original, Quote: "石桥"},
+	} {
+		if r, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "preview_note", Arguments: in}); err != nil || !r.IsError {
+			t.Fatalf("invalid quote accepted: %+v %v", in, err)
+		}
+	}
+	revised := prefix + "旧书店\r\n最后一行"
+	partial := proposalInput{Path: name, Revision: rev.Revision, Quote: "石桥", QuoteStart: 9, Replacement: new("旧书店"), Summary: "  修改地点  "}
+	full := proposalInput{Path: name, Revision: rev.Revision, Content: &revised, Summary: "修改地点"}
+	for _, in := range []proposalInput{partial, full} {
+		got := callCollab[proposalResult](t, s, "propose_edit", in)
+		if got != (proposalResult{Path: name, Revision: rev.Revision, Summary: "修改地点", Before: original, After: revised}) {
+			t.Fatalf("unexpected proposal: %+v", got)
+		}
+	}
+	partial.Replacement = new("")
+	if got := callCollab[proposalResult](t, s, "propose_edit", partial); got.After != prefix+"\r\n最后一行" {
+		t.Fatalf("explicit deletion: %+v", got)
+	}
+	for _, mutate := range []func(*proposalInput){
+		func(i *proposalInput) { i.Revision = "stale" }, func(i *proposalInput) { i.Revision = "" }, func(i *proposalInput) { i.Summary = "  " },
+		func(i *proposalInput) { i.QuoteStart = 0 }, func(i *proposalInput) { i.QuoteStart = -1 }, func(i *proposalInput) { i.Quote = "missing" },
+		func(i *proposalInput) { i.Content = &revised }, func(i *proposalInput) { i.Replacement = nil },
+		func(i *proposalInput) { i.Replacement = new("石桥") }, func(i *proposalInput) { i.Replacement = new(strings.Repeat("x", previewLimit)) },
+	} {
+		input := partial
+		mutate(&input)
+		if r, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "propose_edit", Arguments: input}); err != nil || !r.IsError {
+			t.Fatalf("invalid proposal accepted: %+v %v", input, err)
+		}
+	}
+	tl := callCollab[timelineResult](t, s, "get_timeline", timelineInput{Path: name, SinceID: rev.EventID})
+	if tl.Revision != rev.Revision || tl.Content != original || len(tl.Events) > 0 {
+		t.Fatalf("review wrote the note or timeline: %+v", tl)
+	}
+}

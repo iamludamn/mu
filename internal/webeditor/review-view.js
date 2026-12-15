@@ -1,41 +1,46 @@
 import { reviewBlock } from './review-markdown.js'
 import { reviewBlocks } from './review.js'
+import { node, actionButton } from './controls.js'
 import './review.css'
 
-export function reviewView(event, tag, button, note) {
-  const box = tag('section', null, 'mu-change-review')
+export function reviewView(event, note, source = false) {
+  const box = node('section', 'mu-change-review')
   box.setAttribute('aria-label', '改动审阅')
   box.tabIndex = -1
-  const titles = tag('header')
-  const scroll = tag('div', null, 'mu-change-scroll')
-  const body = tag('div', null, 'mu-changes')
-  const actions = tag('footer'), counter = tag('span')
+  const titles = node('header')
+  const scroll = node('div', 'mu-change-scroll')
+  const body = node('div', 'mu-changes')
+  const actions = node('footer'), counter = node('span')
   scroll.append(body)
   box.append(titles, scroll, actions)
 
   const before = event.before || '', after = event.after || ''
   const available = !!(before || after)
-  titles.append(tag('span', before || !available ? '原文' : '原文 · 空文档'),
-    tag('span', after || !available ? '新版' : '新版 · 空文档'))
+  titles.append(node('span', '', before || !available ? '原文' : '原文 · 空文档'),
+    node('span', '', after || !available ? '新版' : '新版 · 空文档'))
   const hunks = []
-  for (const block of reviewBlocks(before, after)) {
-    const row = tag('section')
+  for (const block of reviewBlocks(before, after, source)) {
+    const row = node('section')
     const common = block.common !== undefined
     if (!common) {
       hunks.push(row)
-      if (block.before.length === block.after.length && block.before.length > 1) {
+      if (!source && block.before.length === block.after.length && block.before.length > 1) {
         row.className = 'paired'
         row.style.setProperty('--paired-blocks', block.before.length)
       }
     }
     for (const side of ['before', 'after']) {
-      const cell = tag('div')
+      const cell = node('div')
       const texts = common ? [block.common] : block[side]
       if (!common && texts.length) {
         cell.className = side
         cell.setAttribute('aria-label', side === 'before' ? '删除' : '新增')
       }
-      for (const text of texts) cell.append(reviewBlock(text, note))
+      if (source) {
+        if (texts.length) cell.append(node('pre', 'mu-review-source', texts.join('')))
+      } else {
+        for (const text of texts) cell.append(reviewBlock(text, note))
+      }
       row.append(cell)
     }
     body.append(row)
@@ -59,7 +64,7 @@ export function reviewView(event, tag, button, note) {
     const animate = delta && nearby && !matchMedia('(prefers-reduced-motion: reduce)').matches
     scroll.scrollTo({top, behavior:animate ? 'smooth' : 'instant'})
   }
-  const previous = button('∧', () => jump(-1)), next = button('∨', () => jump(1))
+  const previous = actionButton('∧', null, () => jump(-1)), next = actionButton('∨', null, () => jump(1))
   previous.setAttribute('aria-label', '上一处')
   next.setAttribute('aria-label', '下一处')
   counter.setAttribute('aria-live', 'polite')

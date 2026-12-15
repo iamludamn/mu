@@ -58,7 +58,7 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		note, err := n.read(in.Path)
 		return nil, note, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "write_note", Description: "Create a note at the root or in one top-level folder, or replace the Markdown of a specific revision. " + skillHint}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
+	addTool(s, forward, &mcp.Tool{Name: "write_note", Description: "Save immediately. For review or confirmation use propose_edit instead. Create at the root or in one folder, or replace a specific revision. " + skillHint}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
 		rev, id, err := n.changeWithEvent(in.Path, in.Revision, &in.Content, &in.Summary)
 		return nil, revisionResult{Revision: rev, EventID: id}, err
 	})

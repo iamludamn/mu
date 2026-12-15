@@ -3,3 +3,15 @@ body { margin: 0 }
 main.mu-app, main .mu-sheet { position: relative; inset: auto }
 main .mu-workspace { height: auto; padding: var(--sheet-inset) }
 main .mu-editor-parent > .cm-editor { height: auto; max-height: 640px }
+.mu-preview-info {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 10px 16px; border-bottom: 1px solid var(--mu-line);
+  font-size: 12px; color: var(--mu-secondary); overflow-wrap: anywhere;
+}
+.mu-preview-info bdi { color: var(--mu-ink); font-weight: 550 }
+.mu-preview-info span { text-align: end }
+main .mu-change-review { flex: auto; max-height: 580px; padding-bottom: 10px }
+main .mu-change-scroll { flex: auto }
+main .mu-change-review footer { bottom: 10px; gap: 8px }
+main .mu-change-review footer button:last-child { color: var(--mu-action-text); background: var(--mu-action) }
+.mu-review-source { margin: 0; white-space: pre-wrap; font: 13px/1.6 monospace; min-height: 1.6em }

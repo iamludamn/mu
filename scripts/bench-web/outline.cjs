@@ -19,8 +19,8 @@ function installProbe() {
     const tick = rail.querySelector('.active');
     const outer = list.getBoundingClientRect(), box = current?.getBoundingClientRect();
     const y = body.getBoundingClientRect().top;
-    const heading = [...body.querySelectorAll('.mu-md-h2')].reverse().find(el => el.getBoundingClientRect().top <= y + 12);
-    frames.push({ms:Math.round(t), y:body.scrollTop, active, top:heading ? Number(heading.textContent.match(/\d+/)?.[0]) : null,
+    const heading = [...body.querySelectorAll('.mu-md-h1, .mu-md-h2')].reverse().find(el => el.getBoundingClientRect().top <= y + 12);
+    frames.push({ms:Math.round(t), y:body.scrollTop, active, top:heading ? Number(heading.textContent.match(/\d+/)?.[0] ?? 0) : null,
       tick:ticks.indexOf(tick), list:list.scrollTop, visible:!!box && box.top >= outer.top - 1 && box.bottom <= outer.bottom + 1,
       rowFade:!!current?.getAnimations().some(a=>a.transitionProperty?.endsWith('color')),
       tickFade:!!tick?.getAnimations().some(a=>a.transitionProperty?.endsWith('color'))});

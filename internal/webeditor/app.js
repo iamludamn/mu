@@ -161,7 +161,11 @@ async function start() {
       // Use its reading anchor just inside the viewport, past jump margins.
       const {scrollDOM, state} = view;
       const y = scrollDOM.scrollTop * view.scaleY + 12 - view.documentPadding.top;
-      const first = state.doc.lineAt(view.lineBlockAtHeight(Math.max(0, y)).from).number;
+      // CodeMirror includes both edges. At a shared edge select the line
+      // starting at the anchor, not the one ending there.
+      const block = view.lineBlockAtHeight(Math.max(0, y));
+      const pos = block.bottom === y && block.to < state.doc.length ? block.to + 1 : block.from;
+      const first = state.doc.lineAt(pos).number;
       // The last few headings cannot all reach the top. Respect an explicit
       // jump there, including when the entire note already fits the window.
       const limit = scrollDOM.scrollHeight - scrollDOM.clientHeight;

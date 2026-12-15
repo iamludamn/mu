@@ -39,8 +39,13 @@ func webClient(root *os.Root) (http.Handler, error) {
 		}
 		contentType := webAssets[name]
 		if font, ok := strings.CutPrefix(name, "fonts/"); ok && fs.ValidPath(font) &&
-			!strings.ContainsAny(font, "/\\") && !strings.HasPrefix(font, ".") && strings.HasSuffix(font, ".otf") {
-			contentType = "font/otf"
+			!strings.ContainsAny(font, "/\\") && !strings.HasPrefix(font, ".") {
+			switch {
+			case strings.HasSuffix(font, ".otf"):
+				contentType = "font/otf"
+			case strings.HasSuffix(font, ".woff2"):
+				contentType = "font/woff2"
+			}
 		}
 		if contentType == "" {
 			http.NotFound(w, r)

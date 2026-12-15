@@ -1,5 +1,4 @@
-@font-face { font-family:"Mu Sans"; src:url("./fonts/Inter-Regular.otf") format("opentype"); font-style:normal; font-weight:400; font-display:swap }
-@font-face { font-family:"Mu Sans"; src:url("./fonts/Inter-SemiBold.otf") format("opentype"); font-style:normal; font-weight:600; font-display:swap }
+@font-face { font-family:"Mu Sans"; src:url("./fonts/InterVariable.woff2") format("woff2"); font-style:normal; font-weight:100 900; font-display:swap }
 @font-face { font-family:"Mu Sans"; src:url("./fonts/Inter-Italic.otf") format("opentype"); font-style:italic; font-weight:400; font-display:swap }
 @font-face { font-family:"Mu Sans"; src:url("./fonts/Inter-SemiBoldItalic.otf") format("opentype"); font-style:italic; font-weight:600; font-display:swap }
 @font-face { font-family:"Mu Han"; src:url("./fonts/SourceHanSansCN-Regular.otf") format("opentype"); font-style:normal; font-weight:400; font-display:swap }
@@ -8,7 +7,7 @@
 html { background: #fff; color-scheme: only light }
 .mu-startup-error { margin: calc(var(--mygo-titlebar-height, 0px) + 16px) 16px; font: 13px/1.4 system-ui, sans-serif }
 .mu-app {
-  --mu-shell: #f1f1f1; --mu-canvas: #fafafa; --mu-surface: #fff; --mu-soft: #f5f5f5;
+  --mu-shell: #efeff0; --mu-canvas: #fafafa; --mu-surface: #fff; --mu-soft: #f5f5f5;
   --mu-ink: #1e1e1e; --mu-secondary: #525252; --mu-muted: #686868; --mu-prose: #393939;
   --mu-line: #e3e3e3; --mu-border-strong: #c2c2c2; --mu-hover: #0000000d;
   --accent: #242424; --mu-focus: var(--accent); --mu-tint: #00000012; --mu-danger: #b43942;
@@ -59,11 +58,11 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
   content: ""; position: absolute; inset: 0 0 auto; height: 4px; app-region: drag; -webkit-app-region: drag;
 }
 .mu-sheet {
-  --mu-prose: #2d2d2d;
+  --mu-prose: #2f2f31; --mu-ink: #1b1b1b;
   container: sheet / inline-size; position:absolute; z-index:2; display:flex; flex-direction:column; min-width:0; min-height:0;
   inset:var(--sheet-inset) calc(var(--sheet-inset) + var(--stream-offset)) var(--sheet-inset) var(--sheet-left);
-  border: 1px solid var(--mu-line); border-radius: 8px; background: #fbfbfb;
-  box-shadow: 0 2px 10px #0000000d; overflow: hidden;
+  border: 1px solid var(--mu-line); border-radius: 8px; background: #f9f9fa;
+  box-shadow: 0 3px 6px -2px rgb(0 0 0 / 2%), 0 1px 1px rgb(0 0 0 / 4%); overflow: hidden;
 }
 .mu-drag { app-region: drag; -webkit-app-region: drag; user-select: none }
 .mu-save-conflict { background:var(--mu-soft); border-bottom:1px solid var(--mu-line); padding:6px 14px }

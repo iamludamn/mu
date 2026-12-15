@@ -33,8 +33,10 @@ if args.standalone:
         return url, "sha256-" + checksum
 
     css = (output / "app.css").read_text()
-    for font in sorted((output / "fonts").glob("*.otf")):
-        filename = font.relative_to(output).as_posix()
+    for font in sorted((root / "internal/theme/fonts").iterdir()):
+        if font.suffix not in {".otf", ".woff2"}:
+            continue
+        filename = "fonts/" + font.name
         css = css.replace("./" + filename, asset(filename)[0])
     (output / "app.css").write_text(css)
     page = (client / "index.html").read_text()

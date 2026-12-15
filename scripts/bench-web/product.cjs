@@ -116,6 +116,9 @@ async function measure(page, url, directory, bodies, modifier) {
     await page.keyboard.insertText(text);
     await draw();
     await page.keyboard.press('Enter');
+    // The new note may take longer than two frames to load.
+    await page.waitForFunction(file => document.querySelector('.mu-note-title')?.title === file &&
+      document.activeElement?.matches('.cm-content'), text);
     await draw();
   };
   const frame = async (event, action) => {

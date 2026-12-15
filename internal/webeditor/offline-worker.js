@@ -3,7 +3,7 @@ const scope = self.registration.scope;
 const prefix = 'mu-web:' + encodeURIComponent(scope) + ':';
 const name = prefix + 'assets';
 const entry = new URL('index.html', scope).href;
-const pinned = /^\.\/(?:app\.js|app\.css|icon\.svg|fonts\/[\w.-]+\.otf)\?sha256=([A-Za-z0-9+/]{43}=)$/;
+const pinned = /^\.\/(?:app\.js|app\.css|icon\.svg|fonts\/[\w.-]+\.(?:otf|woff2))\?sha256=([A-Za-z0-9+/]{43}=)$/;
 
 function asset(path) {
   const match = pinned.exec(path);

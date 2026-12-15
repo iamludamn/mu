@@ -20,8 +20,10 @@
     BlinkMacSystemFont,
     'PingFang SC',
     sans-serif;
-  font-size: 15.5px;
-  line-height: 28px;
+  font-size: 15px;
+  font-weight: 450;
+  line-height: 24px;
+  letter-spacing: -0.1px;
   caret-color: var(--mu-focus);
   tab-size: 4;
 }
@@ -48,23 +50,25 @@
 .cm-editor .cm-line.mu-md-h5,
 .cm-editor .cm-line.mu-md-h6 {
   color: var(--mu-ink);
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: normal;
 }
 .mu-md-h1 {
   font-size: 28px;
   line-height: 1.286;
 }
-.mu-md-h2 {
-  font-size: 22px;
-  line-height: 1.455;
+.cm-editor .cm-line.mu-md-h2 {
+  font-size: 19px;
+  line-height: 28px;
+  letter-spacing: 0.05px;
 }
 .mu-md-h3 {
-  font-size: 18.5px;
-  line-height: 1.514;
+  font-size: 17px;
+  line-height: 24px;
 }
 .mu-md-h4 {
-  font-size: 16.5px;
-  line-height: 1.455;
+  font-size: 16px;
+  line-height: 24px;
 }
 .mu-md-h5 {
   font-size: 1em;

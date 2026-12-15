@@ -23,7 +23,7 @@ func TestOptionalWebClient(t *testing.T) {
 	if err := root.Mkdir("fonts", 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"app.js", "app.css", "index.html", "sw.js", "icon.svg", "fonts/Regular.otf", ".env", "mu.db"} {
+	for _, name := range []string{"app.js", "app.css", "index.html", "sw.js", "icon.svg", "fonts/Regular.otf", "fonts/Variable.woff2", ".env", "mu.db"} {
 		if err := root.WriteFile(name, []byte(name), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -47,6 +47,7 @@ func TestOptionalWebClient(t *testing.T) {
 	}{
 		{"GET", "/", "", "", 307}, {"GET", "/app", "", "", 307},
 		{"GET", "/app/", "", "", 200}, {"HEAD", "/app/sw.js", "", "", 200},
+		{"GET", "/app/fonts/Variable.woff2", "", "", 200},
 		{"GET", "/app/fonts/Regular.otf", "", "", 200}, {"GET", "/app/fonts/", "", "", 404},
 		{"GET", "/app/.env", "", "", 404}, {"GET", "/app/mu.db", "", "", 404},
 		{"POST", "/app/app.js", "", "", 405}, {"GET", "/app/", "other.test", "", 403},

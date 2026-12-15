@@ -22,12 +22,18 @@ type passageInput struct {
 
 type acceptInput struct {
 	passageInput
-	After   string `json:"after"`
-	Summary string `json:"summary"`
+	After    string              `json:"after"`
+	Summary  string              `json:"summary"`
+	Comments []collab.CommentRef `json:"comments,omitempty"`
+}
+
+type acceptResult struct {
+	revisionResult
+	Settled []collab.CommentRef `json:"settled,omitempty"`
 }
 
 func (n *Notebook) addPassageTools(s *mcp.Server, forward mcp.ToolHandler) {
-	addTool(s, forward, appTool("mu_accept_edit", "Apply one explicitly accepted Mu passage edit.", false), func(_ context.Context, _ *mcp.CallToolRequest, in acceptInput) (*mcp.CallToolResult, revisionResult, error) {
+	addTool(s, forward, appTool("mu_accept_edit", "Apply one explicitly accepted Mu passage edit and optionally settle its matching pending comments.", false), func(_ context.Context, _ *mcp.CallToolRequest, in acceptInput) (*mcp.CallToolResult, acceptResult, error) {
 		out, err := n.acceptPassage(in)
 		return nil, out, err
 	})
@@ -102,13 +108,17 @@ func (in passageInput) resolve(tx *bolt.Tx) (string, int, error) {
 	return current, at, nil
 }
 
-func (n *Notebook) acceptPassage(in acceptInput) (revisionResult, error) {
-	var out revisionResult
+func (n *Notebook) acceptPassage(in acceptInput) (acceptResult, error) {
+	var out acceptResult
 	summary := collab.NormalizeSummary(in.Summary)
 	if summary == "" || in.Before == in.After || len(in.After) > previewLimit {
 		return out, errors.New("invalid passage edit")
 	}
-	err := n.db.Update(func(tx *bolt.Tx) error {
+	refs, err := uniqueCommentRefs(in.Comments)
+	if err != nil {
+		return out, err
+	}
+	err = n.db.Update(func(tx *bolt.Tx) error {
 		current, at, err := in.resolve(tx)
 		if err != nil {
 			return err
@@ -118,8 +128,43 @@ func (n *Notebook) acceptPassage(in acceptInput) (revisionResult, error) {
 		if len(next) > cloud.MaxNoteBytes {
 			return errSize
 		}
-		out, err = saveRevision(tx, []byte(in.Path), next, &summary, &collab.EditRange{From: at, To: end})
-		return err
+		key := []byte(in.Path)
+		rev, err := saveRevision(tx, key, next, &summary, &collab.EditRange{From: at, To: end})
+		if err != nil {
+			return err
+		}
+		out.revisionResult = rev
+		if len(refs) == 0 {
+			return nil
+		}
+		items, err := readEvents(tx, key)
+		if err != nil {
+			return err
+		}
+		users := make(map[string]collab.Event)
+		for _, ev := range items {
+			if ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser {
+				users[ev.ID] = ev
+			}
+		}
+		var settled []collab.CommentRef
+		for _, ref := range refs {
+			if ev, ok := users[ref.ID]; ok && !ev.Addressed && ev.Version == ref.Version {
+				settled = append(settled, ref)
+			}
+		}
+		if len(settled) == 0 {
+			return nil
+		}
+		reply := collab.New(collab.Event{
+			Kind: collab.KindComment, Author: collab.AuthorAgent,
+			Body: summary, Settles: settled,
+		}).PlainReply()
+		if _, err := appendEvents(tx, key, []collab.Event{reply}); err != nil {
+			return err
+		}
+		out.Settled = settled
+		return nil
 	})
 	return out, err
 }

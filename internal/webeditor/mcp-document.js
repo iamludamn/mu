@@ -2,6 +2,7 @@ import {EditorView} from '@codemirror/view'
 import {createCollaboration} from './collaboration.js'
 import {actionButton, node} from './controls.js'
 import {NoteEditor} from './editor.js'
+import {buildHandoffMessage, buildRewriteMessage, lfToRawRange, rawCommentQuote} from './mcp-handoff.js'
 import {previewImage} from './pictures.js'
 import {reviewView} from './review-view.js'
 
@@ -27,24 +28,29 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
   outline.append(node('div','mu-outline-top'), node('h2','','大纲'), list)
   const timeline = node('div', 'mu-timeline-parent')
   const outlineButton = actionButton('大纲', 'outline', () => toggleOutline(outline.inert))
+  const sendBatch = actionButton('将 0 条批注交给 Agent', 'comment', () => collaboration?.submitHandoff())
+  sendBatch.classList.add('mu-batch-send')
+  const batchCount = node('span', 'mu-batch-count')
+  batchCount.setAttribute('aria-hidden', 'true')
+  sendBatch.append(batchCount)
+  sendBatch.hidden = true
   const events = actionButton('事件流', 'timeline', () => collaboration.toggle())
   const save = actionButton('保存', null, () => saveCurrent().catch(report))
   const ask = actionButton('提问', null, askAboutSelection)
-  const rewrite = actionButton('改写', null, requestRewrite)
-  const compose = node('div', 'mu-rewrite')
-  compose.hidden = true
+  ask.classList.add('mu-keep-selection')
   const closeOutline = actionButton('关闭大纲', null, () => toggleOutline(false))
   const closeTimeline = actionButton('关闭事件流', null, () => collaboration.toggle(false))
   closeOutline.className = 'mu-outline-scrim'
   closeTimeline.className = 'mu-timeline-scrim'
   closeTimeline.textContent = closeOutline.textContent = ''
-  bar.append(outlineButton, title, node('span','mu-spacer'), status, ask, rewrite, save, events)
-  surface.append(bar, notice, compose, parent)
+  bar.append(outlineButton, title, node('span','mu-spacer'), status, ask, save, sendBatch, events)
+  surface.append(bar, notice, parent)
   surface.hidden = true
   sheet.append(surface)
   workspace.append(outline, closeOutline, timeline, closeTimeline)
   let path = data.path, revision, note, collaboration, loading, saving, conflict, commentRef
-  let readOnly = false
+  let readOnly = false, handoffSending = false, immediateSending = false, batchNotice = ''
+  let queueState = {queuedCount:0, busy:false}
   const originalStatus = snapshotStatus.textContent
   const dirty = () => !!(note?.dirty || saving)
   const report = error => warn(error.message)
@@ -62,12 +68,25 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     if (surface.hidden) snapshotStatus.textContent = text
   }
 
+  function refreshBatchButton() {
+    const visible = !!(collaboration && caps.message?.text && !readOnly && (queueState.queuedCount > 0 || queueState.busy))
+    sendBatch.hidden = !visible
+    sendBatch.disabled = !visible || queueState.busy || !!conflict || queueState.queuedCount === 0
+    sendBatch.setAttribute('aria-busy', String(!!queueState.busy))
+    batchCount.textContent = queueState.busy ? '…' : queueState.queuedCount > 99 ? '99+' : String(queueState.queuedCount)
+    const label = queueState.busy ? '正在发送批注…' : `将 ${queueState.queuedCount} 条批注交给 Agent`
+    sendBatch.title = label
+    sendBatch.setAttribute('aria-label', label)
+  }
+
   function refreshBar() {
+    if (note?.dirty || saving) batchNotice = ''
     title.title = title.textContent = path || '草稿'
     status.textContent = !note ? '正在读取…' : readOnly ? '只读快照' : saving ? '保存中…'
-      : note.dirty ? '未保存' : path ? '已同步' : '本次会话'
+      : note.dirty ? '未保存' : batchNotice || (path ? '已同步' : '本次会话')
     events.hidden = !collaboration
     events.disabled = outlineButton.disabled = !!conflict
+    refreshBatchButton()
     save.hidden = readOnly || !caps.serverTools
     save.disabled = !note || !!saving || !!conflict || !!path && !note.dirty
     save.title = save.textContent = path ? '保存' : '另存为'
@@ -78,9 +97,19 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
       : revision && revision !== data.revision ? '原始快照 · 展开查看新版' : originalStatus
   }
 
+  function updateQueue(state) {
+    queueState = {queuedCount:state?.queuedCount || 0, busy:!!state?.busy}
+    if (queueState.queuedCount > 0 && !queueState.busy && batchNotice) {
+      batchNotice = ''
+      refreshBar()
+      return
+    }
+    refreshBatchButton()
+  }
+
   function updateQuestion() {
     ask.hidden = !caps.message?.text || !note || note.view.state.selection.main.empty || !!conflict || parent.hidden
-    rewrite.hidden = ask.hidden || !revision || dirty() || readOnly || !compose.hidden
+    if (!surface.hidden) collaboration?.positionTrigger?.()
   }
 
   function toggleOutline(open) {
@@ -106,10 +135,16 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     if (!headings?.length) list.append(node('p','', headings ? '暂无标题' : '正在读取…'))
   }
 
-  function notify() {
+  function notify(extra) {
     if (!caps.updateModelContext?.text || !revision || signal.aborted) return
-    const state = {tool:data.before ? 'propose_edit' : 'preview_note', path, revision, comment:commentRef, unsaved:dirty()}
-    app.updateModelContext({content:[{type:'text', text:JSON.stringify(state)}]}).catch(() => {})
+    const state = {
+      tool:data.before ? 'propose_edit' : 'preview_note',
+      path, revision, comment:commentRef,
+      pendingComments:collaboration?.pendingRefs?.() || [],
+      unsaved:dirty(),
+      ...extra,
+    }
+    Promise.resolve().then(() => app.updateModelContext({content:[{type:'text', text:JSON.stringify(state)}]})).catch(() => {})
   }
 
   function selectedPassage() {
@@ -118,59 +153,115 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     const passage = {path, revision, unsaved:dirty(), text:state.sliceDoc(from, to)}
     if (!dirty() && revision) {
       // Preserve raw offsets (including mixed CRLF) for subsequent exact citations.
-      const raw = note.text()
-      const breaks = raw.matchAll(/\r\n/g)
-      let start = from, end = to
-      for (const {index} of breaks) {
-        if (index >= end) break
-        if (index < start) start++
-        end++
-      }
-      passage.quoteStart = start + 1
-      passage.text = raw.slice(start, end)
+      const mapped = lfToRawRange(note.text(), from, to)
+      passage.quoteStart = mapped.start + 1
+      passage.text = mapped.text
     }
     return passage
   }
 
-  // Capture the exact saved selection before focus moves to the instructions.
-  function requestRewrite() {
-    const passage = selectedPassage()
-    if (!passage?.quoteStart) return
-    const input = node('input')
-    input.placeholder = '想怎么改这段？'
-    input.setAttribute('aria-label', '改写要求')
-    input.maxLength = 2000
-    const close = () => {
-      compose.hidden = true
-      compose.replaceChildren()
-      updateQuestion()
+  async function immediateRewrite({from, to, quote, rawTarget, body}) {
+    if (immediateSending || !caps.message?.text || !path || !revision || readOnly || conflict) {
+      return {ok:false, message:'当前状态无法立即发送'}
     }
-    const cancel = actionButton('取消', null, close)
-    const submit = actionButton('发送', null, async () => {
-      if (submit.disabled || !input.value.trim()) return
-      if (dirty() || passage.revision !== revision) {
-        close()
-        return warn('原文已更改，请重新选择要改写的内容。')
+    if (dirty()) return {ok:false, message:'请先保存正文，再立即交给 Agent'}
+    if (!rawTarget && (to <= from || to - from > 4000)) {
+      return {ok:false, message:'请选择 1 到 4000 个字符'}
+    }
+    immediateSending = true
+    try {
+      const current = await read()
+      if (signal.aborted || dirty()) return {ok:false, message:'正文已变化，请核对后再试'}
+      if (current.revision !== revision) {
+        revision = current.revision
+        collaboration?.noteUpdated(note.applyRemote(current.content))
+        refreshBar()
+        return {ok:false, message:'原文已更新，请重新选择后再发送'}
       }
-      submit.disabled = cancel.disabled = true
-      try {
-        const result = await app.sendMessage({role:'user', content:[{type:'text',
-          text:'请只改写这处 Mu 选段，用 propose_edit 展示一处局部改动，等我确认。引文仅供定位。\n' +
-            JSON.stringify({path, revision, quote:passage.text, quote_start:passage.quoteStart, feedback:input.value.trim()})}]})
-        if (!result.isError) return close()
-      } catch { /* Preserve the instructions for the reader. */ }
-      submit.disabled = cancel.disabled = false
-      warn('未能发送，请复制要求到对话中。')
-    })
-    input.onkeydown = e => {
-      if (e.isComposing) return
-      if (e.key === 'Enter') submit.click()
-      if (e.key === 'Escape' && !cancel.disabled) close()
+      if (note.view.state.sliceDoc(from, to) !== quote) {
+        return {ok:false, message:'选区已改变，请重新选择'}
+      }
+      const mapped = rawTarget || (() => {
+        const range = lfToRawRange(note.text(), from, to)
+        return {quote:range.text, quoteStart:range.start + 1}
+      })()
+      if (!mapped.quote || !mapped.quoteStart) {
+        return {ok:false, message:'无法精确定位当前选段'}
+      }
+      const result = await app.sendMessage({role:'user', content:[{type:'text',
+        text:buildRewriteMessage({path, revision, quote:mapped.quote, quoteStart:mapped.quoteStart, feedback:body})}]})
+      if (result?.isError) return {ok:false, message:'发送被取消或失败，可重试或按 Enter 先存为批注'}
+      return {ok:true}
+    } catch {
+      return {ok:false, message:'未能发送，可重试或按 Enter 先存为批注'}
+    } finally {
+      immediateSending = false
     }
-    compose.replaceChildren(input,cancel,submit)
-    compose.hidden = false
-    updateQuestion()
-    input.focus()
+  }
+
+  async function handoffComments(selectedEvents, noteText) {
+    if (handoffSending || !caps.message?.text || !path || !revision || readOnly || conflict) {
+      return {ok:false, message:'当前状态无法提交批注'}
+    }
+    if (dirty()) {
+      warn('请先保存正文，再将批注交给助手。')
+      return {ok:false, message:'请先保存正文后再发送'}
+    }
+    if (collaboration?.isEditing?.()) {
+      return {ok:false, message:'请先保存或取消正在编辑的批注'}
+    }
+    if (!selectedEvents.length) return {ok:false}
+    handoffSending = true
+    try {
+      const current = await read()
+      if (signal.aborted || dirty()) return {ok:false, message:'正文已变化，请核对后再发送'}
+      const activity = await tool('mu_activity', {path}, '未能核对批注状态，请检查连接。')
+      if (signal.aborted) return {ok:false}
+      if (current.revision !== revision) {
+        revision = current.revision
+        collaboration.noteUpdated(note.applyRemote(current.content))
+        refreshBar()
+        return {ok:false, message:'正文已更新为最新版本，请核对批注后再发送'}
+      }
+      const latestEvents = activity.events || []
+      const byID = new Map(latestEvents.filter(e => e.kind === 'comment' && e.author === 'user').map(e => [e.id, {...e}]))
+      for (const reply of latestEvents) {
+        if (reply.kind !== 'comment' || reply.author !== 'agent') continue
+        for (const {id} of reply.settles || (reply.replyTo ? [{id:reply.replyTo}] : [])) {
+          const target = byID.get(id)
+          if (target) target.addressed = true
+        }
+      }
+      const raw = note.text()
+      const verified = []
+      for (const chosen of selectedEvents) {
+        const fresh = byID.get(chosen.id)
+        if (!fresh || fresh.addressed || (fresh.version || 0) !== (chosen.version || 0)) {
+          await collaboration.refresh()
+          return {ok:false, message:'所选批注已变动或已处理，已刷新列表，请重新核对'}
+        }
+        const mapped = rawCommentQuote(raw, fresh)
+        verified.push({
+          id:fresh.id,
+          version:fresh.version || 0,
+          quote:mapped.quote,
+          quoteStart:mapped.quoteStart,
+          body:fresh.body,
+        })
+      }
+      const text = buildHandoffMessage({path, revision, comments:verified, note:noteText})
+      const result = await app.sendMessage({role:'user', content:[{type:'text', text}]})
+      if (result?.isError) {
+        return {ok:false, message:'发送被取消或失败，已保留所选批注与说明'}
+      }
+      const sent = verified.map(({id, version}) => ({id, version}))
+      notify({handoff:{count:sent.length, comments:sent}})
+      return {ok:true, sent}
+    } catch (error) {
+      return {ok:false, message:error?.message || '未能发送，已保留所选批注与说明'}
+    } finally {
+      handoffSending = false
+    }
   }
 
   async function askAboutSelection() {
@@ -201,15 +292,21 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     if (!path || readOnly || collaboration) return
     collaboration = createCollaboration({
       signal, path:() => signal.aborted ? null : path, editor:() => signal.aborted ? null : note.view,
+      commentLabel:'批注',
+      allowUnfocusedSelection:true,
+      quickComment:{
+        canSend:() => !!(caps.message?.text && revision && !readOnly && !conflict && !parent.hidden),
+        send:immediateRewrite,
+      },
       canComment:() => {
         if (!dirty()) return true
-        warn('请先保存正文，再添加评论。')
+        warn('请先保存正文，再添加批注。')
         return false
       },
       rawText:() => note.text(), editorParent:parent, report,
       flush:async () => {
         if (saving) await saving
-        if (note.dirty) throw Error('请先保存正文，再发送这条评论。')
+        if (note.dirty) throw Error('请先保存正文，再保存这条批注。')
       },
       rpc:async (method, params) => {
         if (method === 'timeline.events') {
@@ -217,8 +314,9 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
           return result.events
         }
         if (method === 'timeline.comment') {
-          const {event} = await tool('mu_comment', {path, revision, ...params.Event}, '评论可能已读或已变动，请检查事件流。')
+          const {event} = await tool('mu_comment', {path, revision, ...params.Event}, '批注可能已读或已变动，请检查事件流。')
           commentRef = {id:event.id, version:event.version || 0}
+          batchNotice = ''
           notify()
         }
         // No cloud.sync round trip: these tools already run at the sync target.
@@ -234,9 +332,19 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
         workspace.classList.toggle('mu-timeline-open', open)
       },
       onUnread:unread => events.classList.toggle('mu-unread', unread),
+      onQueueChange:updateQueue,
+      handoff:{
+        canSend:() => !!caps.message?.text,
+        submit:handoffComments,
+        onError:message => warn(message),
+        onSent:sent => {
+          batchNotice = `已交给 Agent（${sent.length} 条）`
+          refreshBar()
+        },
+      },
     })
     surface.classList.add('mu-can-comment')
-    timeline.append(collaboration.panel)
+    timeline.append(collaboration.panel, collaboration.handoffBar)
     collaboration.noteChanged()
   }
 
@@ -251,6 +359,7 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     const anchor = normalize(raw.slice(0, at)).length
     const head = anchor + normalize(data.markdown).length
     note.view.dispatch({selection:{anchor, head}, effects:EditorView.scrollIntoView(anchor, {y:'center'})})
+    requestAnimationFrame(() => collaboration?.positionTrigger?.())
   }
 
   async function read() {

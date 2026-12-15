@@ -560,8 +560,61 @@ func TestConcurrentSettlement(t *testing.T) {
 	if (<-done == nil) == (<-done == nil) {
 		t.Fatal("expected exactly one committed batch")
 	}
-	got, err := n.timeline(path, "")
+	got, err := n.timeline(path, "", nil)
 	if err != nil || len(got.Events) != 4 || !got.Events[1].Addressed || got.Events[0].Addressed == got.Events[2].Addressed {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestTargetedTimelineLeavesUnselectedCommentsEditable(t *testing.T) {
+	n, c, s := collabServer(t)
+	const path = "targeted.md"
+	start := callCollab[revisionResult](t, s, "write_note", writeInput{Path: path, Content: "第一段\n\n第二段\n\n第三段"})
+	post := func(ev ...collab.Event) {
+		t.Helper()
+		if _, err := c.PostEvents(t.Context(), n.id, path, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c1 := collab.New(collab.Event{ID: "c1", Kind: collab.KindComment, Author: collab.AuthorUser, Quote: "第一段", QuoteStart: 1, Body: "改一"})
+	c2 := collab.New(collab.Event{ID: "c2", Version: 1, Kind: collab.KindComment, Author: collab.AuthorUser, Quote: "第二段", QuoteStart: 6, Body: "改二"})
+	c3 := collab.New(collab.Event{ID: "c3", Kind: collab.KindComment, Author: collab.AuthorUser, Quote: "第三段", QuoteStart: 11, Body: "留着"})
+	post(c1, c2, c3)
+	reject := func(in timelineInput) {
+		t.Helper()
+		res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_timeline", Arguments: in})
+		if err != nil || !res.IsError {
+			t.Fatalf("expected error for %+v, got %+v %v", in, res, err)
+		}
+	}
+	reject(timelineInput{Path: path, SinceID: start.EventID, Comments: []collab.CommentRef{{ID: "c1"}}})
+	reject(timelineInput{Path: path, Comments: []collab.CommentRef{{ID: "c1"}, {ID: "c1"}}})
+	reject(timelineInput{Path: path, Comments: []collab.CommentRef{{ID: "c2", Version: 0}}})
+	reject(timelineInput{Path: path, Comments: []collab.CommentRef{{ID: "missing"}}})
+
+	got := callCollab[timelineResult](t, s, "get_timeline", timelineInput{
+		Path:     path,
+		Comments: []collab.CommentRef{{ID: "c2", Version: 1}, {ID: "c1", Version: 0}},
+	})
+	if got.Revision != start.Revision || len(got.Events) != 2 || got.Events[0].ID != "c1" || got.Events[1].ID != "c2" || !got.Events[0].Read || !got.Events[1].Read {
+		t.Fatalf("targeted timeline: %+v", got)
+	}
+	all, err := c.GetEvents(t.Context(), n.id, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]collab.Event{}
+	for _, ev := range all {
+		byID[ev.ID] = ev
+	}
+	if !byID["c1"].Read || !byID["c2"].Read || byID["c3"].Read || !byID["c3"].OpenComment() {
+		t.Fatalf("unselected comment was locked: %+v", all)
+	}
+	// Unselected c3 must remain editable via mu_comment.
+	edited := callCollab[commentResult](t, s, "mu_comment", appCommentInput{
+		Path: path, Revision: start.Revision, ID: "c3", Version: 0, Quote: "第三段", QuoteStart: 11, Body: "改三",
+	}).Event
+	if edited.Version != 1 || edited.Body != "改三" {
+		t.Fatalf("edited unselected comment: %+v", edited)
 	}
 }

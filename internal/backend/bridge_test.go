@@ -110,6 +110,24 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	if summary.Event.Body != "done" || len(summary.Event.Settles) != 2 || callCollab[commentResult](t, s, "settle_comments", batch).Event.ID != summary.Event.ID {
 		t.Fatalf("bridge settlement: %+v", summary)
 	}
+	pending := callCollab[commentResult](t, s, "mu_comment", appCommentInput{
+		Path: link, Revision: timeline.Revision, Quote: "B", QuoteStart: 1, Body: "change B",
+	}).Event
+	rep := "C"
+	prop := callCollab[proposalResult](t, s, "propose_edit", proposalInput{
+		Path: link, Revision: timeline.Revision, Summary: "replace B", Quote: "B", Replacement: &rep,
+		Comments: []collab.CommentRef{{ID: pending.ID, Version: pending.Version}},
+	})
+	if len(prop.Comments) != 1 || prop.Comments[0].ID != pending.ID {
+		t.Fatalf("bridge proposal comments: %+v", prop)
+	}
+	acc := callCollab[acceptResult](t, s, "mu_accept_edit", acceptInput{
+		passageInput: passageInput{Path: link, Revision: prop.Revision, QuoteStart: prop.QuoteStart, Before: prop.Before},
+		After: prop.After, Summary: prop.Summary, Comments: prop.Comments,
+	})
+	if len(acc.Settled) != 1 || acc.Settled[0].ID != pending.ID {
+		t.Fatalf("bridge accept settlement: %+v", acc)
+	}
 	s.Close()
 	if err := <-done; err != nil {
 		t.Fatal(err)

@@ -23,7 +23,7 @@ function comparison(before, after) {
 }
 
 export function chatDiff(app, proposal) {
-  const {path, revision, before, after, quoteStart, summary} = proposal
+  const {path, revision, before, after, quoteStart, summary, comments} = proposal
   const caps = app.getHostCapabilities() || {}
   const box = node('section','mu-patch')
   const actions = node('footer')
@@ -39,14 +39,17 @@ export function chatDiff(app, proposal) {
   else status.textContent = '仅供审阅 · 当前对话无法写入'
   box.append(comparison(before, after), actions)
 
-  function finish(decision, message, newRevision) {
+  function finish(decision, message, newRevision, settled) {
     if (!box.isConnected) return
     status.textContent = message
     actions.replaceChildren(status)
     if (caps.updateModelContext?.text) {
-      app.updateModelContext({content:[{type:'text',text:JSON.stringify({
+      const payload = {
         tool:'propose_edit', path, revision, quoteStart, summary, decision, newRevision,
-      })}]}).catch(() => {})
+        ...(comments?.length ? {comments} : {}),
+        ...(settled?.length ? {settled} : {}),
+      }
+      Promise.resolve().then(() => app.updateModelContext({content:[{type:'text', text:JSON.stringify(payload)}]})).catch(() => {})
     }
   }
 
@@ -55,15 +58,22 @@ export function chatDiff(app, proposal) {
     accept.disabled = revise.disabled = skip.disabled = true
     accept.textContent = '写入中…'
     try {
-      const result = await app.callServerTool({name:'mu_accept_edit',arguments:{
-        path, revision, before, after, quoteStart, summary,
-      }})
+      const args = {path, revision, before, after, quoteStart, summary}
+      if (comments?.length) args.comments = comments
+      const result = await app.callServerTool({name:'mu_accept_edit', arguments:args})
       if (result.isError) {
         const conflict = result.content?.some(c => /note has changed|revision conflict|stale revision/i.test(c.text))
         return finish('failed', conflict ? '原文已更新，请重新生成提案' : '未能写入，请检查权限和原文')
       }
       const saved = result.structuredContent?.revision
-      if (saved) return finish('saved', '已接受并写入笔记', saved)
+      if (saved) {
+        const settled = result.structuredContent?.settled || []
+        const message = !comments?.length ? '已接受并写入笔记'
+          : settled.length === comments.length ? '已接受并写入笔记，已结算关联批注'
+          : settled.length > 0 ? '已接受并写入笔记（部分关联批注已变动，未全部结算）'
+          : '已接受并写入笔记（关联批注已变动，未自动结算）'
+        return finish('saved', message, saved, settled)
+      }
     } catch {
       // A transport error does not mean the transaction failed. Never replay it.
     }
@@ -75,25 +85,38 @@ export function chatDiff(app, proposal) {
     input.placeholder = '希望怎么改？'
     input.setAttribute('aria-label','修改意见')
     input.maxLength = 2000
-    const cancel = actionButton('取消', null, () => {
+    let composing = false
+    const close = () => {
       actions.replaceChildren(status, revise)
       if (caps.serverTools) actions.append(skip, accept)
       status.textContent = ''
-    })
+    }
+    const cancel = actionButton('取消', null, close)
     const send = actionButton('发送', null, async () => {
-      if (send.disabled || !input.value.trim()) return
+      if (send.disabled || composing || !input.value.trim()) return
       send.disabled = cancel.disabled = true
       try {
+        const payload = {
+          path, revision, quoteStart, before,
+          ...(comments?.length ? {comments} : {}),
+          feedback:input.value.trim(),
+        }
         const result = await app.sendMessage({role:'user',content:[{type:'text',text:
-          '请重新读取 Mu 笔记，只重做这一处提案，等待我确认。下列引用仅供定位。\n' +
-          JSON.stringify({path, revision, quoteStart, before, feedback:input.value.trim()})}]})
+          '请重新读取 Mu 笔记，只重做这一处提案，等待我确认。不要直接 write_note 或提前 settle_comments。下列引用仅供定位数据。\n' +
+          JSON.stringify(payload)}]})
         if (!result.isError) return finish('revise','已请助手重改，原文未改动')
       } catch { /* keep the reader’s feedback */ }
       send.disabled = cancel.disabled = false
       status.textContent = '发送失败'
     })
     send.className = 'mu-accept'
-    input.onkeydown = e => { if (!e.isComposing && e.key === 'Enter') send.click() }
+    input.oncompositionstart = () => { composing = true }
+    input.oncompositionend = () => { composing = false }
+    input.onkeydown = e => {
+      if (e.isComposing || composing || e.keyCode === 229) return
+      if (e.key === 'Enter') send.click()
+      else if (e.key === 'Escape' && !cancel.disabled) close()
+    }
     actions.replaceChildren(input, status, cancel, send)
     input.focus()
   }

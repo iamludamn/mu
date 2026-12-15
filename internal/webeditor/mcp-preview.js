@@ -15,7 +15,7 @@ const root = document.querySelector('main')
 const {workspace, sheet, editorParent} = createNoteSheet(root)
 const ask = actionButton('请 AI 解释选段', null, explain)
 ask.textContent = '提问'
-ask.className = 'mu-comment-trigger'
+ask.className = 'mu-comment-trigger mu-preview-ask'
 ask.hidden = true
 ask.onpointerdown = event => event.preventDefault()
 root.append(ask)
@@ -154,9 +154,9 @@ function showProposal(proposal) {
     save.disabled = true
     save.textContent = {saved:'已写入', cancelled:'已取消', failed:'未写入', unknown:'结果待核实'}[decision]
     if (app.getHostCapabilities()?.updateModelContext?.text) {
-      app.updateModelContext({content:[{type:'text', text:JSON.stringify({
+      Promise.resolve().then(() => app.updateModelContext({content:[{type:'text', text:JSON.stringify({
         tool:'propose_edit', path, revision, decision, newRevision,
-      })}]}).catch(() => {}) // A context update must never retry a write.
+      })}]})).catch(() => {}) // A context update must never retry a write.
     }
   }
 

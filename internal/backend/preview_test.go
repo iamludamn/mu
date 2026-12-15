@@ -2,6 +2,7 @@ package backend
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -110,7 +111,7 @@ func TestExcerptAndProposedEdit(t *testing.T) {
 		if in.Replacement != nil {
 			want.QuoteStart, want.Before, want.After = 9, "石桥", "旧书店"
 		}
-		if got != want {
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("unexpected proposal: %+v", got)
 		}
 	}

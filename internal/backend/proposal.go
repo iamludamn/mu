@@ -2,39 +2,71 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/iamludamn/mu/internal/collab"
 	"github.com/iamludamn/mu/internal/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	bolt "go.etcd.io/bbolt"
 )
 
 type proposalInput struct {
-	Path        string  `json:"path" jsonschema:"Existing note path or Mu share link."`
-	Revision    string  `json:"revision" jsonschema:"Exact revision from read_note or preview_note."`
-	Summary     string  `json:"summary" jsonschema:"Short description shown to the reviewer and saved in the timeline (60 characters)."`
-	Content     *string `json:"content,omitempty" jsonschema:"Complete proposed Markdown. Omit when using quote and replacement."`
-	Quote       string  `json:"quote,omitempty" jsonschema:"Exact original Markdown to replace. Must be unique unless quote_start is provided."`
-	QuoteStart  int     `json:"quote_start,omitempty" jsonschema:"One-based UTF-16 position of quote in the original Markdown."`
-	Replacement *string `json:"replacement,omitempty" jsonschema:"New Markdown for just the quoted passage. Empty string deletes it."`
+	Path        string              `json:"path" jsonschema:"Existing note path or Mu share link."`
+	Revision    string              `json:"revision" jsonschema:"Exact revision from read_note or preview_note."`
+	Summary     string              `json:"summary" jsonschema:"Short description shown to the reviewer and saved in the timeline (60 characters)."`
+	Content     *string             `json:"content,omitempty" jsonschema:"Complete proposed Markdown. Omit when using quote and replacement."`
+	Quote       string              `json:"quote,omitempty" jsonschema:"Exact original Markdown to replace. Must be unique unless quote_start is provided."`
+	QuoteStart  int                 `json:"quote_start,omitempty" jsonschema:"One-based UTF-16 position of quote in the original Markdown."`
+	Replacement *string             `json:"replacement,omitempty" jsonschema:"New Markdown for just the quoted passage. Empty string deletes it."`
+	Comments    []collab.CommentRef `json:"comments,omitempty" jsonschema:"Optional pending user comments (id and version) addressed by this passage edit. Validated without marking read and settled only after the reader accepts this diff."`
 }
 
 type proposalResult struct {
-	QuoteStart int    `json:"quoteStart,omitempty"`
-	Path       string `json:"path"`
-	Revision   string `json:"revision"`
-	Summary    string `json:"summary"`
-	Before     string `json:"before"`
-	After      string `json:"after"`
+	QuoteStart int                 `json:"quoteStart,omitempty"`
+	Path       string              `json:"path"`
+	Revision   string              `json:"revision"`
+	Summary    string              `json:"summary"`
+	Before     string              `json:"before"`
+	After      string              `json:"after"`
+	Comments   []collab.CommentRef `json:"comments,omitempty"`
+}
+
+func (n *Notebook) readActivity(ctx context.Context, forward mcp.ToolHandler, path string) ([]collab.Event, error) {
+	if forward == nil {
+		var items []collab.Event
+		err := n.db.View(func(tx *bolt.Tx) error {
+			key := []byte(path)
+			if tx.Bucket(revisions).Get(key) == nil {
+				return fs.ErrNotExist
+			}
+			var err error
+			items, err = readEvents(tx, key)
+			return err
+		})
+		return items, err
+	}
+	args, _ := json.Marshal(pathInput{Path: path})
+	result, err := forward(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "mu_activity", Arguments: args}})
+	if err != nil {
+		return nil, err
+	}
+	var out eventList
+	raw, err := json.Marshal(result.StructuredContent)
+	if result.IsError || err != nil || json.Unmarshal(raw, &out) != nil {
+		return nil, errors.New("cannot verify comments; check note path and Mu server version")
+	}
+	return out.Events, nil
 }
 
 // A positive QuoteStart distinguishes an independently reviewable passage from a full revision.
 func (n *Notebook) addProposal(s *mcp.Server, forward mcp.ToolHandler, meta mcp.Meta) {
 	tool := &mcp.Tool{
 		Name: "propose_edit", Meta: meta,
-		Description: "Show one pending change in chat. Prefer one quote + replacement call per independent passage. Explain the reason between calls. Reuse the same original revision for disjoint changes. Use content only for a single whole-document review. Never saves. Wait for the reader to accept each change. Do not call write_note automatically.",
+		Description: "Show one pending change in chat. Prefer one quote + replacement call per independent passage. Explain the reason between calls. Reuse the same original revision for disjoint changes. Supply comments refs on a passage edit when that single change addresses them; they stay pending until accepted. Use content only for a single whole-document review. Never saves. Wait for the reader to accept each change. Do not call write_note or settle_comments automatically.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
 	}
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in proposalInput) (*mcp.CallToolResult, proposalResult, error) {
@@ -51,12 +83,29 @@ func (n *Notebook) addProposal(s *mcp.Server, forward mcp.ToolHandler, meta mcp.
 		if !full && !partial {
 			return nil, out, errors.New("provide either content or quote with replacement")
 		}
+		if len(in.Comments) > 0 && !partial {
+			return nil, out, errors.New("comments applies only to passage edits (quote and replacement)")
+		}
+		refs, err := uniqueCommentRefs(in.Comments)
+		if err != nil {
+			return nil, out, err
+		}
 		note, err := n.exportNote(ctx, forward, in.Path)
 		if err != nil {
 			return nil, out, err
 		}
 		if note.Revision != in.Revision {
 			return nil, out, errStale
+		}
+		if len(refs) > 0 {
+			items, err := n.readActivity(ctx, forward, in.Path)
+			if err != nil {
+				return nil, out, err
+			}
+			if err := validatePendingComments(items, refs); err != nil {
+				return nil, out, err
+			}
+			out.Comments = refs
 		}
 		before := note.Content
 		var after string

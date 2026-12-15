@@ -133,56 +133,203 @@ async function checkReview(home, page, app, original) {
     await app.locator('.mu-selected-text').first().waitFor()
     const editorBody = app.locator('.mu-document .cm-content[contenteditable=true]')
     const trace = process.env.MU_TRACE
+    const modEnter = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter'
+    // Workflow 1: single near-selection 「批注」 trigger + unified composer (Enter saves, Shift+Enter newline, Cmd/Ctrl+Enter sends single propose_edit), while top-bar 「提问」 stays available.
+    await app.locator('.mu-comment-trigger:visible').waitFor()
+    assert.equal(await app.locator('.mu-selection-actions').count(), 0)
     await button('提问').click()
     await page.waitForFunction(() => window.reply.includes('屋檐'))
     assert.ok(!(await page.evaluate(() => window.reply)).includes('石桥'))
-    await button('改写').click()
-    await app.getByLabel('改写要求').fill('加一个地标')
-    await button('发送').click()
+    // Top-right batch button is hidden when there are no queued comments.
+    assert.equal(await app.locator('.mu-batch-send:visible').count(), 0)
+    await button('批注').click()
+    const composer = app.getByRole('textbox', {name:'写下批注'})
+    await composer.waitFor()
+    await composer.fill('加一个地标')
+    // Shift+Enter inserts a newline without submitting.
+    await composer.press('Shift+Enter')
+    await composer.type('保留语气')
+    assert.equal(await composer.inputValue(), '加一个地标\n保留语气')
+    await composer.fill('加一个地标')
+    // Host failure / cancellation on Cmd/Ctrl+Enter must keep the unified composer and user's text intact.
+    await page.evaluate(() => { window.failMessage = true; window.messages = [] })
+    await composer.press(modEnter)
+    await app.getByText('发送被取消或失败，可重试或按 Enter 先存为批注').waitFor()
+    assert.equal(await composer.inputValue(), '加一个地标')
+    assert.equal(await page.evaluate(() => window.messages.length), 1)
+    // Retry via non-keyboard auxiliary button succeeds, guards double-click, does NOT save to mu_comment, and sends exact single propose_edit request.
+    await page.evaluate(() => { window.failMessage = false; window.delayMessage = 40; window.messages = [] })
+    await button('立即交给 Agent 改写').evaluate(el => { el.click(); el.click() })
+    await composer.waitFor({state:'hidden'})
     await page.waitForFunction(() => window.reply.includes('加一个地标'))
+    assert.equal(await page.evaluate(() => window.messages.length), 1)
+    await page.evaluate(() => { window.delayMessage = 0 })
     const request = JSON.parse((await page.evaluate(() => window.reply)).split('\n')[1])
     assert.deepEqual(request,{path:name,revision,quote,quote_start:original.indexOf(quote)+1,feedback:'加一个地标'})
     assert.deepEqual(writes,[])
+    const activity = async () => (await call('mu_activity',{path:name})).structuredContent.events
+    assert.equal((await activity()).filter(e => e.author === 'user').length, 0)
     await button('大纲').click()
     await button('沿途停三次').click()
     if (trace) await page.locator('iframe').screenshot({path:path.join(trace,'expanded.png')})
     await button('大纲').click()
-    await editorBody.locator('.mu-md-strong').first().selectText()
-    await button('评论').click()
-    const comment = app.getByRole('textbox', {name:'写下评论'})
-    await comment.fill('这里补充地名。')
-    await button('发送').click()
-    await comment.waitFor({state:'hidden'})
+    // Workflow 2: continuous passage comments save only to Mu (Enter / 保存), never auto-open Event Stream, and update top-right count button.
+    await page.evaluate(() => { window.messages = [] })
+    const addPassageComment = async (locator, body, useEnter = true) => {
+      await locator.selectText()
+      await button('批注').click()
+      const field = app.getByRole('textbox', {name:'写下批注'})
+      await field.fill(body)
+      if (useEnter) await field.press('Enter')
+      else await button('保存批注').click()
+      await field.waitFor({state:'hidden'})
+    }
+    const timelineOpen = () => app.locator('.mu-workspace').evaluate(el => el.classList.contains('mu-timeline-open'))
+    await addPassageComment(editorBody.locator('.mu-md-strong').first(), '这里补充地名。', false)
+    await button('将 1 条批注交给 Agent').waitFor()
+    // Event Stream must NOT auto-open when adding comments.
+    assert.equal(await timelineOpen(), false)
+    // Immediate Cmd/Ctrl+Enter rewrite while 1 comment is queued must NOT add to queue or sweep in the old queued comment.
+    await editorBody.getByText('沿途停三次', {exact:false}).first().selectText()
+    await button('批注').click()
+    await composer.fill('换个更轻的标题')
+    await composer.press(modEnter)
+    await composer.waitFor({state:'hidden'})
+    assert.equal(await page.evaluate(() => window.messages.length), 1)
+    const quickReq = JSON.parse((await page.evaluate(() => window.messages[0])).split('\n')[1])
+    assert.equal(quickReq.feedback, '换个更轻的标题')
+    assert.equal('comments' in quickReq, false)
+    await button('将 1 条批注交给 Agent').waitFor()
+    await page.evaluate(() => { window.messages = [] })
+    await addPassageComment(editorBody.getByText('听屋檐的水一滴滴落下来', {exact:false}).first(), '交代营业时间。', true)
+    await addPassageComment(editorBody.getByText('换条路回家就好', {exact:false}).first(), '先留着不交给助手。', true)
+    assert.equal(await page.evaluate(() => window.messages.length), 0)
+    await button('将 3 条批注交给 Agent').waitFor()
+    assert.equal(await timelineOpen(), false)
+    // Open independent Event Stream only to inspect, edit unread comment 1, and uncheck comment 3 -> top-right count syncs 3 -> 2.
     await button('事件流').click()
     await app.getByText('这里补充地名。').waitFor()
-    const activity = async () => (await call('mu_activity',{path:name})).structuredContent.events
-    const [change, feedback] = await activity()
+    const initialEvents = await activity()
+    const [change, feedback1, feedback2, feedback3] = initialEvents
     assert.equal(change.kind, 'update')
-    assert.equal(feedback.author, 'user')
-    assert.ok(feedback.quote.includes('梧桐树下'))
-    assert.ok(!feedback.read)
-    await page.waitForFunction(id => window.decision?.comment?.id === id, feedback.id)
-    await button('编辑').click()
+    assert.equal(feedback1.author, 'user')
+    assert.ok(feedback1.quote.includes('梧桐树下'))
+    assert.ok(!feedback1.read && !feedback2.read && !feedback3.read)
+    await page.waitForFunction(id => window.decision?.comment?.id === id, feedback3.id)
+    await app.locator('.mu-timeline article').filter({hasText:'这里补充地名。'}).getByRole('button', {name:'编辑', exact:true}).click()
     const edit = app.getByRole('textbox', {name:'编辑评论'})
     await edit.fill('补充书店附近的地名。')
     await edit.press('Control+Enter')
     await app.getByText('补充书店附近的地名。').waitFor()
-    assert.equal((await activity())[1].version, 1)
+    assert.equal((await activity()).find(e => e.id === feedback1.id).version, 1)
+    await app.locator('.mu-timeline article').filter({hasText:'先留着不交给助手。'}).locator('input[type=checkbox]').uncheck()
+    await button('将 2 条批注交给 Agent').waitFor()
+    // Close Event Stream and click the top-right count button DIRECTLY (no Event Stream open, no Mu confirmation dialog!).
+    await button('事件流').click()
+    assert.equal(await timelineOpen(), false)
+    // Narrow screen check with top-right batch count button.
+    await page.setViewportSize({width:354, height:760})
+    assert.ok(await app.locator('.mu-note-nav').evaluate(el => el.scrollWidth <= el.clientWidth))
+    await page.setViewportSize({width:1030, height:760})
+    // Host cancellation/error preserves top-right count (2) and queued comments.
+    await page.evaluate(() => { window.failMessage = true; window.messages = [] })
+    await button('将 2 条批注交给 Agent').click()
+    await app.locator('.mu-save-conflict').getByText('发送被取消或失败，已保留所选批注与说明').waitFor()
+    await button('将 2 条批注交给 Agent').waitFor()
+    // Direct click on top-right button succeeds even when updateModelContext rejects, and guards double-click re-entrancy.
+    await page.evaluate(() => { window.failMessage = false; window.failContext = true; window.delayMessage = 40; window.messages = [] })
+    await button('将 2 条批注交给 Agent').evaluate(el => { el.click(); el.click() })
+    await app.locator('.mu-batch-send').waitFor({state:'hidden'})
+    assert.equal(await page.evaluate(() => window.messages.length), 1)
+    await page.evaluate(() => { window.failContext = false; window.delayMessage = 0 })
+    const handoffMsg = await page.evaluate(() => window.messages[0])
+    assert.match(handoffMsg, /propose_edit/)
+    assert.match(handoffMsg, /settle_comments/)
+    const handoffPayload = JSON.parse(handoffMsg.split('\n')[1])
+    assert.equal(handoffPayload.path, name)
+    assert.equal(handoffPayload.revision, revision)
+    assert.deepEqual(handoffPayload.comments.map(c => ({id:c.id, version:c.version})), [
+      {id:feedback1.id, version:1}, {id:feedback2.id, version:0},
+    ])
+    // ACK removes sent items from queued count without marking them read or addressed in Mu.
+    for (const ev of (await activity()).filter(e => e.author === 'user')) {
+      assert.ok(!ev.read && !ev.addressed)
+    }
+    // Adding a 4th comment queues ONLY that new comment (count = 1; previously sent comments are NOT swept into the next batch!).
+    await addPassageComment(editorBody.getByText('下雨天的散步指南', {exact:false}).first(), '先核对版本再发。', true)
+    await button('将 1 条批注交给 Agent').waitFor()
+    const staleTarget = (await activity()).find(e => e.body === '先核对版本再发。')
+    // Mutate comment version on server behind the UI's back: pre-send verification catches it without sending ui/message.
+    await call('mu_comment', {
+      path:name, revision, id:staleTarget.id, version:0, quote:staleTarget.quote, quoteStart:staleTarget.quoteStart, body:'远端已修改此批注',
+    })
+    await page.evaluate(() => { window.messages = [] })
+    await button('将 1 条批注交给 Agent').click()
+    await app.locator('.mu-save-conflict').getByText('所选批注已变动或已处理，已刷新列表，请重新核对').waitFor()
+    assert.equal(await page.evaluate(() => window.messages.length), 0)
+    await button('将 1 条批注交给 Agent').waitFor()
+    // Clicking again now sends ONLY the 1 newly added comment (with refreshed version 1), never re-sending feedback1/feedback2!
+    await button('将 1 条批注交给 Agent').click()
+    await app.locator('.mu-batch-send').waitFor({state:'hidden'})
+    assert.equal(await page.evaluate(() => window.messages.length), 1)
+    const nextBatchPayload = JSON.parse((await page.evaluate(() => window.messages[0])).split('\n')[1])
+    assert.deepEqual(nextBatchPayload.comments.map(c => ({id:c.id, version:c.version})), [{id:staleTarget.id, version:1}])
+    // Inspect timeline & agent diff view without marking user comments read.
+    await button('事件流').click()
     if (trace) await page.locator('iframe').screenshot({path:path.join(trace,'comment.png')})
     await app.locator('.mu-timeline button:has(time)').click()
     await app.locator('.mu-document .mu-change-review').waitFor()
     await button('关闭').click()
     await button('事件流').click()
-    assert.ok(!(await activity())[1].read)
+    assert.ok(!(await activity()).find(e => e.id === feedback3.id).read)
     assert.deepEqual(manual, [])
-    console.log('Full note, selection, outline, reader comment and non-consuming history passed')
+    console.log('Full note, unified composer shortcuts, top-right direct batch send, stale guard and non-consuming history passed')
     await button('收起').click()
     await app.getByText('原文摘录').waitFor()
     assert.equal(await app.locator('.mu-md-h1:visible').count(), 0)
 
+    // Verify per-passage comment-linked proposals: reject leaves pending; accept settles only its linked comment; unselected stays editable.
+    const linked1 = await call('propose_edit', {
+      path:name, revision, quote:'**梧桐树下**', replacement:'**书店旁的梧桐树下**',
+      summary:'补充书店附近的梧桐地标', comments:[{id:feedback1.id, version:1}],
+    })
+    const linked2 = await call('propose_edit', {
+      path:name, revision, quote:'旧书店，听屋檐', replacement:'九点开门的旧书店，听屋檐',
+      summary:'交代旧书店营业时间', comments:[{id:feedback2.id, version:0}],
+    })
+    // Reject linked2: note untouched and feedback2 stays pending.
+    await send(linked2)
+    await button('拒绝').click()
+    await app.getByText('已拒绝，原文未改动').waitFor()
+    assert.equal((await read()).content, original)
+    assert.ok(!(await activity()).find(e => e.id === feedback2.id).addressed)
+    // Accept linked1: note updated and ONLY feedback1 settled; feedback2 & unselected feedback3 remain open/unread.
+    await send(linked1)
+    await button('接受').click()
+    await app.getByText('已接受并写入笔记，已结算关联批注').waitFor()
+    assert.equal(writes.length, 1)
+    const afterLinked = await read()
+    assert.equal(afterLinked.content, original.replace('**梧桐树下**', '**书店旁的梧桐树下**'))
+    const postEvents = await activity()
+    assert.equal(postEvents.find(e => e.id === feedback1.id).addressed, true)
+    assert.equal(!!postEvents.find(e => e.id === feedback2.id).addressed, false)
+    assert.equal(!!postEvents.find(e => e.id === feedback3.id).addressed, false)
+    assert.equal(!!postEvents.find(e => e.id === feedback3.id).read, false)
+    // Re-expand and confirm settled comment shows 已处理 and unselected feedback3 remains editable.
+    await button('展开').click()
+    await button('事件流').click()
+    await app.locator('.mu-timeline article').filter({hasText:'补充书店附近的地名。'}).getByText('已处理').waitFor()
+    await app.locator('.mu-timeline article').filter({hasText:'先留着不交给助手。'}).getByRole('button', {name:'编辑', exact:true}).waitFor()
+    await button('事件流').click()
+    await button('收起').click()
+    // Restore original text for the whole-document review checks below.
+    const restored = (await call('write_note', {path:name, revision:afterLinked.revision, content:original})).structuredContent
+    const reviewRev = restored.revision
+    console.log('Comment-linked passage accept/reject settlement safety passed')
+
     const updated = original.replace(quote, '雨刚停，**梧桐叶** 还在滴水。顺着河岸往前走，第二座石桥旁就是旧书店。')
       .replace('不必走得太远，换条路回家就好。', '回家时走另一条路，看看雨把哪家门前的花打落了。')
-    const proposal = await call('propose_edit', {path:link, revision, content:updated, summary:'补上书店的位置，改写结尾'})
+    const proposal = await call('propose_edit', {path:link, revision:reviewRev, content:updated, summary:'补上书店的位置，改写结尾'})
     await page.setViewportSize({width:710,height:760})
     await send(proposal)
     await button('确认写入').waitFor()
@@ -203,18 +350,18 @@ async function checkReview(home, page, app, original) {
     await button('排版').click()
     await button('取消').click()
     await page.waitForFunction(() => window.decision?.decision === 'cancelled')
-    assert.deepEqual(writes, [])
-    assert.deepEqual(await read(), {revision, content:original})
+    assert.equal(writes.length, 1)
+    assert.deepEqual(await read(), {revision:reviewRev, content:original})
     await send(proposal)
     await button('确认写入').evaluate(el => { el.click(); el.click() })
     await app.getByText('已写入笔记').waitFor()
     await page.waitForFunction(() => window.decision?.decision === 'saved')
-    assert.equal(writes.length, 1)
+    assert.equal(writes.length, 2)
     const saved = await read()
     assert.equal(saved.content, updated)
     assert.equal(await page.evaluate(() => window.decision.newRevision), saved.revision)
-    assert.equal(writes[0].revision, revision)
-    assert.equal(writes[0].path, name)
+    assert.equal(writes[1].revision, reviewRev)
+    assert.equal(writes[1].path, name)
     const next = await call('propose_edit', {path:name, revision:saved.revision, quote:'旧书店。', replacement:'小书店。', summary:'调整名称'})
     await send(next)
     await button('接受').waitFor()
@@ -222,7 +369,7 @@ async function checkReview(home, page, app, original) {
     await button('接受').click()
     await app.getByText('原文已更新，请重新生成提案').waitFor()
     assert.equal((await read()).content, '并行编辑')
-    assert.equal(writes.length, 2)
+    assert.equal(writes.length, 3)
     console.log('MCP excerpt, review navigation, cancellation, guarded write and conflict passed')
 
 
@@ -278,7 +425,7 @@ async function checkReview(home, page, app, original) {
       await app.getByText('已接受并写入笔记').waitFor()
       const expected = original.replace(second, revisedSecond)
       assert.equal((await readExample()).structuredContent.content, i ? expected.replace(first,revisedFirst) : expected)
-      assert.equal(writes.length, 3+i)
+      assert.equal(writes.length, 4+i)
     }
     // A host without tools or messages must never imply it can save.
     await page.evaluate(async result => {
@@ -295,7 +442,38 @@ async function checkReview(home, page, app, original) {
     await restricted.getByText('仅供审阅 · 当前对话无法写入').waitFor()
     assert.equal(await restricted.locator('.mu-patch button').count(), 0)
     await page.evaluate(() => document.querySelector('#readonly').remove())
-    console.log('Independent chat diffs, revision mapping, rework, reject, double click, fullscreen and excerpt fallback passed')
+    // A host with serverTools but WITHOUT message.text must hide 「提问」, top-right batch send, and 「立即交给 Agent 改写」,
+    // while keeping 「批注」 and letting Cmd/Ctrl+Enter save normally without hijacking.
+    const currentCitation = await call('preview_note', {path:example, quote:revisedFirst})
+    await page.evaluate(async result => {
+      const f = document.createElement('iframe')
+      f.id = 'nomessage'
+      f.sandbox = 'allow-scripts'
+      f.srcdoc = document.querySelector('iframe').srcdoc
+      document.body.append(f)
+      const bridge = new MCP.AppBridge(null,{name:'tools-only',version:'1'},{serverTools:{}},{hostContext:{displayMode:'inline',availableDisplayModes:['inline']}})
+      bridge.oncalltool = request => window.callMu(request)
+      bridge.oninitialized = () => bridge.sendToolResult(result)
+      await bridge.connect(new MCP.PostMessageTransport(f.contentWindow,f.contentWindow))
+    }, currentCitation)
+    const toolsOnly = page.frameLocator('#nomessage')
+    await toolsOnly.getByRole('button', {name:'展开', exact:true}).click()
+    await toolsOnly.locator('.mu-document .mu-selected-text').first().waitFor()
+    assert.equal(await toolsOnly.getByRole('button', {name:'批注', exact:true}).isVisible(), true)
+    assert.equal(await toolsOnly.getByRole('button', {name:'提问', exact:true}).count(), 0)
+    await toolsOnly.getByRole('button', {name:'批注', exact:true}).click()
+    const toolsOnlyBox = toolsOnly.getByRole('textbox', {name:'写下批注'})
+    await toolsOnlyBox.waitFor()
+    assert.equal(await toolsOnly.getByRole('button', {name:'立即交给 Agent 改写', exact:true}).count(), 0)
+    await toolsOnlyBox.fill('仅保存批注')
+    await toolsOnlyBox.press(modEnter)
+    await toolsOnlyBox.waitFor({state:'hidden'})
+    assert.equal(await toolsOnly.locator('.mu-batch-send:visible').count(), 0)
+    await toolsOnly.getByRole('button', {name:'事件流', exact:true}).click()
+    await toolsOnly.getByText('当前对话不支持直接交给 Agent，批注已保存在 Mu 中').waitFor()
+    assert.equal(await toolsOnly.locator('.mu-handoff-submit:visible').count(), 0)
+    await page.evaluate(() => document.querySelector('#nomessage').remove())
+    console.log('Independent chat diffs, revision mapping, rework, reject, double click, fullscreen and capability fallback passed')
 
     const base = (await call('write_note', {path:name, revision:(await read()).revision, content:original})).structuredContent
     await send(await call('preview_note',{path:name,quote}))
@@ -315,7 +493,7 @@ async function checkReview(home, page, app, original) {
     assert.equal(manual[0].revision, base.revision)
     assert.equal(manual.length, 1)
     await page.waitForFunction(rev => window.decision?.revision === rev, edited.revision)
-    assert.equal((await activity()).length, 5) // 4 Agent updates + 1 comment
+    assert.equal((await activity()).length, 11) // Agent updates + 4 comments + 1 settlement reply
     await editorBody.locator('.mu-md-strong').first().selectText()
     await page.keyboard.insertText('柳树下')
     await call('write_note', {path:name, revision:edited.revision, content:'另一份改动'})
@@ -369,9 +547,10 @@ async function checkReview(home, page, app, original) {
     await app.getByText(htmlPath).waitFor()
     await button('展开').click()
     await button('评论整个 HTML 块').click()
-    await comment.fill('改为逆时针。')
-    await comment.press('Control+Enter')
-    await comment.waitFor({state:'hidden'})
+    const htmlComment = app.getByRole('textbox', {name:'写下批注'})
+    await htmlComment.fill('改为逆时针。')
+    await htmlComment.press('Enter')
+    await htmlComment.waitFor({state:'hidden'})
     const [event] = (await call('mu_activity',{path:htmlPath})).structuredContent.events
     assert.equal(event.quote, block)
     assert.equal(event.quoteStart, source.indexOf(block)+1)
@@ -425,9 +604,20 @@ async function main() {
           window.cardHeight = height
           frame.style.height = height + 'px'
         }
-        bridge.onmessage = async ({content}) => {window.reply = content[0].text; return {}}
+        window.messages = []
+        bridge.onmessage = async ({content}) => {
+          window.messages.push(content[0].text)
+          if (window.delayMessage) await new Promise(resolve => setTimeout(resolve, window.delayMessage))
+          if (window.failMessage) return {isError:true}
+          window.reply = content[0].text
+          return {}
+        }
         bridge.oncalltool = request => window.callMu(request)
-        bridge.onupdatemodelcontext = async ({content}) => { window.decision = JSON.parse(content[0].text); return {} }
+        bridge.onupdatemodelcontext = async ({content}) => {
+          if (window.failContext) throw Error('context unavailable')
+          window.decision = JSON.parse(content[0].text)
+          return {}
+        }
         bridge.oninitialized = async () => {
           await bridge.sendToolInput({arguments:{markdown:result.structuredContent.markdown}})
           await bridge.sendToolResult(result)

@@ -66,8 +66,8 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		_, err := n.change(in.Path, in.Revision, nil)
 		return nil, struct{}{}, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read, not handled. Edit the note first when needed, then use settle_comments once for the handled comments."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
-		result, err := n.timeline(in.Path, in.SinceID)
+	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read, not handled. Supply comments refs to read only selected pending user comments without marking unselected comments read. Edit the note first when needed, then use settle_comments once for the handled comments."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
+		result, err := n.timeline(in.Path, in.SinceID, in.Comments)
 		collab.FormatReplies(result.Events)
 		return nil, result, err
 	})
@@ -109,8 +109,9 @@ func (n *Notebook) mcpHandler(endpoint string) http.Handler {
 }
 
 type timelineInput struct {
-	Path    string `json:"path"`
-	SinceID string `json:"since_id,omitempty" jsonschema:"Return events strictly after this event ID. An unknown ID returns the full timeline."`
+	Path     string              `json:"path"`
+	SinceID  string              `json:"since_id,omitempty" jsonschema:"Return events strictly after this event ID. An unknown ID returns the full timeline."`
+	Comments []collab.CommentRef `json:"comments,omitempty" jsonschema:"Optional list of pending user comments (id and version) to read without marking unselected comments read. Cannot be combined with since_id."`
 }
 
 type commentInput struct {

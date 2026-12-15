@@ -1,6 +1,7 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
 import { htmlPreviewRange } from './markdown-html.js'
+import { createSelectionState, isPendingComment } from './mcp-handoff.js'
 import { reviewView } from './review-view.js'
 import './collaboration.css'
 
@@ -103,19 +104,63 @@ export function positionSelectionAction(root, view, node, blockButton) {
   return true
 }
 
-export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawText, editorParent, flush, restoreSnapshot, report, freeze, onToggle, onUnread, signal, canComment }) {
+export function createCollaboration({
+  rpc, refreshWorkspace, path, editor, rawText, editorParent, flush, restoreSnapshot,
+  report, freeze, onToggle, onUnread, signal, canComment,
+  commentLabel, allowUnfocusedSelection, onQueueChange, quickComment, handoff,
+}) {
   const root = editorParent.closest('.mu-app')
   const panel = tag('aside', null, 'mu-timeline')
   panel.hidden = true
   panel.setAttribute('aria-label', '事件流')
-  const trigger = button('评论', () => comment())
+  const labelText = commentLabel || '评论'
+  const trigger = button(labelText, () => comment())
   trigger.className = 'mu-comment-trigger'
   trigger.hidden = true
   trigger.onpointerdown = event => event.preventDefault()
   root.append(trigger)
   let events = [], commentsByID = new Map(), revision, generation = 0, cloud = {}
   const seenAgents = new Map()
-  let blockButton, commentAnchor
+  const selectionState = handoff ? createSelectionState() : null
+  let handoffBar, handoffNote, handoffStatus, handoffToggle, handoffSubmit, handoffBusy = false, handoffMessage = ''
+  if (handoff) {
+    handoffBar = tag('section', null, 'mu-handoff')
+    handoffBar.setAttribute('aria-label', '批量提交批注')
+    handoffBar.hidden = true
+    handoffNote = tag('input', null, 'mu-handoff-note')
+    handoffNote.type = 'text'
+    handoffNote.placeholder = '补充说明（可选）'
+    handoffNote.setAttribute('aria-label', '给 Agent 的补充说明')
+    handoffNote.maxLength = 1000
+    let noteComposing = false
+    handoffNote.oncompositionstart = () => { noteComposing = true }
+    handoffNote.oncompositionend = () => { noteComposing = false }
+    handoffNote.onkeydown = e => {
+      if (e.isComposing || noteComposing || e.keyCode === 229) return
+      if (e.key === 'Enter' && !handoffSubmit.disabled) {
+        e.preventDefault()
+        handoffSubmit.click()
+      }
+    }
+    handoffStatus = tag('small', '', 'mu-handoff-status')
+    handoffStatus.setAttribute('role', 'status')
+    handoffToggle = button('全选', () => {
+      if (handoffBusy) return
+      const pending = events.filter(isPendingComment)
+      const allSelected = pending.length > 0 && pending.every(e => selectionState.isSelected(e.id))
+      selectionState.setAll(pending, !allSelected)
+      handoffMessage = ''
+      renderEvents()
+      renderHandoff()
+    })
+    handoffToggle.className = 'mu-handoff-toggle'
+    handoffSubmit = button('将 0 条批注交给 Agent', submitHandoff)
+    handoffSubmit.className = 'mu-handoff-submit'
+    const actionsRow = tag('div', null, 'mu-handoff-actions')
+    actionsRow.append(handoffToggle, handoffSubmit)
+    handoffBar.append(handoffNote, handoffStatus, actionsRow)
+  }
+  let blockButton, commentAnchor, commentBusy = false
   let editing, commentBox, review, cloudBox, cloudStatus, dismissed, pulse, pulseTimer, scrollToNewest = false
 
   const attempt = fn => async () => {
@@ -139,7 +184,10 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     if (commentBox) { positionComment(commentBox); return }
     const view = editor()
     if (dismissed && !view?.state.selection.main.eq(dismissed)) dismissed = undefined
-    trigger.hidden = !!editing || !view || !view.hasFocus || view.state.selection.main.empty || view.composing ||
+    const active = view && (view.hasFocus || (allowUnfocusedSelection &&
+      !document.activeElement?.closest('input, textarea, select, dialog, .mu-timeline, .mu-handoff, .mu-outline, .mu-comment-box') &&
+      !root.querySelector('.mu-document')?.hidden))
+    trigger.hidden = !!editing || !view || !active || view.state.selection.main.empty || view.composing ||
       (dismissed && view.state.selection.main.eq(dismissed)) ||
       !!document.querySelector('dialog[open], .mu-menu') || !selection().trim()
     if (!trigger.hidden) trigger.hidden = !positionComment(trigger)
@@ -204,19 +252,110 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     return true
   }
 
+  function notifyQueue() {
+    if (!onQueueChange) return
+    const pending = events.filter(isPendingComment)
+    const queued = selectionState ? selectionState.selectedItems(events) : pending
+    onQueueChange({
+      pendingCount:pending.length,
+      queuedCount:queued.length,
+      busy:handoffBusy,
+      message:handoffMessage,
+    })
+  }
+
+  function renderHandoff() {
+    notifyQueue()
+    if (!handoffBar) return
+    const pending = events.filter(isPendingComment)
+    const canSend = !!handoff.canSend()
+    handoffBar.hidden = !pending.length && !handoffMessage
+    if (handoffBar.hidden) return
+    handoffNote.hidden = !canSend || !pending.length
+    handoffNote.disabled = handoffBusy
+    handoffToggle.parentElement.hidden = !canSend
+    if (!canSend) {
+      handoffStatus.textContent = pending.length ? '当前对话不支持直接交给 Agent，批注已保存在 Mu 中' : ''
+      return
+    }
+    const chosen = selectionState.selectedItems(events)
+    handoffToggle.hidden = pending.length < 2
+    handoffToggle.disabled = handoffBusy
+    handoffToggle.textContent = chosen.length === pending.length ? '全不选' : '全选'
+    handoffSubmit.disabled = handoffBusy || chosen.length === 0
+    handoffSubmit.textContent = handoffBusy ? '发送中…' : `交给 Agent（${chosen.length}）`
+    handoffStatus.textContent = handoffMessage
+  }
+
+  async function submitHandoff() {
+    if (!handoff || handoffBusy || !handoff.canSend()) return
+    if (editing) {
+      handoffMessage = '请先保存或取消正在编辑的批注'
+      if (panel.hidden) handoff.onError?.(handoffMessage)
+      renderHandoff()
+      return
+    }
+    const chosen = selectionState.selectedItems(events)
+    if (!chosen.length) return
+    const noteText = handoffNote.value.trim()
+    handoffBusy = true
+    handoffMessage = '正在发送到对话…'
+    renderEvents()
+    renderHandoff()
+    try {
+      const result = await handoff.submit(chosen, noteText)
+      handoffBusy = false
+      if (result?.ok) {
+        const sent = result.sent || chosen.map(e => ({id:e.id, version:e.version || 0}))
+        selectionState.markSent(sent)
+        handoffNote.value = ''
+        handoffMessage = `已发给对话（${sent.length} 条），等待助手返回修改建议`
+        handoff.onSent?.(sent)
+      } else {
+        handoffMessage = result?.message || '未能发送，已保留待发批注'
+        if (panel.hidden) handoff.onError?.(handoffMessage)
+      }
+    } catch (error) {
+      handoffBusy = false
+      handoffMessage = error?.message || '未能发送，已保留待发批注'
+      if (panel.hidden) handoff.onError?.(handoffMessage)
+    }
+    renderEvents()
+    renderHandoff()
+  }
+
   function renderComment(item, event, time) {
     // A batch has no single destination. Its originals remain individually clickable.
     const parent = event.replyTo || (event.settles?.length === 1 && event.settles[0].id)
     const target = event.author === 'user' ? event : commentsByID.get(parent)
     const head = tag('header')
-    head.append(time)
+    if (handoff && handoff.canSend() && isPendingComment(event)) {
+      const pick = tag('label', null, 'mu-comment-select')
+      const box = tag('input')
+      box.type = 'checkbox'
+      box.checked = selectionState.isSelected(event.id)
+      box.disabled = handoffBusy
+      const snippet = (event.quote || event.body || '').replace(/\s+/g, ' ').slice(0, 24)
+      box.setAttribute('aria-label', '选择批注：' + snippet)
+      box.onchange = () => {
+        selectionState.toggle(event.id, box.checked)
+        handoffMessage = ''
+        renderHandoff()
+      }
+      pick.append(box, time)
+      head.append(pick)
+    } else {
+      head.append(time)
+    }
     if (event.author === 'user' && event.addressed) head.append(tag('small', '已处理'))
+    else if (handoff && isPendingComment(event) && selectionState.isSent(event)) head.append(tag('small', '已发送', 'mu-comment-sent'))
+    else if (handoff && isPendingComment(event) && event.read) head.append(tag('small', '已读'))
     if (event.author === 'agent' && event.settles?.length) head.append(tag('small', `已处理 ${event.settles.length} 条评论`))
     item.append(head)
     item.classList.toggle('author-user', event.author === 'user')
     if (openComment(event)) {
       const edit = button('编辑', () => editComment(event, item))
-      edit.disabled = !!editing
+      edit.disabled = !!editing || handoffBusy
       head.append(edit)
     }
     const body = tag('p', event.body)
@@ -315,7 +454,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     const before = document.createDocumentFragment(), after = document.createDocumentFragment()
     let list = before
     if (editing && !events.some(e => e.id === editing.event.id)) editing = undefined
-    if (!events.length) list.append(tag('p', '划词即可添加评论', 'mu-timeline-empty'))
+    if (!events.length) list.append(tag('p', '划词即可添加' + labelText, 'mu-timeline-empty'))
     for (const event of events) {
       if (event.id === editing?.event.id) {
         editing.update(event)
@@ -368,6 +507,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
       const prefix = raw.slice(0, event.quoteStart - 1).replace(/\r\n?/g, '\n')
       event.blockLine = prefix.split('\n').length
       event.rawQuote = event.quote
+      event.rawQuoteStart = event.quoteStart
       event.quote = event.quote.replace(/\r\n?/g, '\n')
       event.quoteStart = prefix.length + 1
     }
@@ -379,11 +519,13 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
         if (parent) parent.addressed = true
       }
     }
+    if (selectionState) selectionState.sync(events)
     const agents = events.filter(e => e.author === 'agent').map(e => e.id)
     if (!seenAgents.has(current) || !panel.hidden) seenAgents.set(current, new Set(agents))
     onUnread(agents.some(id => !seenAgents.get(current).has(id)))
     markQuotes()
     renderEvents()
+    renderHandoff()
     if (!editing && !panel.hidden && (scrollToNewest || previous < events.length && atBottom)) {
       panel.scrollTop = panel.scrollHeight
       scrollToNewest = false
@@ -419,9 +561,10 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
   }
 
   document.addEventListener('pointerdown', event => {
-    if (event.target === trigger || commentBox?.contains(event.target)) return
-    if (commentBox) closeComment()
-    else if (!trigger.hidden) {
+    if (trigger.contains(event.target) || commentBox?.contains(event.target) || event.target.closest?.('.mu-keep-selection')) return
+    if (commentBox) {
+      if (!commentBusy) closeComment()
+    } else if (!trigger.hidden) {
       dismissed = editor()?.state.selection.main
       trigger.hidden = true
     }
@@ -440,8 +583,9 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     const view = editor(), note = path()
     const quote = range ? view.state.sliceDoc(range.from, range.to) : selection()
     if (!note || !quote.trim()) return
-    const form = tag('form', null, 'mu-comment-box')
-    form.setAttribute('aria-label', '评论')
+    const unified = !!quickComment
+    const form = tag('form', null, unified ? 'mu-comment-box mu-mcp-comment-box' : 'mu-comment-box')
+    form.setAttribute('aria-label', labelText)
     const start = range?.from ?? view.state.selection.main.from, doc = view.state.doc.toString()
     const targetRange = {from:start, to:start + quote.length}
     const original = events.findLast(e => openComment(e) && e.quote === quote && quoteOffset(doc, e) === start)
@@ -449,25 +593,123 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     body.rows = 1
     body.required = true
     body.value = original?.body || ''
-    body.placeholder = '写下评论，⌘ / Ctrl + Enter 发送'
-    body.setAttribute('aria-label', '写下评论')
-    const send = tag('button', original ? '保存' : '发送')
+    body.setAttribute('aria-label', '写下' + labelText)
+    const apple = /Mac|iPhone|iPad/.test(navigator.platform)
+    const modHint = apple ? '⌘↵' : 'Ctrl+↵'
+    const modLabel = apple ? '⌘+Enter' : 'Ctrl+Enter'
+    const canSendNow = unified && !!quickComment.canSend?.()
+    if (unified) {
+      body.maxLength = 2000
+      body.placeholder = canSendNow
+        ? `写下批注（Enter 保存，${modHint} 立即交给 Agent）`
+        : '写下批注（Enter 保存，Shift+Enter 换行）'
+    } else {
+      body.placeholder = '写下评论，⌘ / Ctrl + Enter 发送'
+    }
+    const send = tag('button', unified || original ? '保存' : '发送')
     send.type = 'submit'
+    let sendNow, statusNode
     let saving = false
-    const composing = commentKeys(body, send)
+    let composing
+    if (unified) {
+      send.className = 'mu-comment-save'
+      send.setAttribute('aria-label', '保存批注')
+      send.title = '保存批注到 Mu（Enter）'
+      const saveKey = tag('kbd', '↵')
+      saveKey.setAttribute('aria-hidden', 'true')
+      send.append(' ', saveKey)
+      let ime = false
+      body.oncompositionstart = () => { ime = true }
+      body.oncompositionend = () => { ime = false }
+      composing = () => ime
+      body.onkeydown = e => {
+        if (e.isComposing || ime || e.keyCode === 229 || e.key !== 'Enter') return
+        if (e.shiftKey) return
+        const immediate = (apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey
+        if (immediate) {
+          e.preventDefault()
+          if (e.repeat) return
+          if (canSendNow) sendNow.click()
+          else send.click()
+          return
+        }
+        if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+          e.preventDefault()
+          if (!e.repeat) send.click()
+        }
+      }
+      statusNode = tag('small', '', 'mu-comment-box-status')
+      statusNode.setAttribute('role', 'status')
+      const footer = tag('div', null, 'mu-comment-box-footer')
+      const hint = tag('span', 'Shift+Enter 换行', 'mu-comment-hint')
+      footer.append(hint)
+      if (canSendNow) {
+        sendNow = tag('button', '立即交给 Agent', 'mu-comment-send-now')
+        sendNow.type = 'button'
+        sendNow.setAttribute('aria-label', '立即交给 Agent 改写')
+        sendNow.title = `仅把这条选段和要求立即交给 Agent（${modLabel}）`
+        const modKey = tag('kbd', modHint)
+        modKey.setAttribute('aria-hidden', 'true')
+        sendNow.append(' ', modKey)
+        sendNow.onclick = async () => {
+          const text = body.value.trim()
+          if (!text || composing() || saving || sendNow.disabled || editor() !== view) return
+          const {from, to} = targetRange
+          if (view.state.sliceDoc(from, to) !== quote) {
+            closeComment()
+            report(new Error('选区已改变，请重新选择。'))
+            return
+          }
+          saving = commentBusy = body.readOnly = true
+          send.disabled = sendNow.disabled = true
+          statusNode.textContent = '正在发送到对话…'
+          positionComment(form)
+          try {
+            const rawTarget = range ? blockSource(rawText(), view.state.doc, from, to) : null
+            const res = await quickComment.send({from, to, quote, rawTarget, body:text})
+            saving = commentBusy = false
+            if (res?.ok) {
+              if (commentBox === form) closeComment(true)
+              return
+            }
+            if (commentBox !== form) return
+            body.readOnly = false
+            statusNode.textContent = res?.message || '未能发送，可重试或按 Enter 先存为批注'
+            send.disabled = sendNow.disabled = !body.value.trim()
+            positionComment(form)
+          } catch (error) {
+            saving = commentBusy = false
+            if (commentBox !== form) return
+            body.readOnly = false
+            statusNode.textContent = error?.message || '未能发送，可重试或按 Enter 先存为批注'
+            send.disabled = sendNow.disabled = !body.value.trim()
+            positionComment(form)
+          }
+        }
+        footer.append(sendNow)
+      }
+      footer.append(send)
+      form.append(body, statusNode, footer)
+    } else {
+      composing = commentKeys(body, send)
+      form.append(body, send)
+    }
     body.oninput = () => {
-      send.disabled = saving || !body.value.trim()
+      const empty = !body.value.trim()
+      send.disabled = saving || empty
+      if (sendNow) sendNow.disabled = saving || empty
+      if (statusNode && !saving) statusNode.textContent = ''
       body.style.height = 'auto'
       body.style.height = body.scrollHeight + 'px'
       positionComment(form)
     }
-    form.append(body, send)
     send.onclick = async event => {
       event.preventDefault()
       const text = body.value.trim()
       if (!text || composing() || saving || send.disabled || editor() !== view) return
-      saving = body.readOnly = true
+      saving = commentBusy = body.readOnly = true
       send.disabled = true
+      if (sendNow) sendNow.disabled = true
       try {
         await flush()
         // Saving an untitled note may finalize its filename without replacing the editor.
@@ -478,11 +720,23 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
         await rpc('timeline.comment', { Path: path(), Event: {
           id: original?.id, version: original?.version, ...target, body: text,
         } })
+        saving = commentBusy = false
         if (commentBox === form) closeComment(true)
         await refresh()
         await rpc('cloud.sync')
-      } catch (error) { report(error) }
-      finally { saving = body.readOnly = false; send.disabled = !body.value.trim() }
+      } catch (error) {
+        if (statusNode && commentBox === form) {
+          statusNode.textContent = error?.message || '保存批注失败'
+          positionComment(form)
+        }
+        report(error)
+      } finally {
+        saving = commentBusy = false
+        body.readOnly = false
+        const empty = !body.value.trim()
+        send.disabled = empty
+        if (sendNow) sendNow.disabled = empty
+      }
     }
     trigger.hidden = true
     blockButton = anchor
@@ -556,7 +810,7 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     if (editing && (editing.item.contains(e.target) || !review)) {
       if (e.key !== 'Escape' || editing.composing()) return
       editing.cancel()
-    } else if (e.key === 'Escape' && commentBox) closeComment(true)
+    } else if (e.key === 'Escape' && commentBox) { if (!commentBusy) closeComment(true) }
     else if (e.key === 'Escape' && review) closeReview(true)
     else if (review && ['ArrowUp','ArrowDown'].includes(e.key)) review.jump(e.key === 'ArrowUp' ? -1 : 1)
     else return
@@ -652,7 +906,11 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     editing = undefined
     commentsByID.clear()
     events = []
+    selectionState?.reset()
+    handoffMessage = ''
+    if (handoffNote) handoffNote.value = ''
     renderEvents()
+    renderHandoff()
     closeReview()
     closeComment()
     clearTimeout(pulseTimer)
@@ -679,7 +937,15 @@ export function createCollaboration({ rpc, refreshWorkspace, path, editor, rawTe
     closeComment()
     review?.box.remove()
     panel.remove()
+    handoffBar?.remove()
   }, {once:true})
 
-  return { panel, toggle, reveal, openCloud, comment, update, noteChanged, noteUpdated, refresh:attempt(refresh) }
+  return {
+    panel, handoffBar, toggle, reveal, openCloud, comment, closeComment, submitHandoff,
+    dismissTrigger: () => { trigger.hidden = true },
+    positionTrigger,
+    isEditing: () => !!editing,
+    pendingRefs: () => events.filter(isPendingComment).map(e => ({id:e.id, version:e.version || 0})),
+    update, noteChanged, noteUpdated, refresh:attempt(refresh),
+  }
 }

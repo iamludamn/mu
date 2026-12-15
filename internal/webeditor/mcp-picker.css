@@ -1,0 +1,82 @@
+.mu-picker {
+  --gutter: 15px;
+  display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: auto;
+  width: min(100%, 820px); margin-inline: auto; padding-block: 10px;
+  color: var(--mu-ink); font: 14px/1.5 "Mu Sans", "Mu Han", system-ui, sans-serif;
+}
+.mu-picker header, .mu-picker footer {
+  display: flex; flex: none; gap: 6px; align-items: center; padding-inline: var(--gutter);
+}
+.mu-picker h2 {
+  margin: 0; flex: 1; overflow-wrap: anywhere; font-size: 15px; line-height: 1.45; font-weight: 600;
+  max-height: 6em; overflow: auto;
+}
+.mu-picker-hint, .mu-picker-status, .mu-picker-empty {
+  flex: none; margin: 2px var(--gutter) 8px; font-size: 12px; color: var(--mu-secondary); overflow-wrap: anywhere;
+}
+.mu-picker-hint { max-height: 4.5em; overflow: auto }
+.mu-picker-search, .mu-picker textarea {
+  flex: none; min-width: 0; margin: 2px var(--gutter) 8px; padding: 6px 9px; font: inherit;
+  background: var(--mu-surface); color: inherit; border: 1px solid var(--mu-line); border-radius: 7px;
+}
+.mu-picker textarea { resize: vertical; height: 78px; font-size: 12px; overflow-wrap: anywhere }
+.mu-picker-list {
+  min-height: 60px; overflow: auto; overscroll-behavior: contain; padding-inline: calc(var(--gutter) - 7px);
+}
+main[data-mode=inline] .mu-picker-list { max-height: 335px }
+.mu-picker-row {
+  display: flex; align-items: center; gap: 3px; border-radius: 7px; padding-inline: 7px;
+}
+.mu-picker-row + .mu-picker-row { margin-top: 2px }
+.mu-picker-row:has(input:checked) { background: var(--mu-tint) }
+.mu-picker-row label {
+  flex: 1; min-width: 0; display: flex; gap: 10px; align-items: center; cursor: pointer;
+  padding-block: 9px;
+}
+.mu-picker-row input { width: 16px; height: 16px; margin: 0; cursor: pointer; flex: none }
+.mu-picker-row:has(input:focus-visible) { outline: 2px solid var(--mu-focus); outline-offset: -2px }
+.mu-picker-info { min-width: 0; overflow-wrap: anywhere }
+.mu-picker-info bdi { font-weight: 550 }
+.mu-picker-info small, .mu-picker-quote {
+  display: block; color: var(--mu-secondary); font-size: 12px; line-height: 1.5;
+}
+.mu-picker-quote { white-space: pre-wrap; color: var(--mu-prose); font-size: 13px; max-height: 9em; overflow: auto }
+.mu-picker-role { font-size: 12px; color: var(--mu-secondary) }
+.mu-picker-row:has(input:disabled) label { cursor: auto }
+.mu-picker-row .mu-icon-button:enabled { color: var(--mu-ink) }
+.mu-picker-row .mu-icon-button:disabled { opacity: .3 }
+.mu-picker-rank {
+  flex: none; min-width: 18px; font-size: 12px; font-variant-numeric: tabular-nums; text-align: center;
+}
+.mu-picker-row .mu-picker-up svg { transform: rotate(180deg) }
+.mu-picker-target, .mu-picker footer button {
+  border: none; border-radius: 6px; color: var(--mu-secondary); background: none;
+  white-space: nowrap; font: inherit; font-size: 13px; padding: 6px 10px;
+}
+.mu-picker-target { font-size: 12px; padding-inline: 6px; background: var(--mu-surface) }
+.mu-picker-target[aria-pressed=true] { font-weight: 600; color: var(--mu-ink); box-shadow: inset 0 0 0 1px currentColor }
+.mu-picker-status { margin-block: 8px 2px }
+.mu-picker-error { color: var(--mu-danger) }
+.mu-picker-empty { padding-block: 18px; text-align: center }
+.mu-picker footer { flex-wrap: wrap; margin-top: 10px; justify-content: flex-end }
+.mu-picker-count, .mu-picker footer .mu-picker-order { margin-right: auto; font-size: 12px; color: var(--mu-secondary) }
+.mu-picker footer .mu-picker-order { margin-left: -6px; padding-inline: 6px; text-decoration: underline; text-underline-offset: 3px }
+.mu-picker footer .mu-picker-confirm { background: var(--mu-action); color: var(--mu-action-text); font-weight: 550 }
+@media (hover: hover) {
+  .mu-picker-row:not(:has(input:checked)):hover, .mu-picker button:enabled:hover { background: var(--mu-hover) }
+  .mu-picker footer .mu-picker-confirm:hover { background: var(--mu-action); opacity: .86 }
+}
+@container sheet (width < 420px) {
+  .mu-picker { --gutter: 10px }
+  .mu-picker footer { gap: 3px }
+  .mu-picker footer button { padding-inline: 7px }
+  .mu-picker-row { flex-wrap: wrap }
+  .mu-picker-row label { gap: 7px; flex-basis: 95px }
+  .mu-picker-row:has(.mu-picker-up:not([hidden])) label { flex-basis: calc(100% - 30px) }
+  .mu-picker-row:has(.mu-picker-up:not([hidden])) .mu-picker-rank { order: -1 }
+  .mu-picker-row:has(.mu-picker-up:not([hidden])) { justify-content: end; padding-bottom: 5px }
+}
+@media (pointer: coarse) {
+  .mu-picker-row button, .mu-picker footer button { min-height: 36px }
+  .mu-picker-search { font-size: 16px }
+}

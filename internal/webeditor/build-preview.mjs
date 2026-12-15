@@ -6,8 +6,9 @@ import subsetFont from 'subset-font'
 
 const fonts = '../theme/fonts/'
 const bytes = []
-// GB 2312 rows cover the common simplified Chinese characters and punctuation.
-for (let row = 0xa1; row <= 0xf7; ++row) {
+// Keep both weights of GB 2312 level one and punctuation. Additional
+// characters use the system fallback. The whole HTML must fit T3's 5 MiB cap.
+for (let row = 0xa1; row <= 0xd7; ++row) {
   for (let col = 0xa1; col <= 0xfe; ++col) bytes.push(row, col)
 }
 const han = new TextDecoder('gb18030').decode(Uint8Array.from(bytes))
@@ -16,8 +17,11 @@ const result = await build({
   pure:['console.debug'], legalComments:'inline', outfile:'../backend/preview/app.js',
   external:['./fonts/*'], write:false,
 })
+const shell = await readFile('../backend/preview/index.html', 'utf8')
+let size = Buffer.byteLength(shell.replace('/*styles*/', '').replace('/*app*/', ''))
 for (const file of result.outputFiles) {
   if (file.path.endsWith('.js')) {
+    size += file.contents.byteLength
     await writeFile(file.path, file.contents)
     continue
   }
@@ -34,5 +38,7 @@ for (const file of result.outputFiles) {
   for (const license of ['Inter-OFL.txt', 'SourceHanSans-OFL.txt']) {
     css += '\n/* ' + await readFile(fonts + license, 'utf8') + ' */'
   }
+  size += Buffer.byteLength(css)
   await writeFile(file.path, css)
 }
+if (size > 5 * 1024 * 1024) throw Error(`MCP App exceeds 5 MiB (${size} bytes)`)

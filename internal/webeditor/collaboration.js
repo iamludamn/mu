@@ -2,7 +2,7 @@ import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
 import { icon, trackComposition } from './controls.js'
 import { htmlPreviewRange } from './markdown-html.js'
-import { createSelectionState, isPendingComment } from './mcp-handoff.js'
+import { createSelectionState, isPendingComment, lfToRawRange } from './mcp-handoff.js'
 import { reviewView } from './review-view.js'
 import './collaboration.css'
 
@@ -287,21 +287,21 @@ export function createCollaboration({
     handoffToggle.hidden = pending.length < 2
     handoffToggle.disabled = handoffBusy
     handoffToggle.textContent = chosen.length === pending.length ? '全不选' : '全选'
-    handoffSubmit.disabled = handoffBusy || chosen.length === 0
+    handoffSubmit.disabled = handoffBusy || (!chosen.length && !handoff.includeDocument)
     handoffSubmit.textContent = handoffBusy ? '发送中…' : `交给 Agent（${chosen.length}）`
     handoffStatus.textContent = handoffMessage
   }
 
   async function submitHandoff() {
     if (!handoff || handoffBusy || commentBusy || !handoff.canSend()) return
-    if (editing) {
+    if (editing || handoff.includeDocument && commentBox) {
       handoffMessage = '请先保存或取消正在编辑的批注'
       if (panel.hidden) handoff.onError?.(handoffMessage)
       renderHandoff()
       return
     }
     const chosen = selectionState.selectedItems(events)
-    if (!chosen.length) return
+    if (!chosen.length && !handoff.includeDocument) return
     const noteText = handoffNote.value.trim()
     handoffBusy = true
     handoffMessage = '正在发送到对话…'
@@ -314,7 +314,7 @@ export function createCollaboration({
         const sent = result.sent || chosen.map(e => ({id:e.id, version:e.version || 0}))
         selectionState.markSent(sent)
         handoffNote.value = ''
-        handoffMessage = `已发给对话（${sent.length} 条），等待助手返回修改建议`
+        handoffMessage = handoff.includeDocument ? '' : `已发给对话（${sent.length} 条），等待助手返回修改建议`
         handoff.onSent?.(sent)
       } else {
         handoffMessage = result?.message || '未能发送，已保留待发批注'
@@ -431,6 +431,7 @@ export function createCollaboration({
       try {
         const saved = await rpc('timeline.comment', {Path:path(), Event:{
           id:event.id, version:event.version, quote:event.rawQuote ?? event.quote, body:field.value.trim(),
+          ...(quickComment?.rawOffsets ? {quoteStart:event.rawQuoteStart ?? event.quoteStart} : {}),
         }})
         if (editing === draft) editing = undefined
         await refresh()
@@ -509,10 +510,10 @@ export function createCollaboration({
       e.kind === 'comment' && (e.author === 'agent' || e.author === 'user'))
     let raw
     for (const event of events) {
-      if (!event.quoteStart || !htmlQuote(event.quote)) continue
+      if (!event.quoteStart || !event.quote || !quickComment?.rawOffsets && !htmlQuote(event.quote)) continue
       raw ??= rawText()
       const prefix = raw.slice(0, event.quoteStart - 1).replace(/\r\n?/g, '\n')
-      event.blockLine = prefix.split('\n').length
+      if (htmlQuote(event.quote)) event.blockLine = prefix.split('\n').length
       event.rawQuote = event.quote
       event.rawQuoteStart = event.quoteStart
       event.quote = event.quote.replace(/\r\n?/g, '\n')
@@ -711,7 +712,11 @@ export function createCollaboration({
         if (!path() || editor() !== view || commentBox !== form) return
         const {from, to} = targetRange
         if (view.state.sliceDoc(from, to) !== quote) throw new Error('选区已改变，请重新选择。')
-        const target = range ? blockSource(rawText(), view.state.doc, from, to) : {quoteStart:from + 1, quote}
+        let target = range ? blockSource(rawText(), view.state.doc, from, to) : {quoteStart:from + 1, quote}
+        if (!range && quickComment?.rawOffsets) {
+          const mapped = lfToRawRange(rawText(), from, to)
+          target = {quoteStart:mapped.start + 1, quote:mapped.text}
+        }
         const saved = await rpc('timeline.comment', { Path: path(), Event: {
           id: original?.id, version: original?.version, ...target, body: text,
         } })
@@ -941,6 +946,7 @@ export function createCollaboration({
     dismissTrigger: () => { trigger.hidden = true },
     positionTrigger,
     isEditing: () => !!editing,
+    hasDraft: () => !!(editing || commentBox || handoffNote?.value || handoffBusy || commentBusy),
     pendingRefs: () => (selectionState?.selectedItems(events) || []).map(e => ({id:e.id, version:e.version || 0})),
     update, noteChanged, noteUpdated, refresh:attempt(refresh),
   }

@@ -107,7 +107,23 @@ main[data-mode=inline] .mu-editor-parent > .cm-editor { height: auto; max-height
 .mu-preview-info span { flex: 1; text-align: end }
 main .mu-change-review { flex: auto; padding-bottom: 10px }
 main:is([data-mode=inline],[data-mode=pip]) .mu-change-review { max-height: 580px }
-.mu-display-controls { display: flex; gap: 2px }
+.mu-display-controls { display: flex; flex: none; gap: 2px }
+main[data-intent] {
+  --mu-shell: transparent;
+  font-family: "Mu Sans", "Mu Han", -apple-system, system-ui, sans-serif;
+}
+main[data-intent] .mu-sheet {
+  background: var(--mu-surface); border-radius: 10px; box-shadow: none;
+}
+main[data-intent][data-mode=fullscreen] .mu-sheet { border: none; border-radius: 0 }
+main[data-intent] :is(button,input,textarea,select):focus-visible {
+  outline: 2px solid var(--mu-focus); outline-offset: -2px;
+}
+main[data-intent] button:focus-visible { outline-color: currentColor; outline-offset: -3px }
+:root[data-theme=dark] main ::selection { background: #ffffff40 }
+@media (pointer: coarse) {
+  .mu-display-controls .mu-icon-button { width: 36px; height: 36px }
+}
 main .mu-note-nav { padding: 4px 10px 4px 16px; min-height: 40px; gap: 6px }
 main .mu-note-nav bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 main .mu-note-nav [role=status] { font-size: 12px; color: var(--mu-secondary) }

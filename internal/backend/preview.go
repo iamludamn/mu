@@ -81,6 +81,7 @@ func (n *Notebook) addPreview(s *mcp.Server, forward mcp.ToolHandler) {
 	}
 	n.addAppTools(s, forward)
 	n.addProposal(s, forward, tool.Meta)
+	n.addSpaces(s, forward, tool.Meta)
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in previewInput) (*mcp.CallToolResult, previewResult, error) {
 		var out previewResult
 		if (in.Path == "") == (in.Markdown == "") {

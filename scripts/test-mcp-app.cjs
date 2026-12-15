@@ -37,6 +37,7 @@ async function preview(home, markdown) {
     assert.match(uri, /^ui:\/\//)
     const [resource] = (await client.readResource({uri})).contents
     assert.equal(resource.mimeType, 'text/html;profile=mcp-app')
+    assert.ok(Buffer.byteLength(resource.text) <= 5 * 1024 * 1024, 'T3 MCP App size limit')
     const result = await client.callTool({name:tool.name, arguments:{markdown}})
     assert.equal(result.structuredContent.markdown, markdown)
     assert.equal(result.content[0].text, markdown)
@@ -78,7 +79,7 @@ async function checkReader(home, page, app, name, original, button) {
 
 // Start a real, temporary sync target. The UI can write only through the
 // AppBridge proxy below, which records every request before forwarding it.
-async function checkReview(home, page, app, original) {
+async function checkReview(home, page, app, original, mount) {
   const server = path.join(home, 'mu-server')
   execFileSync('go', ['build', '-o', server, './cmd/mu-server'], {cwd:path.resolve(editor, '../..')})
   const reservation = net.createServer()
@@ -144,11 +145,17 @@ async function checkReview(home, page, app, original) {
         await page.setViewportSize({...viewport, width})
         const control = app.locator(selector)
         await control.waitFor()
-        await control.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-        assert.ok(await control.evaluate(el => {
+        const geometry = await control.evaluate(async el => {
+          // CodeMirror measures on resize. A just-closed outline can still
+          // be sliding the sheet while the host switches to phone width.
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+          const workspace = el.ownerDocument.querySelector('.mu-workspace')
+          await Promise.allSettled(workspace.getAnimations().map(animation => animation.finished))
           const bounds = el.getBoundingClientRect()
-          return bounds.left >= 0 && bounds.right <= innerWidth && el.scrollWidth <= el.clientWidth
-        }), `${name} overflows at ${width}px`)
+          return {left:bounds.left, right:bounds.right, viewport:innerWidth, scroll:el.scrollWidth, client:el.clientWidth}
+        })
+        assert.ok(geometry.left >= 0 && geometry.right <= geometry.viewport && geometry.scroll <= geometry.client,
+          `${name} overflows at ${width}px: ${JSON.stringify(geometry)}`)
         if (name === 'composer') {
           assert.ok(await control.evaluate(el => {
             const field = el.querySelector('textarea').getBoundingClientRect()
@@ -702,10 +709,72 @@ async function checkReview(home, page, app, original) {
     assert.deepEqual(batch.comments, [{id:event.id, version:0, quote:block, quote_start:event.quoteStart, body:event.body}])
     await button('收起').click()
     console.log('Whole HTML block, immediate and queued messages with original line endings passed')
+
+    // The next conversation turn uses a different stdio process on the same notebook.
+    const agent = new Client({name:'mu-agent',version:'1'}, {capabilities:{}})
+    try {
+      await connect(home, agent, endpoint)
+      await require('./test-mcp-spaces.cjs')({mount, tools, agent, client, call})
+    } finally { await agent.close() }
   } finally {
     await client.close()
     if (host.exitCode === null) { host.kill(); await once(host, 'exit') }
   }
+}
+
+// Each mount has an independent sandbox, transport and host context.
+async function mountCard(browser, bridgeScript, resource, errors, result, forward,
+  capabilities = {message:{text:{}}, serverTools:{}, updateModelContext:{text:{}}},
+  modes = ['inline','fullscreen','pip']) {
+  const page = await browser.newPage({viewport:{width:710,height:760}})
+  page.setDefaultTimeout(5000)
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('console', m => { if (m.type() === 'error') console.error(m.text().slice(0,200)) })
+  await page.route('**/*', route => {errors.push(route.request().url()); return route.abort()})
+  await page.route('https://host.invalid/', route => route.fulfill({contentType:'text/html', body:'<!doctype html><style>body{margin:0}iframe{width:100%;border:0;display:block}</style><iframe sandbox="allow-scripts"></iframe>'}))
+  await page.goto('https://host.invalid/')
+  await page.addScriptTag({content:bridgeScript})
+  if (forward) await page.exposeFunction('callMu', forward)
+  await page.evaluate(async ({resource, result, capabilities, modes}) => {
+    const frame = document.querySelector('iframe')
+    const bridge = new MCP.AppBridge(null, {name:'mu-test',version:'1'}, capabilities, {hostContext:{theme:'light',displayMode:'inline',availableDisplayModes:modes}})
+    window.mode = 'inline'
+    window.setMode = mode => {
+      window.mode = mode
+      frame.style.height = mode === 'fullscreen' ? '740px' : window.cardHeight + 'px'
+      bridge.setHostContext({displayMode:mode})
+      return {mode}
+    }
+    bridge.onrequestdisplaymode = async ({mode}) => window.deny ? {mode:'inline'} : window.setMode(mode)
+    bridge.onsizechange = ({height}) => {
+      if (window.mode === 'fullscreen') return
+      window.cardHeight = height
+      frame.style.height = height + 'px'
+    }
+    window.messages = []
+    bridge.onmessage = async ({content}) => {
+      window.messages.push(content[0].text)
+      if (window.delayMessage) await new Promise(resolve => setTimeout(resolve, window.delayMessage))
+      if (window.failMessage) return {isError:true}
+      window.reply = content[0].text
+      return {}
+    }
+    bridge.oncalltool = request => window.callMu(request)
+    bridge.onupdatemodelcontext = async ({content}) => {
+      if (window.failContext) throw Error('context unavailable')
+      window.decision = JSON.parse(content[0].text)
+      return {}
+    }
+    bridge.oninitialized = async () => {
+      await bridge.sendToolInput({arguments:{markdown:result.structuredContent.markdown}})
+      await bridge.sendToolResult(result)
+    }
+    await bridge.connect(new MCP.PostMessageTransport(frame.contentWindow, frame.contentWindow))
+    window.bridge = bridge
+    frame.srcdoc = resource
+  }, {resource, result, capabilities, modes})
+  const app = page.frameLocator('iframe')
+  return {page, app}
 }
 
 async function main() {
@@ -725,54 +794,9 @@ async function main() {
     })
     const browser = await chromium.launch({executablePath:process.argv[2], headless:true})
     try {
-      const page = await browser.newPage({viewport:{width:710,height:760}})
-      page.setDefaultTimeout(5000)
       const errors = []
-      page.on('pageerror', e => errors.push(e.message))
-      page.on('console', m => { if (m.type() === 'error') console.error(m.text().slice(0,200)) })
-      await page.route('**/*', route => {errors.push(route.request().url()); return route.abort()})
-      await page.route('https://host.invalid/', route => route.fulfill({contentType:'text/html', body:'<!doctype html><style>body{margin:0}iframe{width:100%;border:0;display:block}</style><iframe sandbox="allow-scripts"></iframe>'}))
-      await page.goto('https://host.invalid/')
-      await page.addScriptTag({content:outputFiles[0].text})
-      await page.evaluate(async ({resource, result}) => {
-        const frame = document.querySelector('iframe')
-        const bridge = new MCP.AppBridge(null, {name:'mu-test',version:'1'}, {message:{text:{}}, serverTools:{}, updateModelContext:{text:{}}}, {hostContext:{theme:'light',displayMode:'inline',availableDisplayModes:['inline','fullscreen','pip']}})
-        window.mode = 'inline'
-        window.setMode = mode => {
-          window.mode = mode
-          frame.style.height = mode === 'fullscreen' ? '740px' : window.cardHeight + 'px'
-          bridge.setHostContext({displayMode:mode})
-          return {mode}
-        }
-        bridge.onrequestdisplaymode = async ({mode}) => window.deny ? {mode:'inline'} : window.setMode(mode)
-        bridge.onsizechange = ({height}) => {
-          if (window.mode === 'fullscreen') return
-          window.cardHeight = height
-          frame.style.height = height + 'px'
-        }
-        window.messages = []
-        bridge.onmessage = async ({content}) => {
-          window.messages.push(content[0].text)
-          if (window.delayMessage) await new Promise(resolve => setTimeout(resolve, window.delayMessage))
-          if (window.failMessage) return {isError:true}
-          window.reply = content[0].text
-          return {}
-        }
-        bridge.oncalltool = request => window.callMu(request)
-        bridge.onupdatemodelcontext = async ({content}) => {
-          if (window.failContext) throw Error('context unavailable')
-          window.decision = JSON.parse(content[0].text)
-          return {}
-        }
-        bridge.oninitialized = async () => {
-          await bridge.sendToolInput({arguments:{markdown:result.structuredContent.markdown}})
-          await bridge.sendToolResult(result)
-        }
-        await bridge.connect(new MCP.PostMessageTransport(frame.contentWindow, frame.contentWindow))
-        window.bridge = bridge
-        frame.srcdoc = resource
-      }, {resource, result})
-      const app = page.frameLocator('iframe')
+      const mount = mountCard.bind(null, browser, outputFiles[0].text, resource, errors)
+      const {page, app} = await mount(result)
       const body = app.locator('.mu-workspace > .mu-sheet > .mu-editor-parent:not([hidden]) .cm-content')
       await body.locator('.mu-md-h1').waitFor()
       assert.equal(await body.locator('.mu-md-h1').innerText(), '下雨天的散步指南')
@@ -857,7 +881,7 @@ async function main() {
       await page.waitForFunction(() => document.querySelector('iframe').clientHeight < 360)
       assert.equal(await scroller.evaluate(el => el.scrollTop), 0)
       console.log('Narrow sheet, Mu HTML source toggle and untrusted Markdown passed')
-      try { await checkReview(home, page, app, markdown) }
+      try { await checkReview(home, page, app, markdown, mount) }
       catch (error) {
         if (trace) await page.screenshot({path:path.join(trace,'failure.png')})
         console.error(errors)

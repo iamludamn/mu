@@ -27,7 +27,7 @@ type proposalInput struct {
 
 type proposalResult struct {
 	QuoteStart int                 `json:"quoteStart,omitempty"`
-	Path       string              `json:"path"`
+	Path       string              `json:"path,omitempty"`
 	Revision   string              `json:"revision"`
 	Summary    string              `json:"summary"`
 	Before     string              `json:"before"`
@@ -74,22 +74,6 @@ func (n *Notebook) addProposal(s *mcp.Server, forward mcp.ToolHandler, meta mcp.
 		if err := store.ValidateNotePath(in.Path); err != nil {
 			return nil, out, err
 		}
-		summary := collab.NormalizeSummary(in.Summary)
-		if in.Revision == "" || summary == "" {
-			return nil, out, errors.New("provide the current revision and a summary")
-		}
-		full := in.Content != nil && in.Replacement == nil && in.Quote == "" && in.QuoteStart == 0
-		partial := in.Content == nil && in.Replacement != nil && in.Quote != ""
-		if !full && !partial {
-			return nil, out, errors.New("provide either content or quote with replacement")
-		}
-		if len(in.Comments) > 0 && !partial {
-			return nil, out, errors.New("comments applies only to passage edits (quote and replacement)")
-		}
-		refs, err := uniqueCommentRefs(in.Comments)
-		if err != nil {
-			return nil, out, err
-		}
 		note, err := n.exportNote(ctx, forward, in.Path)
 		if err != nil {
 			return nil, out, err
@@ -97,37 +81,68 @@ func (n *Notebook) addProposal(s *mcp.Server, forward mcp.ToolHandler, meta mcp.
 		if note.Revision != in.Revision {
 			return nil, out, errStale
 		}
-		if len(refs) > 0 {
-			items, err := n.readActivity(ctx, forward, in.Path)
+		var items []collab.Event
+		if len(in.Comments) > 0 {
+			items, err = n.readActivity(ctx, forward, in.Path)
 			if err != nil {
 				return nil, out, err
 			}
-			if err := validatePendingComments(items, refs); err != nil {
-				return nil, out, err
-			}
-			out.Comments = refs
 		}
-		before := note.Content
-		var after string
-		if in.Content != nil {
-			after = *in.Content
-		} else {
-			at, err := excerptOffset(before, in.Quote, in.QuoteStart)
-			if err != nil {
-				return nil, out, err
-			}
-			out.QuoteStart = collab.QuoteStart(before[:at])
-			before, after = in.Quote, *in.Replacement
+		out, err = prepareProposal(in, note.Content, items)
+		if err != nil {
+			return nil, out, err
 		}
-		if before == after {
-			return nil, out, errors.New("proposal does not change the note")
-		}
-		if len(before) > previewLimit || len(after) > previewLimit {
-			return nil, out, errors.New("review up to 128 KiB per version")
-		}
-		out.Path, out.Revision, out.Summary = in.Path, note.Revision, summary
-		out.Before, out.After = before, after
-		diff := fmt.Sprintf("Pending review (not saved): %s — %s\n- %s\n+ %s", in.Path, summary, strings.ReplaceAll(before, "\n", "\n- "), strings.ReplaceAll(after, "\n", "\n+ "))
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: diff}}}, out, nil
+		return out.diff(in.Path), out, nil
 	})
+}
+
+func prepareProposal(in proposalInput, markdown string, items []collab.Event) (proposalResult, error) {
+	var out proposalResult
+	summary := collab.NormalizeSummary(in.Summary)
+	if in.Revision == "" || summary == "" {
+		return out, errors.New("provide the current revision and a summary")
+	}
+	full := in.Content != nil && in.Replacement == nil && in.Quote == "" && in.QuoteStart == 0
+	partial := in.Content == nil && in.Replacement != nil && in.Quote != ""
+	if !full && !partial {
+		return out, errors.New("provide either content or quote with replacement")
+	}
+	if len(in.Comments) > 0 && !partial {
+		return out, errors.New("comments applies only to passage edits (quote and replacement)")
+	}
+	refs, err := uniqueCommentRefs(in.Comments)
+	if err != nil {
+		return out, err
+	}
+	if len(refs) > 0 {
+		if err := validatePendingComments(items, refs); err != nil {
+			return out, err
+		}
+		out.Comments = refs
+	}
+	before := markdown
+	var after string
+	if in.Content != nil {
+		after = *in.Content
+	} else {
+		at, err := excerptOffset(before, in.Quote, in.QuoteStart)
+		if err != nil {
+			return out, err
+		}
+		out.QuoteStart = collab.QuoteStart(before[:at])
+		before, after = in.Quote, *in.Replacement
+	}
+	if before == after {
+		return out, errors.New("proposal does not change the note")
+	}
+	if len(before) > previewLimit || len(after) > previewLimit {
+		return out, errors.New("review up to 128 KiB per version")
+	}
+	out.Path, out.Revision, out.Summary = in.Path, in.Revision, summary
+	out.Before, out.After = before, after
+	return out, nil
+}
+
+func (p proposalResult) diff(target string) *mcp.CallToolResult {
+	return textContent(fmt.Sprintf("Pending review (not saved): %s — %s\n- %s\n+ %s", target, p.Summary, strings.ReplaceAll(p.Before, "\n", "\n- "), strings.ReplaceAll(p.After, "\n", "\n+ ")))
 }

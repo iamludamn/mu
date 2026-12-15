@@ -12,11 +12,12 @@ export function createDisplay(app, root, changed) {
   const expand = actionButton('展开', 'expand', () => switchMode(expanded() ? 'inline' : 'fullscreen'))
   const pip = actionButton('画中画', 'pip', () => switchMode(mode === 'pip' ? 'inline' : 'pip'))
   controls.append(pip, expand)
-  let mode = 'inline', supported = [], local = false, pending = false, previous
+  let mode = 'inline', supported = [], local = false, pending = false, hostChange = 0
   const expanded = () => local || mode === 'fullscreen'
 
   function render() {
     const open = expanded()
+    const previous = root.dataset.mode
     root.dataset.mode = local ? 'expanded' : mode
     pip.hidden = open || (mode !== 'pip' && !supported.includes('pip'))
     pip.title = mode === 'pip' ? '返回对话' : '画中画'
@@ -26,8 +27,7 @@ export function createDisplay(app, root, changed) {
     expand.setAttribute('aria-label', expand.title)
     expand.setAttribute('aria-expanded', String(open))
     expand.disabled = pip.disabled = pending
-    if (open !== previous) {
-      previous = open
+    if (root.dataset.mode !== previous) {
       expand.replaceChildren(icon(open ? 'collapse' : 'expand'))
       changed(open)
     }
@@ -43,6 +43,7 @@ export function createDisplay(app, root, changed) {
     }
     if (ctx.availableDisplayModes) supported = ctx.availableDisplayModes
     if (ctx.displayMode && ctx.displayMode !== mode) {
+      hostChange++
       mode = ctx.displayMode
       local = false
     }
@@ -58,20 +59,22 @@ export function createDisplay(app, root, changed) {
     }
     pending = true
     render()
+    const initial = hostChange
     try {
       const result = await app.requestDisplayMode({mode:target})
-      mode = result.mode
+      // A later host-initiated collapse wins over a delayed response.
+      if (initial === hostChange) mode = result.mode
     } catch {
       // A rejected fullscreen request can still open the in-card editor.
     } finally {
-      local = target === 'fullscreen' && mode === 'inline'
+      local = initial === hostChange && target === 'fullscreen' && mode === 'inline'
       pending = false
       render()
     }
   }
 
   render()
-  app.onhostcontextchanged = context
+  app.addEventListener('hostcontextchanged', context)
   function open(target = 'fullscreen') {
     if (mode === 'inline' && !local && (target === 'fullscreen' || target === 'pip')) return switchMode(target)
   }

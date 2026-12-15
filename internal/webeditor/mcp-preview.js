@@ -9,6 +9,9 @@ import { availableDisplayModes, createDisplay } from './mcp-display.js'
 import { createDocument } from './mcp-document.js'
 import { chatDiff } from './chat-diff.js'
 import './mcp-preview.css'
+import { createSpaceEditor } from './mcp-space-editor.js'
+import { createRead } from './chat-read.js'
+import { createPicker } from './mcp-picker.js'
 
 const app = new App({name:'Mu', version:'1.0.0'}, {availableDisplayModes})
 const root = document.querySelector('main')
@@ -22,10 +25,11 @@ root.append(ask)
 const info = node('div', 'mu-preview-info')
 info.hidden = true
 sheet.prepend(info)
-let view, review, citation, data, article, snapshotStatus, patch
+let view, review, citation, data, article, snapshotStatus, patch, card
 const display = createDisplay(app, root, changeMode)
 
 function changeMode(open) {
+  if (card) return card.changeMode?.(open)
   if (!data || review) return
   ask.hidden = true
   if (patch) {
@@ -76,6 +80,9 @@ async function explain() {
 }
 
 function clear(message = '') {
+  card?.destroy()
+  card = undefined
+  delete root.dataset.intent
   article?.destroy()
   article = undefined
   data = undefined
@@ -92,6 +99,54 @@ function clear(message = '') {
   ask.hidden = true
   document.querySelector('dialog.mu-picture')?.close()
   editorParent.textContent = message
+}
+
+// A host may replay a result on resize or reconnect. Keep the same editor,
+// review decision or ordered selection, even after local state has changed.
+function replay(next) {
+  if (!card || data.intent !== next.intent) return false
+  switch (next.intent) {
+    case 'edit':
+      if (data.spaceId !== next.spaceId) return false
+      card.refresh()
+      if (next.displayMode !== data.displayMode) display.open(next.displayMode)
+      data = next
+      return true
+    case 'propose': return data.proposalId === next.proposalId
+    case 'select': return data.selectionId === next.selectionId
+    case 'view': return JSON.stringify(data) === JSON.stringify(next)
+  }
+}
+
+function showCard() {
+  const {intent, markdown, spaceId, revision, selectionId, options, proposalId, before, after} = data
+  const props = {app, root, workspace, sheet, data, display, controls:display.controls}
+  root.dataset.intent = intent
+  editorParent.hidden = true
+  switch (intent) {
+    case 'edit':
+      if (spaceId && revision && typeof markdown === 'string') {
+        card = createSpaceEditor(props)
+        card.changeMode(display.expanded())
+      }
+      break
+    case 'select':
+      if (selectionId && Array.isArray(options)) {
+        card = createPicker(props)
+        sheet.append(card.element)
+      }
+      break
+    case 'view':
+      if (typeof markdown === 'string') card = createRead(props)
+      break
+    case 'propose':
+      if (proposalId && revision && typeof before === 'string' && typeof after === 'string' && before !== after) {
+        card = createRead(props)
+      }
+      break
+  }
+  if (!card) return clear('内容不完整，请重新生成')
+  display.open(data.displayMode || 'inline')
 }
 
 function describe(path, message) {
@@ -183,10 +238,7 @@ function showProposal(proposal) {
     const {box, actions, jump} = reviewView(proposal, null, source)
     const toggle = actionButton(source ? '排版' : '源码', null, () => render(!source))
     actions.append(toggle, cancel, save)
-    patch?.remove()
-  patch = undefined
-  root.classList.remove('mu-excerpt')
-  review?.remove()
+    review?.remove()
     sheet.append(box)
     review = box
     jump(0)
@@ -198,16 +250,21 @@ function showProposal(proposal) {
 document.addEventListener('selectionchange', selectionChanged)
 document.addEventListener('scroll', selectionChanged, true)
 window.addEventListener('resize', selectionChanged)
+// A host can tear down a hidden card. Never start a write or prompt here.
 app.onteardown = async () => { clear(); return {} }
-app.ontoolcancelled = () => { if (!article?.dirty()) clear('预览已取消') }
+app.ontoolcancelled = () => { if (!(card || article)?.dirty?.()) clear('预览已取消') }
 app.ontoolresult = result => {
-  if (article?.dirty()) {
-    article.warn('有未保存的修改，已保留当前草稿。保存后请重新打开新结果。')
+  const next = result.structuredContent || {}
+  if (!result.isError && replay(next)) return
+  const current = card || article
+  if (current?.dirty?.()) {
+    current.warn?.('有未保存的修改，已保留当前草稿。保存后请重新打开新结果。')
     return
   }
   clear()
-  data = result.structuredContent || {}
   if (result.isError) return clear('无法预览这段内容')
+  data = next
+  if ('intent' in data) return showCard()
   if ('after' in data) return showProposal(data)
   const {markdown, path, revision, quoteStart} = data
   if (typeof markdown !== 'string') return clear('无法预览这段内容')

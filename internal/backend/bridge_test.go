@@ -50,7 +50,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 16 {
+	if err != nil || len(tools.Tools) != 26 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
@@ -74,6 +74,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		call("export_mu_html", exportInput{HTML: "<p>Preview offline</p>"}, false)
 	}
 	offline.Store(false)
+	checkSpaces(t, s, tools.Tools)
 	call("write_note", writeInput{Path: "a/b/new.md", Content: "blocked"}, true)
 	call("write_note", writeInput{Path: path, Content: "A"}, false)
 	link := host.URL + "/app/#note=" + path

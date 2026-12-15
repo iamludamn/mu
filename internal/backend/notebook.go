@@ -38,7 +38,7 @@ func Open(file string) (*Notebook, error) {
 	}
 	n := &Notebook{db: db}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, key := range [][]byte{meta, notes, revisions, events, eventRevisions} {
+		for _, key := range [][]byte{meta, notes, revisions, events, eventRevisions, drafts, reviews, selections} {
 			if _, err := tx.CreateBucketIfNotExists(key); err != nil {
 				return err
 			}
@@ -137,14 +137,8 @@ func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (st
 			return index.Delete(key)
 		}
 		if base == "" {
-			for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-				if index.Get([]byte(dir)) != nil {
-					return errShape
-				}
-			}
-			prefix := []byte(name + "/")
-			if k, _ := index.Cursor().Seek(prefix); bytes.HasPrefix(k, prefix) {
-				return errShape
+			if err := checkNewPath(index, name); err != nil {
+				return err
 			}
 		}
 		result, err := saveRevision(tx, key, *next, summary, nil)
@@ -177,4 +171,17 @@ func saveRevision(tx *bolt.Tx, key []byte, next string, summary *string, edit *c
 		return result, err
 	}
 	return result, tx.Bucket(revisions).Put(key, []byte(result.Revision))
+}
+
+func checkNewPath(index *bolt.Bucket, name string) error {
+	for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+		if index.Get([]byte(dir)) != nil {
+			return errShape
+		}
+	}
+	prefix := []byte(name + "/")
+	if k, _ := index.Cursor().Seek(prefix); bytes.HasPrefix(k, prefix) {
+		return errShape
+	}
+	return nil
 }

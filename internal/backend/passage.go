@@ -110,61 +110,65 @@ func (in passageInput) resolve(tx *bolt.Tx) (string, int, error) {
 
 func (n *Notebook) acceptPassage(in acceptInput) (acceptResult, error) {
 	var out acceptResult
+	err := n.db.Update(func(tx *bolt.Tx) error {
+		return applyPassage(tx, in, &out)
+	})
+	return out, err
+}
+
+func applyPassage(tx *bolt.Tx, in acceptInput, out *acceptResult) error {
 	summary := collab.NormalizeSummary(in.Summary)
 	if summary == "" || in.Before == in.After || len(in.After) > previewLimit {
-		return out, errors.New("invalid passage edit")
+		return errors.New("invalid passage edit")
 	}
 	refs, err := uniqueCommentRefs(in.Comments)
 	if err != nil {
-		return out, err
+		return err
 	}
-	err = n.db.Update(func(tx *bolt.Tx) error {
-		current, at, err := in.resolve(tx)
-		if err != nil {
-			return err
-		}
-		end := at + len(in.Before)
-		next := current[:at] + in.After + current[end:]
-		if len(next) > cloud.MaxNoteBytes {
-			return errSize
-		}
-		key := []byte(in.Path)
-		rev, err := saveRevision(tx, key, next, &summary, &collab.EditRange{From: at, To: end})
-		if err != nil {
-			return err
-		}
-		out.revisionResult = rev
-		if len(refs) == 0 {
-			return nil
-		}
-		items, err := readEvents(tx, key)
-		if err != nil {
-			return err
-		}
-		users := make(map[string]collab.Event)
-		for _, ev := range items {
-			if ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser {
-				users[ev.ID] = ev
-			}
-		}
-		var settled []collab.CommentRef
-		for _, ref := range refs {
-			if ev, ok := users[ref.ID]; ok && !ev.Addressed && ev.Version == ref.Version {
-				settled = append(settled, ref)
-			}
-		}
-		if len(settled) == 0 {
-			return nil
-		}
-		reply := collab.New(collab.Event{
-			Kind: collab.KindComment, Author: collab.AuthorAgent,
-			Body: summary, Settles: settled,
-		}).PlainReply()
-		if _, err := appendEvents(tx, key, []collab.Event{reply}); err != nil {
-			return err
-		}
-		out.Settled = settled
+	current, at, err := in.resolve(tx)
+	if err != nil {
+		return err
+	}
+	end := at + len(in.Before)
+	next := current[:at] + in.After + current[end:]
+	if len(next) > cloud.MaxNoteBytes {
+		return errSize
+	}
+	key := []byte(in.Path)
+	rev, err := saveRevision(tx, key, next, &summary, &collab.EditRange{From: at, To: end})
+	if err != nil {
+		return err
+	}
+	out.revisionResult = rev
+	if len(refs) == 0 {
 		return nil
-	})
-	return out, err
+	}
+	items, err := readEvents(tx, key)
+	if err != nil {
+		return err
+	}
+	users := make(map[string]collab.Event)
+	for _, ev := range items {
+		if ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser {
+			users[ev.ID] = ev
+		}
+	}
+	var settled []collab.CommentRef
+	for _, ref := range refs {
+		if ev, ok := users[ref.ID]; ok && !ev.Addressed && ev.Version == ref.Version {
+			settled = append(settled, ref)
+		}
+	}
+	if len(settled) == 0 {
+		return nil
+	}
+	reply := collab.New(collab.Event{
+		Kind: collab.KindComment, Author: collab.AuthorAgent,
+		Body: summary, Settles: settled,
+	}).PlainReply()
+	if _, err := appendEvents(tx, key, []collab.Event{reply}); err != nil {
+		return err
+	}
+	out.Settled = settled
+	return nil
 }

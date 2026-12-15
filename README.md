@@ -197,6 +197,10 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | --- | --- | --- |
 | `read_mu_html_guide` | Optional `file` | Reads the bundled Mu HTML guide or one reference without accessing notes |
 | [`export_mu_html`](docs/mcp-export.md) | `path` or inline `html`, optional `block`, `width`, `height`, `format` | PNG and layout measurements or Markdown with PNGs. Requires Chromium on the Mac or Linux helper or configured Go server |
+| `mu_view` | `markdown`, `path` or `space_id`, optional `revision`, `quote`, `quote_start` | Read-only reference, including when expanded |
+| `mu_edit` | Initial `markdown` or existing `space_id`, optional `revision` and `comments` when reopening | Collaborative draft with a stable ID and a version |
+| `mu_propose` | `path` or `space_id`, `revision`, `summary`, and either `quote` with `replacement` or complete `content` | One review decision per card |
+| `mu_select` | `prompt`, `options`, optional `multiple` and `require_target` | Ordered scope and optional target chosen by the reader |
 | `preview_note` | `markdown` or `path`, optional `quote`, `quote_start`, `revision`, `display_mode` | Read-only preview of drafts, notes or exact excerpts up to 128 KiB, expandable into Mu |
 | `propose_edit` | `path`, `revision`, `summary`, plus `content` or `quote`, `replacement` and optional `comments` | One inline passage diff or a whole-note review, up to 128 KiB per side |
 | `list_notes` | None | Note paths and revisions |
@@ -206,6 +210,21 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | `get_timeline` | `path`, optional `since_id` or `comments` | Current note, revision and events. Marks only returned user comments as read |
 | `settle_comments` | `path`, `revision`, `comments`, `body` | Marks the selected user comments as handled and posts one plain text summary in one transaction |
 | `post_comment` | `path`, `body`, optional `reply_to` | Posts a multiline plain text reply. Use bare URLs and line breaks. Set `reply_to` to answer a specific user comment ID |
+
+#### Document spaces in chat
+
+Update both the Go server and the stdio helper, then reconnect the host. The four tools share the same offline [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) resource as `preview_note` and `propose_edit`. Each accepts `display_mode` independently of its purpose. The default is `inline`. A `fullscreen` request can fall back to expansion inside the card. Without host support for `pip`, the card stays inline. Changing the presentation keeps the current interaction in the same card. A text-only client can read the result and ask the user for an explicit response.
+
+1. Start with `mu_edit({"markdown":"# Weekend walk\n\nStart at the bridge."})`. Keep the returned `spaceId` as `space_id` across turns. Typing stays local to the card until you choose **同步草稿**, press Cmd/Ctrl+S or take an action that needs the current draft, such as handing it back. Hosts can ask for permission before a write. Sync before closing to keep local changes. Synced drafts persist in the connected Go server’s database outside the note list and folder sync. They do not expire automatically. Markdown is limited to 128 KiB per draft.
+2. Choose **交给 Agent** to send the draft ID, revision and selected comment references. To continue, call `mu_edit` with that ID and revision. Include only the handed-off `comments` if needed. Reopening without them returns the text without the private comment queue. If the version has changed, read the latest draft and check the relevant passage again.
+3. Use `mu_view` to cite the exact passage. For a proposed change, use `mu_propose` with the latest revision, an exact `quote`, its `replacement` and a short `summary`. Use a one-based UTF-16 `quote_start` for repeated text. Include relevant comment IDs and versions to resolve them upon acceptance. Send separate cards for independent changes. The reader can accept, decline or request another version. An open editor checks for updates and preserves unsynced typing on conflict.
+4. Choose **保存到 Mu**, enter a new path and confirm **新建笔记** to copy the current text into the library. The copy excludes comments. Subsequent changes stay in the draft. An existing note cannot be overwritten by this action.
+
+When the scope is unclear, call `mu_select` with 1–50 options. Give each a unique `id`, an optional `label`, and one `path` or `space_id`. To narrow an option, add a `quote` or a pending `comment` with its ID and version. Set `multiple` for ordered choices and `require_target` to identify the document proposed for editing. Mu rechecks the selected versions before sending. Choosing a target leaves all documents unchanged and requires a separate review before editing. The server retains up to 256 recent review cards and 256 selection cards per notebook. Request a fresh card if one has expired.
+
+Wait for the user's handoff or selection. When the host cannot send a message, the reader can copy the message into chat. A background context update cannot stand in for a user reply or approval. Hosts control forwarding of the app-only tools `mu_space_read`, `mu_space_save`, `mu_space_comment`, `mu_space_publish`, `mu_apply_proposal` and `mu_confirm_selection`. They use the same notebook credentials. Without tool forwarding the editor displays a read-only snapshot and the picker offers unverified text for manual confirmation.
+
+#### Existing preview and review tools
 
 **Preview in chat.** Ask “Use Mu to preview this Markdown without saving it.” In an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, the preview mounts Mu’s own note sheet and editor in read-only mode. Select text and choose **提问** to ask about just that passage when the host supports text messages. Use the code icon on a `mu-html` block to inspect its source. The offline bundle includes Mu’s Latin fonts and a subset of its Chinese fonts. Other characters use system fallback fonts. Opening the preview does not write a note or mark comments read. The tool result includes the Markdown for the connected client. Images outside the document are unavailable.
 

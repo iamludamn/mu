@@ -1,0 +1,68 @@
+.mu-read {
+  display: flex; flex-direction: column; flex: auto; min-height: 0; overflow: auto;
+  font: 14px/1.6 "Mu Sans","Mu Han",system-ui,sans-serif; color: var(--mu-prose);
+}
+.mu-read-heading, .mu-read-manual, .mu-read-notice, .mu-read-summary {
+  flex: none; padding-inline: 15px; font-size: 12px; color: var(--mu-secondary);
+}
+.mu-read-heading {
+  display: flex; align-items: center; gap: 6px; padding-block: 4px 2px; padding-right: 8px;
+}
+.mu-read-heading bdi {
+  flex: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550;
+}
+.mu-read-heading > button {
+  border: 0; border-radius: 6px; background: none; padding: 5px 7px; color: var(--mu-ink); white-space: nowrap;
+}
+.mu-read-heading > button:hover { background: var(--mu-hover) }
+.mu-read-summary {
+  margin: 0; padding-block: 2px 10px; color: var(--mu-ink);
+  font-weight: 550; font-size: 14px; overflow-wrap: anywhere;
+}
+.mu-read-notice:empty, .mu-read-manual:empty { display: none }
+.mu-read-notice { padding-block: 3px 6px; overflow-wrap: anywhere }
+.mu-read-manual {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-bottom: 10px;
+}
+.mu-read-manual textarea {
+  grid-column: 1 / -1; resize: none; height: 72px; padding: 6px 8px;
+  border-radius: 6px; border: 1px solid var(--mu-line); color: inherit; background: var(--mu-surface); font: inherit;
+}
+.mu-reference {
+  padding: 6px 16px 16px; overflow: auto; font-size: 15px; line-height: 1.7;
+  overscroll-behavior: contain;
+}
+.mu-reference:focus-visible { outline: 2px solid var(--mu-focus); outline-offset: -2px }
+.mu-reference > .mu-review-block { max-width: 740px; margin-inline: auto }
+.mu-reference .mu-review-block > * + * { margin-top: .65em }
+.mu-reference .mu-review-block img { max-width: 100% }
+.mu-reference .mu-review-block h1 { font-size: 1.45em }
+.mu-reference .mu-review-block h2 { font-size: 1.25em }
+.mu-reference .mu-review-block table { background: var(--mu-surface) }
+.mu-reference ::selection, .mu-read .mu-patch ::selection {
+  background: color-mix(in srgb, var(--mu-ink) 20%, transparent);
+}
+main[data-mode=inline] .mu-reference { max-height: 460px }
+main[data-mode=inline] .mu-reference > .mu-review-block {
+  border-left: 2px solid var(--mu-border-strong); padding-left: 13px;
+}
+.mu-read .mu-patch { display: flex; flex-direction: column; min-height: 0; overflow: visible }
+.mu-read .mu-patch:has(.mu-patch-content[hidden]) { flex: none }
+.mu-read .mu-patch-content { overflow: auto; overscroll-behavior: contain }
+main[data-mode=inline] .mu-read .mu-patch-content { max-height: 420px }
+.mu-read .mu-patch-lines { max-height: none; overflow: visible }
+.mu-read .mu-patch-location { padding: 5px 15px; font-size: 12px; color: var(--mu-secondary); background: var(--mu-soft) }
+.mu-read .mu-patch > footer { flex: none; flex-wrap: wrap; justify-content: end }
+.mu-read .mu-patch > footer input { flex-basis: 100px; color: var(--mu-ink) }
+.mu-read .mu-patch > footer span:empty { display: none }
+.mu-read .mu-change-review footer { background: var(--mu-surface); color: var(--mu-ink) }
+.mu-read .mu-change-review footer button { border: 0; background: none; border-radius: 6px }
+.mu-read .mu-change-review footer button:hover { background: var(--mu-hover) }
+.mu-read .mu-change-review footer button:last-child { background: var(--mu-action) }
+.mu-read .mu-review-source { overflow-wrap: anywhere }
+@container sheet (width < 390px) {
+  .mu-read .mu-patch > footer span:not(:empty) { flex-basis: 100% }
+  .mu-read .mu-patch > footer button { padding-inline: 8px }
+  .mu-read-heading { gap: 2px; padding-left: 12px }
+}
+.mu-patch-lines mark[data-ending]::before { content: attr(data-ending); color: var(--diff); user-select: none }

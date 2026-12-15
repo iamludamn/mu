@@ -197,79 +197,15 @@ Add a **Streamable HTTP** server using the notebook URL with `/mcp` appended. Se
 | --- | --- | --- |
 | `read_mu_html_guide` | Optional `file` | Reads the bundled Mu HTML guide or one reference without accessing notes |
 | [`export_mu_html`](docs/mcp-export.md) | `path` or inline `html`, optional `block`, `width`, `height`, `format` | PNG and layout measurements or Markdown with PNGs. Requires Chromium on the Mac or Linux helper or configured Go server |
-| `mu_view` | `markdown`, `path` or `space_id`, optional `revision`, `quote`, `quote_start` | Read-only reference, including when expanded |
-| `mu_edit` | Initial `markdown` or existing `space_id`, optional `revision` and `comments` when reopening | Editable chat document with a stable ID and a version |
-| `mu_web_link` | One existing `path` or `space_id`, optional `revision` | Live Mu Web review URL and a `localOnly` flag. Requires the server’s web client |
-| `mu_propose` | `path` or `space_id`, `revision`, `summary`, and either `quote` with `replacement` or complete `content` | One review decision per card |
-| `preview_note` | `markdown` or `path`, optional `quote`, `quote_start`, `revision`, `display_mode` | Read-only preview of drafts, notes or exact excerpts up to 128 KiB, expandable into Mu |
-| `propose_edit` | `path`, `revision`, `summary`, plus `content` or `quote`, `replacement` and optional `comments` | One inline passage diff or a whole-note review, up to 128 KiB per side |
 | `list_notes` | None | Note paths and revisions |
 | `read_note` | `path` | Markdown content and revision |
 | `write_note` | `path`, `content`, optional `revision` | Creates a note, or replaces the supplied revision |
 | `delete_note` | `path`, `revision` | Deletes that revision |
-| `get_timeline` | `path`, optional `since_id` or `comments` | Current note, revision and events. Marks only returned user comments as read |
+| `get_timeline` | `path`, optional `since_id` | Current note, revision and events. Marks only returned user comments as read |
 | `settle_comments` | `path`, `revision`, `comments`, `body` | Marks the selected user comments as handled and posts one plain text summary in one transaction |
 | `post_comment` | `path`, `body`, optional `reply_to` | Posts a multiline plain text reply. Use bare URLs and line breaks. Set `reply_to` to answer a specific user comment ID |
 
-#### Document spaces in chat
-
-Update both the Go server and the stdio helper, then reconnect the host. The three tools share the offline [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) resource with `preview_note` and `propose_edit`. Each accepts an optional `display_mode`. The default is `inline`. The host decides where to show `fullscreen`. If the host declines or lacks support, Mu can expand inside the card. An unsupported `pip` request stays inline. Changing the display mode keeps the current edits and review state.
-
-1. If the intended document or passage is unclear, use the agent’s own question interface to ask the reader. Wait for their reply.
-2. Open an editor with `mu_edit({"markdown":"# Weekend walk\n\nStart at the bridge."})`. Edits stay in the card while the reader types. Choose **发送给 Agent** to send the edited version back in one action. The host may ask for permission. If delivery fails, the text stays available for retry or manual copying. A host without tool forwarding or text messages offers a copyable message instead. Send or copy edits before closing the card.
-3. On the next turn, call `mu_edit` with the supplied `space_id` and `revision`. Include only the handed-off `comments` if needed. Reopening without them returns the text without the private comment queue. A background context update cannot stand in for a user reply or approval.
-4. Cite a passage with `mu_view`. To suggest a change, use `mu_propose` with the current revision, an exact `quote`, its `replacement` and a short `summary`. Use a one-based UTF-16 `quote_start` for repeated text. Send independent suggestions in separate cards. The reader can accept, decline or request another version. Accepting a suggestion updates the targeted document and resolves only its linked comments. An open editor preserves local typing on conflict.
-
-Chat documents live in the connected Go server’s database outside the note list and folder sync. They can contain up to 128 KiB of Markdown and do not expire automatically. Sending a version or accepting a proposal against a `space_id` leaves the notebook unchanged. Use the existing note tools for an explicit request to create or edit a library note. The server retains up to 256 recent review cards per notebook. Ask for a fresh card if one has expired.
-
-Hosts control forwarding of the app-only tools `mu_space_read`, `mu_space_save`, `mu_space_comment` and `mu_apply_proposal`. They use the same notebook credentials. The send action can update the server version before the host delivers the message. If delivery is uncertain, check the conversation before retrying.
-
-#### Open Mu in a side preview
-
-Ask the agent to open a saved note or the current chat document in the side preview. For a note, call `mu_web_link({"path":"Walk.md"})`. For a chat document, use the `space_id` from `mu_edit`. An optional `revision` checks the version when the link is created. Opening it later shows the current server copy. Send any local changes first if the reviewer needs to see them.
-
-When the reader requests a side preview in T3 Code, check that the preview browser can reach the server. A `localOnly` link works only on the server machine. Use `preview_open` with the returned `url` unchanged when available. If the preview is unavailable, use a chat card. The host controls where previews and fullscreen cards appear.
-
-An existing [Mu Web deployment](docs/self-hosting.md#serve-the-browser-app-at-the-notebook-url) can reuse its `-web-dir` and HTTPS `-public-url` after updating the server, web files and any stdio helper. In the preview browser, connect **Settings → Cloud sync** to that same origin. The browser has its own login, separate from the desktop app and the agent. Never add a token to a link or a chat message.
-
-- **From the web preview**, select text, choose **批注**, enter a comment and click the check mark. The review page shares comments with the corresponding chat card. Open `preview_note` with the same note path or `mu_edit` with the same space ID in `fullscreen`. Check the pending comments and click the send button in the card to start the next turn. The ordinary **Share** link still opens the regular web editor.
-- **Directly in the fullscreen card**, select text, choose **批注**, enter feedback and click the paper plane (**立即交给 Agent 改写**). A host supporting text messages receives the selected passage, its position, the source version and the feedback. The agent can now return a proposed change. Review the diff and choose **接受**, **拒绝** or **请重改**. If messaging is unavailable, copy the request into the conversation.
-
-The web page itself has no channel to start a chat turn. Saving a web comment or opening a card never authorizes an edit. The host may ask the reader to confirm a message. Mu waits up to five minutes for the host’s reply when sending edits or comments. After a timeout, check the conversation before retrying to avoid sending twice.
-
-#### Existing preview and review tools
-
-**Preview in chat.** Ask “Use Mu to preview this Markdown without saving it.” In an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, the preview mounts Mu’s own note sheet and editor in read-only mode. Select text and choose **提问** to ask about just that passage when the host supports text messages. Use the code icon on a `mu-html` block to inspect its source. The offline bundle includes Mu’s Latin fonts and a subset of its Chinese fonts. Other characters use system fallback fonts. Opening the preview does not write a note or mark comments read. The tool result includes the Markdown for the connected client. Images outside the document are unavailable.
-
-**Quote a passage.** Pass `path` and the exact Markdown as `quote` to `preview_note`. The result contains only that excerpt, its source path, revision and one-based UTF-16 position (`quoteStart`). For repeated text, pass that position as `quote_start`. Supply `revision` to pin the source version. An incorrect position or stale revision fails without guessing.
-
-**Locate in an open browser.** Choose **定位原文** on a citation or passage diff to briefly highlight it in an already visible web editor. The connected browser waits on the authenticated Go server’s `/v1/reveal` endpoint with a digest of the note path and saved revision. The request carries a range, without Markdown or a private workspace URL. If there is no single matching reader, the editor is busy, or a highlight is not acknowledged, Mu expands the card instead. This does not focus a tab, navigate another page, or change its selection.
-
-**Expand into Mu.** Choose **展开** on either kind of card to open the editor. For an explicit request to open a note, use `preview_note` with `display_mode: "fullscreen"`. The default is `inline`. Use `pip` for picture-in-picture when requested. Mu requests fullscreen when the host offers it and otherwise expands within the card. Picture-in-picture is available on supporting hosts. A saved excerpt opens the full note via `read_note` and selects the passage. If the version has changed, Mu only follows a unique match. A failed read leaves a read-only snapshot. **收起** returns to the original chat snapshot. Unsaved changes and reading position stay in memory only while that view is alive.
-
-Use **大纲** to jump between headings, **保存** or Cmd/Ctrl+S to save a manual edit, and **另存为** to create a note from a draft. A stale revision opens a comparison with the latest note and lets you keep a separate copy.
-
-**Annotate a saved note.** Select a passage or use the comment control on a whole HTML block. Choose **批注** and type your feedback.
-
-- Press **Enter** or click the **checkmark** to save a comment in Mu. The top-right count updates while the timeline stays closed. **Shift+Enter** inserts a line break.
-- Click the **paper plane** next to the checkmark or press **⌘+Enter** on Mac (**Ctrl+Enter** elsewhere) to send only this draft and its selection to the agent for one proposed edit. Existing comments stay queued. Hover over either icon or use **Tab** to see its action and shortcut.
-- Click the top-right count to send all queued comments in one message. The count excludes unfinished drafts. Open **事件流** only if you want to adjust the selection, edit unread comments, locate passages or browse history. Viewing the timeline leaves comments unread.
-
-Mu checks the note revision and comment versions before sending. If you cancel, the draft or queue stays available for retry. After the host acknowledges the message, that card leaves the sent versions out of the next batch. Reopening the same card preserves this selection. Loading a fresh card queues all unresolved comments again. Acknowledgment alone leaves comments unresolved.
-
-**提问** asks about the selected passage. Sending a question or requesting edits uses `ui/message` and leaves the note unchanged. The host may ask for approval to send messages or run write tools. Without text messaging support the send shortcut saves the comment in Mu. On supporting hosts, `updateModelContext` carries a short status update independently of message delivery.
-
-Upgrade the Go server and the stdio helper together, then reconnect. The editor uses five tools marked for app visibility, `mu_save`, `mu_activity`, `mu_comment`, `mu_reveal_quote` and `mu_accept_edit`. The host controls tool forwarding and enforces visibility. These tools use the same notebook credentials as the other tools. They do not grant a separate access scope. A host without forwarding can still show snapshots and edit temporary drafts.
-
-**Review one passage per chat card.** Use `propose_edit` with `path`, the original `revision`, a short `summary`, exact `quote`, optional `quote_start`, a `replacement` and optional `comments` refs (`id` and `version`) when that single diff addresses pending user comments. Send separate calls for independent changes. Explain each change in the conversation between calls. Only the changed passage is returned. An empty replacement deletes it. Linked `comments` are validated read-only without marking them read and are settled atomically inside `mu_accept_edit` only when the reader clicks **接受** and the comment versions still match. **拒绝**, **请重改**, and conflicting edits leave both the note and comments unchanged. **接受** applies that passage and records an undoable update in Mu. **请重改** sends the selected proposal and feedback on hosts that support messages.
-
-Cards for disjoint passages from the same revision can be accepted in any order. The server maps offsets through consecutive accepted edits in the retained history, checking the exact original text and both snapshots in the write transaction. Overlap, intervening manual edits or missing history require fresh proposals. A lost response requires reading the note again before determining whether the edit was saved. When inspecting specific pending comments via `get_timeline`, pass a nonempty `comments` list so unselected comments remain unread and editable. Omitting the filter reads the timeline. An explicit empty selection returns an error.
-
-**Review the whole document together.** Pass `content` instead of a passage. Both complete snapshots appear in Mu’s two-column view. Switch to **源码** to inspect literal Markdown, including link destinations. **取消** dismisses the proposal. **确认写入** submits the reviewed version through `write_note` with the original revision. Hosts without tool forwarding can display the diff but cannot apply it in the view.
-
-A proposal is read-only. Let the reader decide each proposal. Mu marks matching linked comments as addressed when the reader accepts the change. Direct `write_note` calls still save immediately when authorized. The Go server and stdio helper embed the app after `python3 scripts/build-web.py`. Reconnect after upgrading. The helper previews drafts offline and prepares reviews locally using the remote `read_note`. Text clients and builds without the web bundle receive Markdown or a text diff. The Cloudflare Worker does not directly expose these two tools.
-
-**For direct edits without review**, call `get_timeline`, make the requested changes directly in the article with `write_note` when needed, then call `settle_comments` once. Give the reader one short summary of the outcome. Leave unresolved comments out and avoid individual replies. Reserve `post_comment` for a separate question or a single direct reply.
+**When handling feedback**, call `get_timeline`, make the requested changes directly in the article with `write_note` when needed, then call `settle_comments` once. Give the reader one short summary of the outcome. Leave unresolved comments out and avoid individual replies. Reserve `post_comment` for a separate question or a single direct reply.
 
 ```json
 {

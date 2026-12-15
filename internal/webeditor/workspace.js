@@ -11,8 +11,7 @@ async function openBrowserWorkspace() {
   setInterval(backgroundSync, 30000);
   window.addEventListener('online', backgroundSync);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) backgroundSync(); });
-  return async (op, data, signal) => {
-    if (op === 'workspace.reveal') return sync.waitReveal(data, signal);
+  return async (op, data) => {
     if (op === 'cloud.connect') return sync.connect(data);
     if (op === 'cloud.disconnect') return sync.disconnect();
     if (op === 'cloud.share') return sync.share(data.path);
@@ -32,13 +31,13 @@ async function openBrowserWorkspace() {
   };
 }
 
-export async function rpc(op, data = {}, signal) {
+export async function rpc(op, data = {}) {
   if (browserNotebook) {
     browserWorkspace ||= openBrowserWorkspace();
-    return (await browserWorkspace)(op, data, signal);
+    return (await browserWorkspace)(op, data);
   }
   const response = await fetch('rpc', {
-    method: 'POST', signal, headers: {'Content-Type': 'application/json'},
+    method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({Op: op, Data: data}),
   });
   if (!response.ok) throw new Error('Workspace unavailable (' + response.status + ')');

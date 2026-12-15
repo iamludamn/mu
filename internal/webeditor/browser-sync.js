@@ -18,57 +18,15 @@ function endpoint(input) {
   return url.href.replace(/\/+$/, '');
 }
 
-async function request(config, route, method = 'GET', headers = {}, body, signal) {
+async function request(config, route, method = 'GET', headers = {}, body) {
   const response = await fetch(config.URL + route, {
     method, body, redirect:'error', credentials:'omit', cache:'no-store',
-    signal:signal || AbortSignal.timeout(30000),
+    signal:AbortSignal.timeout(30000),
     headers:{Authorization:'Bearer ' + config.Token, ...headers,
       ...(config.Workspace ? {'Mu-Workspace':config.Workspace} : {})},
   });
-  if (!response.ok) throw Object.assign(
-    Error('Mu server returned HTTP ' + response.status + ' for ' + method + ' ' + route.split('?')[0] + '.'),
-    {status:response.status});
+  if (!response.ok) throw Error('Mu server returned HTTP ' + response.status + ' for ' + method + ' ' + route.split('?')[0] + '.');
   return response;
-}
-
-// Never derive a server or credentials from an incoming link. Recheck the
-// profile for each operation so disconnecting in another tab takes effect.
-export function browserSpaceAccess(localRPC, target) {
-  const note = 'path' in target;
-  const key = note ? 'path' : 'spaceId';
-  async function call(route, body) {
-    const config = await localRPC('sync.get', {key:'connection'});
-    if (!config?.Token || !config.Workspace || config.URL !== location.origin) {
-      throw Object.assign(Error('请在此浏览器通过 Cloud sync 连接当前 Mu 服务，再重试。'), {status:401});
-    }
-    const response = body
-      ? await request(config, route, 'POST', {'Content-Type':'application/json'}, JSON.stringify(body))
-      : await request(config, route);
-    const value = await response.json();
-    if (!value?.revision || (body ? !value.event?.id : value[key] !== target[key])) throw Error('Invalid document.');
-    return value;
-  }
-  return {
-    async read(revision, eventsRevision) {
-      const query = new URLSearchParams(note ? {path:target.path} : {space_id:target.spaceId});
-      if (revision) query.set('known_revision', revision);
-      if (note && eventsRevision) query.set('known_events_revision', eventsRevision);
-      const value = await call('/v1/space?' + query);
-      // A note keeps the same content hash when its comments change.
-      if (note && !value.eventsRevision) throw Error('Missing comment version.');
-      if (value.unchanged) {
-        if (value.revision !== revision || (note && value.eventsRevision !== eventsRevision)) {
-          throw Error('Invalid document version.');
-        }
-      } else if (typeof value.markdown !== 'string' || !Array.isArray(value.events)) {
-        throw Error('Invalid document.');
-      }
-      return value;
-    },
-    comment(revision, {quote, quoteStart, body, id, version}) {
-      return call('/v1/space/comment', {[key]:target[key],revision,quote,quoteStart,body,id,version});
-    },
-  };
 }
 
 async function manifest(config) {
@@ -245,12 +203,6 @@ export function createBrowserSync(localRPC) {
   }
 
   return {
-    async waitReveal({key, ack = ''}, signal) {
-      const config = await get('connection');
-      if (!config) throw Error('No connected notebook.');
-      const route = '/v1/reveal?' + new URLSearchParams({key,ack});
-      return (await request(config, route, 'GET', {}, undefined, signal)).json();
-    },
     async updates(path) {
       if (pending) await pending;
       if (!supportsUpdates) return;

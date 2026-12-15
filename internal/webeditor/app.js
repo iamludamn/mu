@@ -11,8 +11,6 @@ import {portableMarkdown} from './portable-markdown.js';
 import {createRecovery} from './recovery.js';
 import {previewImage} from './pictures.js';
 import {playSound, prepareSound} from './sound.js';
-import {followCitations} from './reveal.js';
-import {openBrowserSpace} from './browser-space.js';
 
 async function start() {
   if (browserNotebook && !globalThis.isSecureContext) {
@@ -23,16 +21,6 @@ async function start() {
   const browserView = browserNotebook || (!window.muDesktop && location.search !== '?native');
   document.documentElement.toggleAttribute('data-browser-view', browserView);
   if (!browserView) startupGeometry();
-  const linkedPath = key => new URLSearchParams(location.hash.slice(1)).get(key);
-  // A server review must not open the local editor or its private timeline.
-  const reviewTarget = () => {
-    if (!browserNotebook) return;
-    const spaceId = linkedPath('space');
-    if (spaceId !== null) return {spaceId};
-    if (linkedPath('review') === '1') return {path:linkedPath('note') || ''};
-  };
-  const target = reviewTarget();
-  if (target) return openBrowserSpace(target);
   const boot = await rpc('workspace.open');
   const recovery = await createRecovery(boot.Directory, rpc, globalThis, {beacon:!browserNotebook});
   const recovered = await recovery.restore();
@@ -45,6 +33,7 @@ async function start() {
   const catalog = new Catalog();
   await catalog.refresh();
   const noteHash = path => path ? '#note=' + encodeURIComponent(path) : '#library';
+  const linkedPath = key => new URLSearchParams(location.hash.slice(1)).get(key);
   const linkedFolder = () => {
     const folder = linkedPath('folder');
     return catalog.entries.get(folder)?.Dir ? folder : '';
@@ -76,9 +65,6 @@ async function start() {
   const client = crypto.randomUUID();
   const root = document.getElementById('mu');
 
-  const follow = browserView && followCitations(rpc, () => {
-    if (boot.State.Cloud.Connected && !model.home && !model.reviewing && !model.conflict && note?.canReload) return note;
-  }, (from, length) => collab.reveal(from, length));
   const actions = {
     open: path => navigate(() => openNote(path)), home: () => navigate(goHome),
     newNote: () => navigate(async () => {
@@ -261,7 +247,6 @@ async function start() {
     return settingsWrite;
   }
   function editContext(heartbeat = false) {
-    if (follow) follow();
     const edit = {Path:note?.path || '', Dirty:!!note?.dirty, Frozen:frozen};
     const key = JSON.stringify(edit);
     if (!heartbeat && key === lastContext) return;
@@ -394,7 +379,7 @@ async function start() {
       if (note === draft) model.current = path;
       if (browserView && location.hash === noteHash(old)) updateRoute('replaceState');
       await rpc('timeline.rename', {Path:old,To:path});
-      await catalog.refresh(); collab.refresh(); render(); editContext();
+      await catalog.refresh(); collab.noteRenamed(); render(); editContext();
       await updateSession();
     })().finally(() => { draft.naming = null; });
     return draft.naming;
@@ -457,10 +442,6 @@ async function start() {
   if (browserView) {
     updateRoute('replaceState');
     window.addEventListener('hashchange', () => {
-      if (reviewTarget()) {
-        void finish().then(() => location.reload()).catch(error => { updateRoute('replaceState'); report(error); });
-        return;
-      }
       const target = linkedPath('note');
       void navigate(async () => {
         if (!target) {

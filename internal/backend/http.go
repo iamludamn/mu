@@ -23,7 +23,7 @@ func (n *Notebook) Handler(token string) http.Handler {
 // Only the notebook sync protocol supports cross-origin browser clients.
 // Each actual request still requires its explicit bearer token.
 var browserSyncMethods = map[string]string{
-	"/v1/reveal": "GET", "/v1/notes": "GET, HEAD", "/v1/note": "GET, PUT, DELETE", "/v1/rename": "POST", "/v1/updates": "GET",
+	"/v1/notes": "GET, HEAD", "/v1/note": "GET, PUT, DELETE", "/v1/rename": "POST", "/v1/updates": "GET",
 }
 
 func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) http.Handler {
@@ -44,19 +44,11 @@ func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) h
 			Updates bool `json:"updates"`
 		}{m, true})
 	})
-	mux.HandleFunc("GET /v1/reveal", n.waitReveal)
 	mux.HandleFunc("/v1/note", n.noteHTTP)
 	mux.HandleFunc("/v1/events", n.eventsHTTP)
 	mux.HandleFunc("GET /v1/updates", n.updatesHTTP)
 	mux.HandleFunc("POST /v1/rename", n.renameHTTP)
-	if web != nil {
-		mux.HandleFunc("GET /v1/space", n.spaceHTTP)
-		mux.HandleFunc("POST /v1/space/comment", n.spaceHTTP)
-	}
-	// The standalone browser uses a same-origin connection at /app/.
-	// Never transfer a proxy path prefix to chat or guess a different base.
-	canLinkWeb := web != nil && (publicURL == nil || publicURL.EscapedPath() == "" || publicURL.EscapedPath() == "/")
-	mux.Handle("/mcp", n.mcpHandler(endpoint, canLinkWeb))
+	mux.Handle("/mcp", n.mcpHandler(endpoint))
 	protection := http.NewCrossOriginProtection()
 	for path := range browserSyncMethods {
 		protection.AddInsecureBypassPattern(path)
@@ -93,15 +85,15 @@ func (n *Notebook) handler(token string, publicURL *url.URL, web http.Handler) h
 func apiError(w http.ResponseWriter, err error) {
 	status := http.StatusInternalServerError
 	switch {
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, errUnknownSpace):
+	case errors.Is(err, fs.ErrNotExist):
 		status = http.StatusNotFound
-	case errors.Is(err, errStale), errors.Is(err, errDraftChanged):
+	case errors.Is(err, errStale):
 		status = http.StatusPreconditionFailed
-	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote), errors.Is(err, collab.ErrEvent), errors.Is(err, errQuote):
+	case errors.Is(err, store.ErrPath), errors.Is(err, store.ErrNote), errors.Is(err, collab.ErrEvent):
 		status = http.StatusBadRequest
-	case errors.Is(err, errShape), errors.Is(err, collab.ErrCommentChanged):
+	case errors.Is(err, errShape):
 		status = http.StatusConflict
-	case errors.Is(err, errSize), errors.Is(err, errSpaceFull):
+	case errors.Is(err, errSize):
 		status = http.StatusRequestEntityTooLarge
 	}
 	http.Error(w, http.StatusText(status), status)

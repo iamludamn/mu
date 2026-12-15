@@ -31,12 +31,11 @@ func TestMCPAndSyncShareRevisions(t *testing.T) {
 	}
 	defer session.Close()
 	tools, err := session.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 24 {
+	if err != nil || len(tools.Tools) != 9 {
 		t.Fatalf("list tools: %v, %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
 	checkHTMLSkill(t, session, tools.Tools)
-	checkPreview(t, session, tools.Tools)
 	for _, tool := range tools.Tools {
 		if tool.Name == "bind_webhook" {
 			t.Fatal("comment webhook still advertised")

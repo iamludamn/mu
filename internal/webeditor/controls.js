@@ -1,9 +1,5 @@
 const marks = {
-  expand: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7",
-  collapse: "M20 4l-7 7m0-6v6h6M4 20l7-7m0 6v-6H5",
-  pip: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM11 11h7v6h-7z",
   comment: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM8 9h8M8 13h5",
-  send: "M3 11 21 3 14 21 10 14 3 11ZM10 14 21 3",
   code: "m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16",
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
   pin: "M8 3h8M9 3l-1 9-3 3v1h14v-1l-3-3-1-9M12 16v6",
@@ -27,14 +23,6 @@ const marks = {
 };
 const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 export const shortcut = key => (apple ? "⌘" : "Ctrl+") + key;
-// A candidate-confirmation key can arrive without isComposing. Track
-// composition events with listeners, even on hosts without oncomposition*.
-export function trackComposition(field) {
-  let active = false;
-  field.addEventListener("compositionstart", () => { active = true; });
-  field.addEventListener("compositionend", () => { active = false; });
-  return event => active || !!event?.isComposing || event?.keyCode === 229;
-}
 export function node(tag, className = "", text = "") {
   const result = document.createElement(tag);
   if (className) result.className = className;

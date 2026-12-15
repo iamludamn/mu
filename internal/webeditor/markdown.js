@@ -84,7 +84,6 @@ class TaskBox extends WidgetType {
     const input = label.appendChild(document.createElement('input'))
     input.type = 'checkbox'
     input.checked = this.done
-    input.disabled = view.state.readOnly
     input.className = 'mu-md-task'
     input.setAttribute('aria-label', this.done ? 'Mark task incomplete' : 'Mark task complete')
     input.onmousedown = (event) => event.preventDefault()
@@ -424,7 +423,7 @@ function presentation(options) {
               }
             }
             const url = node.getChild('URL')
-            if (url && (options.openLink || options.embedded || state.readOnly)) {
+            if (url && options.openLink) {
               const href = state.sliceDoc(url.from, url.to).replace(/^<|>$/g, '')
               if (!inside(node.from, node.to) && start.number === end.number) {
                 const brackets = node.getChildren('LinkMark')
@@ -436,16 +435,13 @@ function presentation(options) {
                       : ''
                 if (label) {
                   add(
-                    Decoration.replace({ widget: options.openLink
-                      ? new NoteLink(label, href, options.openLink)
-                      : new TextWidget(label, 'mu-link-target') }),
+                    Decoration.replace({ widget: new NoteLink(label, href, options.openLink) }),
                     node.from,
                     node.to,
                   )
                   return false
                 }
               }
-              if (!options.openLink) return
               add(
                 Decoration.mark({ class: 'mu-link-target', attributes: { 'data-mu-link': href } }),
                 node.from,
@@ -537,7 +533,9 @@ export function markdownExtensions(options = {}) {
     }),
     syntaxHighlighting(highlighting),
     EditorView.lineWrapping,
-    options.readOnly ? [] : [tableCommands, tableMenu, writingExtensions],
+    tableCommands,
+    tableMenu,
+    writingExtensions,
     htmlPreviews,
     presentation(options),
   ]

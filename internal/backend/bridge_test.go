@@ -24,7 +24,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	var offline atomic.Bool
 	offline.Store(true)
 	// A different advertised URL ensures the bridge resolves links before forwarding.
-	handler, err := n.PublicHandlerWithWeb("test", "https://remote.example.test", http.NotFoundHandler())
+	handler, err := n.PublicHandler("test", "https://remote.example.test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,12 +50,11 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 24 {
+	if err != nil || len(tools.Tools) != 9 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
 	checkHTMLSkill(t, s, tools.Tools)
-	checkPreview(t, s, tools.Tools)
 	for _, tool := range tools.Tools {
 		if tool.Name == "bind_webhook" {
 			t.Fatal("comment webhook still advertised")
@@ -74,16 +73,10 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		call("export_mu_html", exportInput{HTML: "<p>Preview offline</p>"}, false)
 	}
 	offline.Store(false)
-	checkSpaces(t, s, tools.Tools)
 	call("write_note", writeInput{Path: "a/b/new.md", Content: "blocked"}, true)
 	call("write_note", writeInput{Path: path, Content: "A"}, false)
 	link := host.URL + "/app/#note=" + path
 	call("read_note", pathInput{Path: link}, false)
-	web := callCollab[webLinkResult](t, s, "mu_web_link", webLinkInput{Path: link})
-	if web.URL != "https://remote.example.test/app/#note=project%2F%E8%AE%BE%E8%AE%A1.md&review=1" || web.LocalOnly || web.Path != path || web.Revision != cloud.Revision("A") {
-		t.Fatalf("expected the server's public origin, got %+v", web)
-	}
-	checkPreviewResult(t, s, previewInput{Path: link}, previewResult{Path: path, Markdown: "A", Revision: cloud.Revision("A")})
 	if os.Getenv("MU_CHROMIUM") != "" {
 		call("export_mu_html", exportInput{Path: link, Format: "markdown"}, false)
 	}
@@ -114,24 +107,6 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	summary := callCollab[commentResult](t, s, "settle_comments", batch)
 	if summary.Event.Body != "done" || len(summary.Event.Settles) != 2 || callCollab[commentResult](t, s, "settle_comments", batch).Event.ID != summary.Event.ID {
 		t.Fatalf("bridge settlement: %+v", summary)
-	}
-	pending := callCollab[commentResult](t, s, "mu_comment", appCommentInput{
-		Path: link, Revision: timeline.Revision, Quote: "B", QuoteStart: 1, Body: "change B",
-	}).Event
-	rep := "C"
-	prop := callCollab[proposalResult](t, s, "propose_edit", proposalInput{
-		Path: link, Revision: timeline.Revision, Summary: "replace B", Quote: "B", Replacement: &rep,
-		Comments: []collab.CommentRef{{ID: pending.ID, Version: pending.Version}},
-	})
-	if len(prop.Comments) != 1 || prop.Comments[0].ID != pending.ID {
-		t.Fatalf("bridge proposal comments: %+v", prop)
-	}
-	acc := callCollab[acceptResult](t, s, "mu_accept_edit", acceptInput{
-		passageInput: passageInput{Path: link, Revision: prop.Revision, QuoteStart: prop.QuoteStart, Before: prop.Before},
-		After:        prop.After, Summary: prop.Summary, Comments: prop.Comments,
-	})
-	if len(acc.Settled) != 1 || acc.Settled[0].ID != pending.ID {
-		t.Fatalf("bridge accept settlement: %+v", acc)
 	}
 	s.Close()
 	if err := <-done; err != nil {

@@ -240,57 +240,12 @@ type timelineResult struct {
 	eventList
 }
 
-func uniqueCommentRefs(in []collab.CommentRef) ([]collab.CommentRef, error) {
-	if len(in) == 0 {
-		return nil, nil
-	}
-	refs := slices.Clone(in)
-	slices.SortFunc(refs, func(a, b collab.CommentRef) int { return strings.Compare(a.ID, b.ID) })
-	for i, ref := range refs {
-		if strings.TrimSpace(ref.ID) == "" {
-			return nil, errors.New("comment id is required")
-		}
-		if i > 0 && refs[i-1].ID == ref.ID {
-			return nil, fmt.Errorf("duplicate comment %q", ref.ID)
-		}
-	}
-	return refs, nil
-}
-
-func validatePendingComments(items []collab.Event, refs []collab.CommentRef) error {
-	users := make(map[string]collab.Event)
-	for _, ev := range items {
-		if ev.Kind == collab.KindComment && ev.Author == collab.AuthorUser {
-			users[ev.ID] = ev
-		}
-	}
-	for _, ref := range refs {
-		ev, ok := users[ref.ID]
-		if !ok || ev.Addressed || ev.Version != ref.Version {
-			return fmt.Errorf("comment %q is missing, already addressed or changed", ref.ID)
-		}
-	}
-	return nil
-}
-
-func (n *Notebook) timeline(name, since string, commentRefs []collab.CommentRef) (timelineResult, error) {
+func (n *Notebook) timeline(name, since string) (timelineResult, error) {
 	var result timelineResult
 	if err := store.ValidateNotePath(name); err != nil {
 		return result, err
 	}
-	// Omission requests the timeline. An explicit empty selection must
-	// never turn into a request to mark every comment read.
-	if commentRefs != nil && len(commentRefs) == 0 {
-		return result, errors.New("comments must contain at least one reference")
-	}
-	if since != "" && len(commentRefs) > 0 {
-		return result, errors.New("cannot combine since_id and comments")
-	}
-	refs, err := uniqueCommentRefs(commentRefs)
-	if err != nil {
-		return result, err
-	}
-	err = n.db.Update(func(tx *bolt.Tx) error {
+	err := n.db.Update(func(tx *bolt.Tx) error {
 		key := []byte(name)
 		rev := tx.Bucket(revisions).Get(key)
 		if rev == nil {
@@ -300,36 +255,6 @@ func (n *Notebook) timeline(name, since string, commentRefs []collab.CommentRef)
 		items, err := readEvents(tx, key)
 		if err != nil {
 			return err
-		}
-		if len(refs) > 0 {
-			if err := validatePendingComments(items, refs); err != nil {
-				return err
-			}
-			wanted := make(map[string]struct{}, len(refs))
-			for _, ref := range refs {
-				wanted[ref.ID] = struct{}{}
-			}
-			selected := make([]collab.Event, 0, len(refs))
-			changed := false
-			for i := range items {
-				if items[i].Kind != collab.KindComment || items[i].Author != collab.AuthorUser {
-					continue
-				}
-				if _, ok := wanted[items[i].ID]; !ok {
-					continue
-				}
-				if !items[i].Read {
-					items[i].Read, changed = true, true
-				}
-				selected = append(selected, items[i])
-			}
-			if changed {
-				if err := saveEvents(tx, key, items); err != nil {
-					return err
-				}
-			}
-			result.Events = selected
-			return nil
 		}
 		all := items
 		for i, ev := range items {

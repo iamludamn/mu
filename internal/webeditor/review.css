@@ -33,8 +33,8 @@
 }
 .mu-changes section { margin-block: 3px }
 .mu-changes section > div { position: relative; padding: 8px var(--inset); min-width: 0 }
-.mu-changes .before, .mu-patch-lines .mu-removed { --mark: #626b76; background: #f0f1f3 }
-.mu-changes .after, .mu-patch-lines .mu-added { --mark: #36679a; background: #e6f0fb }
+.mu-changes .before { --mark: #626b76; background: #f0f1f3 }
+.mu-changes .after { --mark: #36679a; background: #e6f0fb }
 .mu-changes :is(.before,.after) { box-shadow: inset 1px 0 color-mix(in srgb, var(--mark) 58%, transparent) }
 .mu-changes :is(.before,.after)::before {
   content: "−"; position: absolute; left: 0; width: var(--inset); text-align: center;

@@ -98,12 +98,6 @@ class HTMLPreview extends WidgetType {
       view.focus()
       view.dispatch({ effects: focus.of(true), selection: { anchor: start.to + 1 }, scrollIntoView: true })
     })
-    if (view.state.readOnly) {
-      edit.title = 'View HTML source'
-      edit.setAttribute('aria-label', edit.title)
-      box.append(frame, edit)
-      return box
-    }
     const comment = actionButton('评论整个 HTML 块', 'comment')
     comment.classList.add('mu-html-toggle', 'mu-html-comment')
     comment.addEventListener('mousedown', event => event.preventDefault())

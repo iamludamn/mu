@@ -26,11 +26,3 @@ test('both columns keep complete Markdown blocks, including code indentation and
   assert.deepEqual(reviewBlocks('Same', 'Same'), [{common:'Same'}])
   assert.deepEqual(reviewBlocks('Removed', ''), [{before:['Removed'], after:[]}])
 })
-
-test('source review preserves Markdown destinations and exact line endings', () => {
-  const before = '# A\r\n\r\n[here](old)\r\n', after = '# A\r\n\n[here](new)'
-  const review = reviewBlocks(before, after, true)
-  for (const [side, expected] of [['before', before], ['after', after]]) {
-    assert.equal(review.flatMap(row => row.common ?? row[side]).join(''), expected)
-  }
-})

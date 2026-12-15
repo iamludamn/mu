@@ -26,9 +26,8 @@ var (
 )
 
 type Notebook struct {
-	readers revealHub
-	db      *bolt.DB
-	id      string
+	db *bolt.DB
+	id string
 }
 
 func Open(file string) (*Notebook, error) {
@@ -38,7 +37,7 @@ func Open(file string) (*Notebook, error) {
 	}
 	n := &Notebook{db: db}
 	err = db.Update(func(tx *bolt.Tx) error {
-		for _, key := range [][]byte{meta, notes, revisions, events, eventRevisions, drafts, reviews} {
+		for _, key := range [][]byte{meta, notes, revisions, events, eventRevisions} {
 			if _, err := tx.CreateBucketIfNotExists(key); err != nil {
 				return err
 			}
@@ -147,34 +146,21 @@ func (n *Notebook) changeWithEvent(name, base string, next, summary *string) (st
 				return errShape
 			}
 		}
-		result, err := saveRevision(tx, key, *next, summary, nil)
-		rev, eventID = result.Revision, result.EventID
-		return err
+		if summary != nil {
+			before := string(data.Get(key))
+			if before != *next {
+				ev := collab.New(collab.Event{Kind: collab.KindUpdate, Author: collab.AuthorAgent, Summary: *summary, Before: before, After: *next})
+				if _, err := appendEvents(tx, key, []collab.Event{ev}); err != nil {
+					return err
+				}
+				eventID = ev.ID
+			}
+		}
+		rev = cloud.Revision(*next)
+		if err := data.Put(key, []byte(*next)); err != nil {
+			return err
+		}
+		return index.Put(key, []byte(rev))
 	})
 	return rev, eventID, err
-}
-
-// The caller checks the base revision or maps the reviewed range in this same
-// transaction. Every accepted edit uses the ordinary timeline and undo path.
-func saveRevision(tx *bolt.Tx, key []byte, next string, summary *string, edit *collab.EditRange) (revisionResult, error) {
-	var result revisionResult
-	data := tx.Bucket(notes)
-	if summary != nil {
-		before := string(data.Get(key))
-		if before != next {
-			ev := collab.New(collab.Event{
-				Kind: collab.KindUpdate, Author: collab.AuthorAgent, Summary: *summary,
-				Before: before, After: next, Edit: edit,
-			})
-			if _, err := appendEvents(tx, key, []collab.Event{ev}); err != nil {
-				return result, err
-			}
-			result.EventID = ev.ID
-		}
-	}
-	result.Revision = cloud.Revision(next)
-	if err := data.Put(key, []byte(next)); err != nil {
-		return result, err
-	}
-	return result, tx.Bucket(revisions).Put(key, []byte(result.Revision))
 }

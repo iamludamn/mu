@@ -13,11 +13,8 @@ function blocks(source) {
   return result
 }
 
-export function reviewBlocks(before, after, source = false) {
-  // The source view keeps line endings and whitespace, even between blocks.
-  const split = source ? text => text.split(/(?<=\n)/).filter(Boolean) : blocks
-  const changes = diffArrays(split(before), split(after), {maxEditLength: 1500})
-  if (!changes) return [{before:[before], after:[after]}]
+export function reviewBlocks(before, after) {
+  const changes = diffArrays(blocks(before), blocks(after))
   if (before !== after && changes.every(part => !part.added && !part.removed)) {
     return [{before: [before], after: [after]}]
   }

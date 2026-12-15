@@ -193,22 +193,3 @@ func (c *Client) NoteRevision(ctx context.Context, path string) (string, error) 
 	}
 	return m.Notes[path], nil
 }
-
-// Reveal is a transient scroll request for an already open revision.
-type Reveal struct {
-	ID     string `json:"id,omitempty"`
-	From   int    `json:"from"`
-	Length int    `json:"length"`
-}
-
-func (c *Client) WaitReveal(ctx context.Context, workspace, key, ack string) (Reveal, error) {
-	var out Reveal
-	route := "/v1/reveal?key=" + url.QueryEscape(key) + "&ack=" + url.QueryEscape(ack)
-	resp, err := c.request(ctx, http.MethodGet, route, workspace, "", nil)
-	if err != nil {
-		return out, err
-	}
-	defer resp.Body.Close()
-	err = json.NewDecoder(resp.Body).Decode(&out)
-	return out, err
-}

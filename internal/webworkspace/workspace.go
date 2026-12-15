@@ -476,13 +476,3 @@ func (w *Workspace) syncOnce() error {
 	cancel()
 	return err
 }
-
-func (w *Workspace) WaitReveal(ctx context.Context, key, ack string) (cloud.Reveal, error) {
-	w.mu.Lock()
-	client, workspace := w.client, w.state.Cloud.Workspace
-	w.mu.Unlock()
-	if client == nil {
-		return cloud.Reveal{}, errors.New("no connected notebook")
-	}
-	return client.WaitReveal(ctx, workspace, key, ack)
-}

@@ -41,31 +41,23 @@ func addTool[In, Out any](s *mcp.Server, forward mcp.ToolHandler, tool *mcp.Tool
 	})
 }
 
-const choiceHint = "When the reader needs to choose a document, target or scope, use the host's Ask User capability. A choice does not authorize edits."
-
 func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, &mcp.ServerOptions{
-		Instructions: skillHint + " " + choiceHint,
+		Instructions: skillHint,
 		Capabilities: &mcp.ServerCapabilities{Extensions: map[string]any{skillsExtension: struct{}{}}},
 	})
 	addHTMLSkill(s)
 	n.addExport(s, forward)
-	n.addPreview(s, forward)
-	n.addWebLink(s, forward)
 	s.AddReceivingMiddleware(noteLinks(endpoint))
-	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook. " + choiceHint}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
+	addTool(s, forward, &mcp.Tool{Name: "list_notes", Description: "List the paths and current revisions of notes in this notebook."}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]string, error) {
 		m, err := n.manifest()
 		return nil, m.Notes, err
 	})
-	addTool(s, forward, &mcp.Tool{
-		Name:        "read_note",
-		Description: "Read a Markdown note and its revision by path or Mu share URL.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in pathInput) (*mcp.CallToolResult, Note, error) {
+	addTool(s, forward, &mcp.Tool{Name: "read_note", Description: "Read a Markdown note and its revision by path or Mu share URL."}, func(_ context.Context, _ *mcp.CallToolRequest, in pathInput) (*mcp.CallToolResult, Note, error) {
 		note, err := n.read(in.Path)
 		return nil, note, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "write_note", Description: "Save immediately. For review or confirmation use propose_edit instead. Create at the root or in one folder, or replace a specific revision. " + skillHint}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
+	addTool(s, forward, &mcp.Tool{Name: "write_note", Description: "Create a note at the root or in one top-level folder, or replace the Markdown of a specific revision. " + skillHint}, func(_ context.Context, _ *mcp.CallToolRequest, in writeInput) (*mcp.CallToolResult, revisionResult, error) {
 		rev, id, err := n.changeWithEvent(in.Path, in.Revision, &in.Content, &in.Summary)
 		return nil, revisionResult{Revision: rev, EventID: id}, err
 	})
@@ -73,8 +65,8 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		_, err := n.change(in.Path, in.Revision, nil)
 		return nil, struct{}{}, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read, not handled. Supply comments refs to read only selected pending user comments without marking unselected comments read. Edit the note first when needed, then use settle_comments once for the handled comments."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
-		result, err := n.timeline(in.Path, in.SinceID, in.Comments)
+	addTool(s, forward, &mcp.Tool{Name: "get_timeline", Description: "Read the current Markdown, revision and collaboration events. Marks returned user comments as read, not handled. Edit the note first when needed, then use settle_comments once for the handled comments."}, func(_ context.Context, _ *mcp.CallToolRequest, in timelineInput) (*mcp.CallToolResult, timelineResult, error) {
+		result, err := n.timeline(in.Path, in.SinceID)
 		collab.FormatReplies(result.Events)
 		return nil, result, err
 	})
@@ -97,34 +89,27 @@ type settleInput struct {
 	Body     string              `json:"body" jsonschema:"One concise plain text summary for the whole batch. Use real line breaks and bare URLs. No Markdown or backticks."`
 }
 
-func (n *Notebook) mcpHandler(endpoint string, web bool) http.Handler {
+func (n *Notebook) mcpHandler(endpoint string) http.Handler {
 	s := n.toolServer(nil, endpoint)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
 		Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 6*cloud.MaxNoteBytes + 65536,
 		DisableLocalhostProtection: endpoint != "", // The outer handler checks Host on every request in this mode.
 	})
+	if endpoint != "" {
+		return h
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		origin := endpoint
-		if origin == "" {
-			scheme := "http://"
-			if r.TLS != nil {
-				scheme = "https://"
-			}
-			origin = scheme + r.Host
-			ctx = context.WithValue(ctx, noteOriginKey{}, origin)
+		scheme := "http://"
+		if r.TLS != nil {
+			scheme = "https://"
 		}
-		if web && (endpoint != "" || directLoopback(r)) {
-			ctx = context.WithValue(ctx, webOriginKey{}, origin)
-		}
-		h.ServeHTTP(w, r.WithContext(ctx))
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), noteOriginKey{}, scheme+r.Host)))
 	})
 }
 
 type timelineInput struct {
-	Path     string              `json:"path"`
-	SinceID  string              `json:"since_id,omitempty" jsonschema:"Return events strictly after this event ID. An unknown ID returns the full timeline."`
-	Comments []collab.CommentRef `json:"comments,omitempty" jsonschema:"Optional list of pending user comments (id and version) to read without marking unselected comments read. Cannot be combined with since_id."`
+	Path    string `json:"path"`
+	SinceID string `json:"since_id,omitempty" jsonschema:"Return events strictly after this event ID. An unknown ID returns the full timeline."`
 }
 
 type commentInput struct {

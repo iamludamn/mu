@@ -17,7 +17,6 @@ client = root / "internal/webeditor"
 output = root / "dist/web" if args.standalone else root / "internal/webhost/assets/client"
 subprocess.run(["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"], cwd=client, check=True)
 if not args.standalone:
-    subprocess.run(["npm", "run", "build:preview"], cwd=client, check=True)
     subprocess.run(["npm", "run", "build:render"], cwd=client, check=True)
 subprocess.run(["npm", "run", "build", "--", f"--outfile={output / 'app.js'}"], cwd=client, check=True)
 shutil.copytree(root / "internal/theme/fonts", output / "fonts", dirs_exist_ok=True)

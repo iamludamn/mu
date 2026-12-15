@@ -154,67 +154,53 @@ func (s *Store) edit(path string, fn func(*timeline) (bool, error)) error {
 
 var ErrCommentChanged = errors.New("comment changed or was read, reopen the selection to continue")
 
-// PrepareComment checks the version the composer opened. The caller must
-// read the events and commit the result in the same write transaction.
-func PrepareComment(events []Event, input Event) (Event, bool, error) {
+// SaveComment checks the version the composer opened inside the write transaction.
+func (s *Store) SaveComment(path string, input Event) (Event, error) {
 	input.Body = strings.TrimSpace(input.Body)
 	// A timeline edit can retain a missing or obsolete anchor. Only a new
 	// selection comment requires a quote and a position.
 	if input.Body == "" || input.QuoteStart < 0 || input.ID == "" && (input.QuoteStart == 0 || strings.TrimSpace(input.Quote) == "") {
-		return Event{}, false, ErrEvent
+		return Event{}, ErrEvent
 	}
-	for _, old := range events {
-		if !old.OpenComment() || old.Quote != input.Quote {
-			continue
-		}
-		if input.ID == "" && old.QuoteStart == input.QuoteStart {
-			return Event{}, false, ErrCommentChanged
-		}
-		if old.ID != input.ID {
-			continue
-		}
-		if old.Version != input.Version {
-			return Event{}, false, ErrCommentChanged
-		}
-		if old.Body == input.Body {
-			return old, false, nil
-		}
-		old.BaseVersion = old.Version
-		old.Version++
-		old.Body = input.Body
-		if input.QuoteStart > 0 {
-			old.QuoteStart = input.QuoteStart
-		}
-		return old, true, nil
-	}
-	if input.ID != "" {
-		return Event{}, false, ErrCommentChanged
-	}
-	return New(Event{Kind: KindComment, Author: AuthorUser, Quote: input.Quote, QuoteStart: input.QuoteStart, Body: input.Body}), true, nil
-}
-
-func (s *Store) SaveComment(path string, input Event) (Event, error) {
 	var result Event
 	err := s.edit(path, func(t *timeline) (bool, error) {
-		ev, changed, err := PrepareComment(t.Events, input)
-		result = ev
-		if err != nil || !changed {
-			return false, err
-		}
-		if input.ID == "" {
-			t.Events, _, _, err = MergeEvents(t.Events, []Event{ev})
-		} else {
-			for i, old := range t.Events {
-				if old.ID == ev.ID {
-					if t.Pending[ev.ID] {
-						result.BaseVersion = old.BaseVersion
-					}
-					t.Events[i] = result
-					break
-				}
+		for i := range t.Events {
+			old := &t.Events[i]
+			if !old.OpenComment() || old.Quote != input.Quote {
+				continue
 			}
+			if input.ID == "" && old.QuoteStart == input.QuoteStart {
+				return false, ErrCommentChanged
+			}
+			if old.ID != input.ID {
+				continue
+			}
+			if old.Version != input.Version {
+				return false, ErrCommentChanged
+			}
+			if old.Body == input.Body {
+				result = *old
+				return false, nil
+			}
+			if !t.Pending[old.ID] {
+				old.BaseVersion = old.Version
+			}
+			old.Version++
+			old.Body = input.Body
+			if input.QuoteStart > 0 {
+				old.QuoteStart = input.QuoteStart
+			}
+			t.Pending[old.ID] = true
+			result = *old
+			return true, nil
 		}
-		t.Pending[ev.ID] = true
+		if input.ID != "" {
+			return false, ErrCommentChanged
+		}
+		result = New(Event{Kind: KindComment, Author: AuthorUser, Quote: input.Quote, QuoteStart: input.QuoteStart, Body: input.Body})
+		var err error
+		t.Events, _, _, err = MergeEvents(t.Events, []Event{result})
+		t.Pending[result.ID] = true
 		return true, err
 	})
 	return result, err

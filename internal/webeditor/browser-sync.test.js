@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {browserSpaceAccess, createBrowserSync} from './browser-sync.js';
+import {createBrowserSync} from './browser-sync.js';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 
@@ -112,91 +112,4 @@ test('sync preserves both concurrent edits and rejects a changed cloud workspace
   assert.match((await reloaded.status()).Notice, /different notebook/);
   assert.equal(fixture.writes, before);
   assert.equal(remote.get(path), '新内容\r\n');
-});
-
-function webSpace(t, fetch, target = {spaceId:'one'}) {
-  globalThis.location = new URL('https://mu.test/app/#space=one&url=https://untrusted.invalid&token=ignored');
-  t.after(() => { delete globalThis.location; });
-  t.mock.method(globalThis, 'fetch', fetch);
-  const config = {URL:'https://mu.test', Workspace:'book', Token:'test-secret'};
-  const access = browserSpaceAccess(async (op, data) => {
-    assert.equal(op, 'sync.get');
-    assert.deepEqual(data, {key:'connection'});
-    return config;
-  }, target);
-  return {access, config};
-}
-
-test('web space reads only the active same-origin connection and stops on disconnect', async t => {
-  let calls = 0;
-  const {access, config} = webSpace(t, async (url, options) => {
-    calls++;
-    assert.equal(url, 'https://mu.test/v1/space?space_id=one&known_revision=r1');
-    assert.equal(options.method, 'GET');
-    assert.equal(options.headers.Authorization, 'Bearer test-secret');
-    assert.equal(options.headers['Mu-Workspace'], 'book');
-    assert.equal(options.redirect, 'error');
-    assert.equal(options.cache, 'no-store');
-    return Response.json({spaceId:'one',revision:'r1',unchanged:true});
-  });
-  assert.equal((await access.read('r1')).unchanged, true);
-  config.URL = 'https://mu.test.example';
-  await assert.rejects(access.read(), /Cloud sync/);
-  config.URL = 'https://mu.test';
-  delete config.Workspace;
-  await assert.rejects(access.read(), /Cloud sync/);
-  config.Workspace = 'book';
-  delete config.Token;
-  await assert.rejects(access.comment('r1', {}), /Cloud sync/);
-  assert.equal(calls, 1);
-});
-
-test('web space rejects mismatched documents, missing bodies and unverified revisions', async t => {
-  const data = {spaceId:'one', revision:'r2', markdown:'新正文', events:[]};
-  const results = [{...data,spaceId:'other'}, {...data,markdown:null}, {...data,unchanged:true}, data];
-  const {access} = webSpace(t, async () => Response.json(results.shift()));
-  for (let i = 0; i < 3; i++) await assert.rejects(access.read('r1'), /Invalid document/);
-  assert.deepEqual(await access.read('r1'), data);
-});
-
-test('web space comments preserve the exact version and passage without submitting the document', async t => {
-  const event = {id:'c',version:1,quote:'石桥',quoteStart:11,body:'改成木桥'};
-  let denied = true;
-  const {access} = webSpace(t, async (url, options) => {
-    assert.equal(url, 'https://mu.test/v1/space/comment');
-    assert.equal(options.method, 'POST');
-    assert.equal(options.headers['Content-Type'], 'application/json');
-    assert.equal(options.headers['Mu-Workspace'], 'book');
-    assert.deepEqual(JSON.parse(options.body), {...event, spaceId:'one',revision:'r1'});
-    return denied ? new Response(null, {status:412}) : Response.json({revision:'r2',event:{...event,version:2}});
-  });
-  const send = () => access.comment('r1', {...event,spaceId:'other',revision:'stale',markdown:'private'});
-  await assert.rejects(send(), {status:412});
-  denied = false;
-  assert.equal((await send()).event.version, 2);
-});
-
-test('shared note comments use the server path and independent timeline version', async t => {
-  const path = '随笔/路线 #1 + 石桥&书店.md';
-  const event = {id:'c',version:1,quote:'桥',quoteStart:3,body:'木桥'};
-  const data = {path,revision:'r1',eventsRevision:'e2',markdown:'🌦桥',events:[event]};
-  let posted = false;
-  const {access} = webSpace(t, async (url, options) => {
-    if (options.method === 'POST') {
-      assert.deepEqual(JSON.parse(options.body), {path,revision:'r1',...event});
-      posted = true;
-      return Response.json({revision:'r1',event});
-    }
-    const query = new URL(url).searchParams;
-    assert.equal(query.get('path'), path);
-    assert.equal(query.has('space_id'), false);
-    assert.equal(query.get('known_revision'), 'r1');
-    return Response.json(query.get('known_events_revision') === 'e1' ? data
-      : {path,revision:'r1',eventsRevision:'e2',unchanged:true});
-  }, {path});
-  await access.comment('r1',event);
-  assert.equal(posted, true);
-  assert.deepEqual(await access.read('r1','e1'), data);
-  assert.equal((await access.read('r1','e2')).unchanged, true);
-  await assert.rejects(access.read('r1','stale'), /Invalid document version/);
 });

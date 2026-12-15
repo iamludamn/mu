@@ -278,6 +278,11 @@ func (n *Notebook) timeline(name, since string, commentRefs []collab.CommentRef)
 	if err := store.ValidateNotePath(name); err != nil {
 		return result, err
 	}
+	// Omission requests the timeline. An explicit empty selection must
+	// never turn into a request to mark every comment read.
+	if commentRefs != nil && len(commentRefs) == 0 {
+		return result, errors.New("comments must contain at least one reference")
+	}
 	if since != "" && len(commentRefs) > 0 {
 		return result, errors.New("cannot combine since_id and comments")
 	}

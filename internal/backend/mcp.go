@@ -54,7 +54,11 @@ func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Ser
 		m, err := n.manifest()
 		return nil, m.Notes, err
 	})
-	addTool(s, forward, &mcp.Tool{Name: "read_note", Description: "Read a Markdown note and its revision by path or Mu share URL."}, func(_ context.Context, _ *mcp.CallToolRequest, in pathInput) (*mcp.CallToolResult, Note, error) {
+	addTool(s, forward, &mcp.Tool{
+		Name:        "read_note",
+		Description: "Read a Markdown note and its revision by path or Mu share URL.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true, OpenWorldHint: new(false)},
+	}, func(_ context.Context, _ *mcp.CallToolRequest, in pathInput) (*mcp.CallToolResult, Note, error) {
 		note, err := n.read(in.Path)
 		return nil, note, err
 	})

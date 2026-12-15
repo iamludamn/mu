@@ -14,6 +14,16 @@ func checkPreview(t *testing.T, session *mcp.ClientSession, tools []*mcp.Tool) {
 	t.Helper()
 	var tool *mcp.Tool
 	for _, item := range tools {
+		switch item.Name {
+		case "read_note", "mu_activity":
+			if item.Annotations == nil || !item.Annotations.ReadOnlyHint {
+				t.Fatalf("missing read-only hint for %s", item.Name)
+			}
+		case "mu_comment", "mu_accept_edit", "get_timeline":
+			if item.Annotations != nil && item.Annotations.ReadOnlyHint {
+				t.Fatalf("misleading read-only hint for %s", item.Name)
+			}
+		}
 		if item.Name == "preview_note" {
 			tool = item
 		}

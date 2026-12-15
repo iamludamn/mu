@@ -1,6 +1,6 @@
 import {EditorView} from '@codemirror/view'
 import {createCollaboration} from './collaboration.js'
-import {actionButton, node} from './controls.js'
+import {actionButton, icon, node} from './controls.js'
 import {NoteEditor} from './editor.js'
 import {buildHandoffMessage, buildRewriteMessage, lfToRawRange, rawCommentQuote} from './mcp-handoff.js'
 import {previewImage} from './pictures.js'
@@ -29,10 +29,10 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
   const timeline = node('div', 'mu-timeline-parent')
   const outlineButton = actionButton('大纲', 'outline', () => toggleOutline(outline.inert))
   const sendBatch = actionButton('将 0 条批注交给 Agent', 'comment', () => collaboration?.submitHandoff())
-  sendBatch.classList.add('mu-batch-send')
+  sendBatch.classList.add('mu-batch-send', 'mu-keep-selection')
   const batchCount = node('span', 'mu-batch-count')
   batchCount.setAttribute('aria-hidden', 'true')
-  sendBatch.append(batchCount)
+  sendBatch.append(batchCount, icon('send'))
   sendBatch.hidden = true
   const events = actionButton('事件流', 'timeline', () => collaboration.toggle())
   const save = actionButton('保存', null, () => saveCurrent().catch(report))
@@ -48,9 +48,9 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
   surface.hidden = true
   sheet.append(surface)
   workspace.append(outline, closeOutline, timeline, closeTimeline)
-  let path = data.path, revision, note, collaboration, loading, saving, conflict, commentRef
+  let path = data.path, revision, note, collaboration, loading, saving, conflict
   let readOnly = false, handoffSending = false, immediateSending = false, batchNotice = ''
-  let queueState = {queuedCount:0, busy:false}
+  let queueState = {queuedCount:0, busy:false}, handoffWarning
   const originalStatus = snapshotStatus.textContent
   const dirty = () => !!(note?.dirty || saving)
   const report = error => warn(error.message)
@@ -66,6 +66,7 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     notice.hidden = false
     notice.replaceChildren(node('p','',text), actionButton('知道了', null, () => {notice.hidden = true}))
     if (surface.hidden) snapshotStatus.textContent = text
+    return notice.firstChild
   }
 
   function refreshBatchButton() {
@@ -139,7 +140,7 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     if (!caps.updateModelContext?.text || !revision || signal.aborted) return
     const state = {
       tool:data.before ? 'propose_edit' : 'preview_note',
-      path, revision, comment:commentRef,
+      path, revision,
       pendingComments:collaboration?.pendingRefs?.() || [],
       unsaved:dirty(),
       ...extra,
@@ -160,8 +161,16 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     return passage
   }
 
+  // A preflight read can finish after the reader has typed, saved, or
+  // reopened a newer revision. Never apply or send that older response.
+  function watchDocument() {
+    const name = path, rev = revision, doc = note.view.state.doc
+    return () => !signal.aborted && !conflict && !dirty() &&
+      path === name && revision === rev && note.view.state.doc === doc
+  }
+
   async function immediateRewrite({from, to, quote, rawTarget, body}) {
-    if (immediateSending || !caps.message?.text || !path || !revision || readOnly || conflict) {
+    if (immediateSending || handoffSending || !caps.message?.text || !path || !revision || readOnly || conflict) {
       return {ok:false, message:'当前状态无法立即发送'}
     }
     if (dirty()) return {ok:false, message:'请先保存正文，再立即交给 Agent'}
@@ -170,8 +179,9 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     }
     immediateSending = true
     try {
+      const unchanged = watchDocument()
       const current = await read()
-      if (signal.aborted || dirty()) return {ok:false, message:'正文已变化，请核对后再试'}
+      if (!unchanged()) return {ok:false, message:'正文已变化，请核对后再试'}
       if (current.revision !== revision) {
         revision = current.revision
         collaboration?.noteUpdated(note.applyRemote(current.content))
@@ -200,29 +210,27 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
   }
 
   async function handoffComments(selectedEvents, noteText) {
-    if (handoffSending || !caps.message?.text || !path || !revision || readOnly || conflict) {
+    if (handoffSending || immediateSending || !caps.message?.text || !path || !revision || readOnly || conflict) {
       return {ok:false, message:'当前状态无法提交批注'}
     }
-    if (dirty()) {
-      warn('请先保存正文，再将批注交给助手。')
-      return {ok:false, message:'请先保存正文后再发送'}
-    }
+    if (dirty()) return {ok:false, message:'请先保存正文后再发送'}
     if (collaboration?.isEditing?.()) {
       return {ok:false, message:'请先保存或取消正在编辑的批注'}
     }
     if (!selectedEvents.length) return {ok:false}
     handoffSending = true
     try {
+      const unchanged = watchDocument()
       const current = await read()
-      if (signal.aborted || dirty()) return {ok:false, message:'正文已变化，请核对后再发送'}
-      const activity = await tool('mu_activity', {path}, '未能核对批注状态，请检查连接。')
-      if (signal.aborted) return {ok:false}
+      if (!unchanged()) return {ok:false, message:'正文已变化，请核对后再发送'}
       if (current.revision !== revision) {
         revision = current.revision
         collaboration.noteUpdated(note.applyRemote(current.content))
         refreshBar()
         return {ok:false, message:'正文已更新为最新版本，请核对批注后再发送'}
       }
+      const activity = await tool('mu_activity', {path}, '未能核对批注状态，请检查连接。')
+      if (!unchanged()) return {ok:false, message:'正文已变化，请核对后再发送'}
       const latestEvents = activity.events || []
       const byID = new Map(latestEvents.filter(e => e.kind === 'comment' && e.author === 'user').map(e => [e.id, {...e}]))
       for (const reply of latestEvents) {
@@ -232,7 +240,7 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
           if (target) target.addressed = true
         }
       }
-      const raw = note.text()
+      const raw = current.content
       const verified = []
       for (const chosen of selectedEvents) {
         const fresh = byID.get(chosen.id)
@@ -255,7 +263,6 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
         return {ok:false, message:'发送被取消或失败，已保留所选批注与说明'}
       }
       const sent = verified.map(({id, version}) => ({id, version}))
-      notify({handoff:{count:sent.length, comments:sent}})
       return {ok:true, sent}
     } catch (error) {
       return {ok:false, message:error?.message || '未能发送，已保留所选批注与说明'}
@@ -315,9 +322,8 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
         }
         if (method === 'timeline.comment') {
           const {event} = await tool('mu_comment', {path, revision, ...params.Event}, '批注可能已读或已变动，请检查事件流。')
-          commentRef = {id:event.id, version:event.version || 0}
           batchNotice = ''
-          notify()
+          return {id:event.id, version:event.version || 0}
         }
         // No cloud.sync round trip: these tools already run at the sync target.
       },
@@ -336,8 +342,12 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
       handoff:{
         canSend:() => !!caps.message?.text,
         submit:handoffComments,
-        onError:message => warn(message),
+        onSelection:comment => notify({comment}),
+        onError:message => { handoffWarning = warn(message) },
         onSent:sent => {
+          if (handoffWarning && notice.firstChild === handoffWarning) notice.hidden = true
+          handoffWarning = undefined
+          notify({handoff:{count:sent.length, comments:sent}})
           batchNotice = `已交给 Agent（${sent.length} 条）`
           refreshBar()
         },
@@ -456,7 +466,6 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
       note.clean = doc
       if (name !== path) {
         note.path = path = name
-        commentRef = undefined
         if (collaboration) collaboration.noteChanged()
         else attachCollaboration()
       }
@@ -517,6 +526,7 @@ export function createDocument({app, root, workspace, sheet, data, snapshotStatu
     bar.append(controls)
     layout()
     note?.view.requestMeasure()
+    requestAnimationFrame(() => { if (!signal.aborted && !surface.hidden) collaboration?.positionTrigger() })
     loading ??= (note ? reopen() : load()).catch(report).finally(() => {loading = undefined})
   }
 

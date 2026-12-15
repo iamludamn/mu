@@ -6,7 +6,9 @@ export const availableDisplayModes = ['inline', 'fullscreen', 'pip']
 // The host can initiate a transition itself, decline a request, or only
 // support inline cards. Keep in-card expansion separate from host state.
 export function createDisplay(app, root, changed) {
-  const controls = node('div', 'mu-display-controls')
+  // A host approval may return the reader to the inline card. Reopening
+  // the document must not dismiss a still-pending comment composer.
+  const controls = node('div', 'mu-display-controls mu-keep-selection')
   const expand = actionButton('展开', 'expand', () => switchMode(expanded() ? 'inline' : 'fullscreen'))
   const pip = actionButton('画中画', 'pip', () => switchMode(mode === 'pip' ? 'inline' : 'pip'))
   controls.append(pip, expand)

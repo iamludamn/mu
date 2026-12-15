@@ -1,5 +1,5 @@
 import {diffChars} from 'diff'
-import {actionButton, node} from './controls.js'
+import {actionButton, node, trackComposition} from './controls.js'
 
 function comparison(before, after) {
   const box = node('div', 'mu-patch-lines')
@@ -29,6 +29,9 @@ export function chatDiff(app, proposal) {
   const actions = node('footer')
   const status = node('span')
   status.setAttribute('role','status')
+  const initialStatus = !caps.serverTools ? '仅供审阅 · 当前对话无法写入'
+    : comments?.length ? `关联 ${comments.length} 条批注` : ''
+  status.textContent = initialStatus
   const accept = actionButton('接受', null, save)
   const skip = actionButton('拒绝', null, () => finish('rejected','已拒绝，原文未改动'))
   const revise = actionButton('请重改', null, requestChanges)
@@ -36,7 +39,6 @@ export function chatDiff(app, proposal) {
   actions.append(status)
   if (caps.message?.text) actions.append(revise)
   if (caps.serverTools) actions.append(skip, accept)
-  else status.textContent = '仅供审阅 · 当前对话无法写入'
   box.append(comparison(before, after), actions)
 
   function finish(decision, message, newRevision, settled) {
@@ -85,15 +87,15 @@ export function chatDiff(app, proposal) {
     input.placeholder = '希望怎么改？'
     input.setAttribute('aria-label','修改意见')
     input.maxLength = 2000
-    let composing = false
+    const composing = trackComposition(input)
     const close = () => {
       actions.replaceChildren(status, revise)
       if (caps.serverTools) actions.append(skip, accept)
-      status.textContent = ''
+      status.textContent = initialStatus
     }
     const cancel = actionButton('取消', null, close)
     const send = actionButton('发送', null, async () => {
-      if (send.disabled || composing || !input.value.trim()) return
+      if (send.disabled || composing() || !input.value.trim()) return
       send.disabled = cancel.disabled = true
       try {
         const payload = {
@@ -110,13 +112,12 @@ export function chatDiff(app, proposal) {
       status.textContent = '发送失败'
     })
     send.className = 'mu-accept'
-    input.oncompositionstart = () => { composing = true }
-    input.oncompositionend = () => { composing = false }
     input.onkeydown = e => {
-      if (e.isComposing || composing || e.keyCode === 229) return
+      if (composing(e) || e.repeat) return
       if (e.key === 'Enter') send.click()
       else if (e.key === 'Escape' && !cancel.disabled) close()
     }
+    status.textContent = ''
     actions.replaceChildren(input, status, cancel, send)
     input.focus()
   }

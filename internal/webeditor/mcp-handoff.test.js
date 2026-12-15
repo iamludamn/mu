@@ -19,6 +19,7 @@ test('lfToRawRange and rawCommentQuote preserve CRLF and surrogate offsets', () 
 
   const inline = rawCommentQuote(raw, {quote:'石桥', quoteStart:from + 1})
   assert.deepEqual(inline, {quote:'石桥', quoteStart:raw.indexOf('石桥') + 1})
+  assert.deepEqual(rawCommentQuote('🌦\r\n桥桥', {quote:'桥', quoteStart:5}), {quote:'桥', quoteStart:6})
 
   const multiFrom = lf.indexOf('河边')
   const multi = rawCommentQuote(raw, {quote:'河边\n石桥', quoteStart:multiFrom + 1})
@@ -73,7 +74,18 @@ test('createSelectionState defaults new pending comments on, preserves unchecks,
   assert.deepEqual(state.selectedItems(addressedC1).map(e => e.id), [])
 })
 
-test('message builders produce self-contained JSON with data-only instructions', () => {
+test('a late host acknowledgment cannot dequeue an edited comment', () => {
+  const state = createSelectionState()
+  const first = {id:'c', kind:'comment', author:'user', version:0}
+  const updated = {...first, version:1}
+  state.sync([first])
+  state.sync([updated])
+  state.markSent([first])
+  assert.deepEqual(state.selectedItems([updated]), [updated])
+  assert.equal(state.isSent(updated), false)
+})
+
+test('message builders produce self-contained JSON with scoped review instructions', () => {
   const rewrite = buildRewriteMessage({path:'a.md', revision:'r1', quote:'原文', quoteStart:5, feedback:'更精炼'})
   const [rHead, rBody] = rewrite.split('\n')
   assert.match(rHead, /propose_edit/)

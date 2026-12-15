@@ -1,5 +1,6 @@
 import { StateEffect, StateField } from '@codemirror/state'
 import { Decoration, EditorView } from '@codemirror/view'
+import { trackComposition } from './controls.js'
 import { htmlPreviewRange } from './markdown-html.js'
 import { createSelectionState, isPendingComment } from './mcp-handoff.js'
 import { reviewView } from './review-view.js'
@@ -61,17 +62,15 @@ function button(label, run) {
 // The MCP Apps sandbox disallows native form submission. Both the keyboard
 // shortcut and a pointer activate the same button without navigating.
 function commentKeys(field, submit) {
-  let composing = false
-  field.oncompositionstart = () => { composing = true }
-  field.oncompositionend = () => { composing = false }
+  const composing = trackComposition(field)
   field.onkeydown = e => {
-    if (e.isComposing || composing || e.keyCode === 229) return
+    if (composing(e)) return
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
       if (!e.repeat) submit.click()
     }
   }
-  return () => composing
+  return composing
 }
 
 function dialog(parent, label) {
@@ -98,9 +97,11 @@ export function positionSelectionAction(root, view, node, blockButton) {
   const gap = 5 * scale
   const frame = blockButton?.parentElement?.querySelector('iframe')
   const top = (frame?.getBoundingClientRect().top ?? first.top) - height - gap
+  // A wrapped selection can extend below the first row on a narrow sheet.
+  const bottom = visible(ends) ? Math.max(first.bottom, ends.bottom) : first.bottom
   node.style.left = Math.max(column.left, Math.min(center - width / 2, column.right - width)) / scale + 'px'
   node.style.top = (top >= bounds.top + 2 * scale ? top :
-    Math.min(first.bottom + gap, bounds.bottom - height - 2 * scale)) / scale + 'px'
+    Math.min(bottom + gap, bounds.bottom - height - 2 * scale)) / scale + 'px'
   return true
 }
 
@@ -132,11 +133,9 @@ export function createCollaboration({
     handoffNote.placeholder = '补充说明（可选）'
     handoffNote.setAttribute('aria-label', '给 Agent 的补充说明')
     handoffNote.maxLength = 1000
-    let noteComposing = false
-    handoffNote.oncompositionstart = () => { noteComposing = true }
-    handoffNote.oncompositionend = () => { noteComposing = false }
+    const noteComposing = trackComposition(handoffNote)
     handoffNote.onkeydown = e => {
-      if (e.isComposing || noteComposing || e.keyCode === 229) return
+      if (noteComposing(e) || e.repeat) return
       if (e.key === 'Enter' && !handoffSubmit.disabled) {
         e.preventDefault()
         handoffSubmit.click()
@@ -149,6 +148,7 @@ export function createCollaboration({
       const pending = events.filter(isPendingComment)
       const allSelected = pending.length > 0 && pending.every(e => selectionState.isSelected(e.id))
       selectionState.setAll(pending, !allSelected)
+      handoff.onSelection?.()
       handoffMessage = ''
       renderEvents()
       renderHandoff()
@@ -288,7 +288,7 @@ export function createCollaboration({
   }
 
   async function submitHandoff() {
-    if (!handoff || handoffBusy || !handoff.canSend()) return
+    if (!handoff || handoffBusy || commentBusy || !handoff.canSend()) return
     if (editing) {
       handoffMessage = '请先保存或取消正在编辑的批注'
       if (panel.hidden) handoff.onError?.(handoffMessage)
@@ -339,6 +339,7 @@ export function createCollaboration({
       box.setAttribute('aria-label', '选择批注：' + snippet)
       box.onchange = () => {
         selectionState.toggle(event.id, box.checked)
+        handoff.onSelection?.()
         handoffMessage = ''
         renderHandoff()
       }
@@ -423,11 +424,12 @@ export function createCollaboration({
       draft.saving = true
       draft.update(event)
       try {
-        await rpc('timeline.comment', {Path:path(), Event:{
+        const saved = await rpc('timeline.comment', {Path:path(), Event:{
           id:event.id, version:event.version, quote:event.rawQuote ?? event.quote, body:field.value.trim(),
         }})
         if (editing === draft) editing = undefined
         await refresh()
+        handoff?.onSelection?.(saved)
         await rpc('cloud.sync')
       } catch (error) {
         draft.saving = false
@@ -618,12 +620,9 @@ export function createCollaboration({
       const saveKey = tag('kbd', '↵')
       saveKey.setAttribute('aria-hidden', 'true')
       send.append(' ', saveKey)
-      let ime = false
-      body.oncompositionstart = () => { ime = true }
-      body.oncompositionend = () => { ime = false }
-      composing = () => ime
+      composing = trackComposition(body)
       body.onkeydown = e => {
-        if (e.isComposing || ime || e.keyCode === 229 || e.key !== 'Enter') return
+        if (composing(e) || e.key !== 'Enter') return
         if (e.shiftKey) return
         const immediate = (apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey
         if (immediate) {
@@ -717,12 +716,13 @@ export function createCollaboration({
         const {from, to} = targetRange
         if (view.state.sliceDoc(from, to) !== quote) throw new Error('选区已改变，请重新选择。')
         const target = range ? blockSource(rawText(), view.state.doc, from, to) : {quoteStart:from + 1, quote}
-        await rpc('timeline.comment', { Path: path(), Event: {
+        const saved = await rpc('timeline.comment', { Path: path(), Event: {
           id: original?.id, version: original?.version, ...target, body: text,
         } })
         saving = commentBusy = false
         if (commentBox === form) closeComment(true)
         await refresh()
+        handoff?.onSelection?.(saved)
         await rpc('cloud.sync')
       } catch (error) {
         if (statusNode && commentBox === form) {
@@ -945,7 +945,7 @@ export function createCollaboration({
     dismissTrigger: () => { trigger.hidden = true },
     positionTrigger,
     isEditing: () => !!editing,
-    pendingRefs: () => events.filter(isPendingComment).map(e => ({id:e.id, version:e.version || 0})),
+    pendingRefs: () => (selectionState?.selectedItems(events) || []).map(e => ({id:e.id, version:e.version || 0})),
     update, noteChanged, noteUpdated, refresh:attempt(refresh),
   }
 }

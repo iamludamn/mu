@@ -580,13 +580,14 @@ func TestTargetedTimelineLeavesUnselectedCommentsEditable(t *testing.T) {
 	c2 := collab.New(collab.Event{ID: "c2", Version: 1, Kind: collab.KindComment, Author: collab.AuthorUser, Quote: "第二段", QuoteStart: 6, Body: "改二"})
 	c3 := collab.New(collab.Event{ID: "c3", Kind: collab.KindComment, Author: collab.AuthorUser, Quote: "第三段", QuoteStart: 11, Body: "留着"})
 	post(c1, c2, c3)
-	reject := func(in timelineInput) {
+	reject := func(in any) {
 		t.Helper()
 		res, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_timeline", Arguments: in})
 		if err != nil || !res.IsError {
 			t.Fatalf("expected error for %+v, got %+v %v", in, res, err)
 		}
 	}
+	reject(map[string]any{"path": path, "comments": []collab.CommentRef{}})
 	reject(timelineInput{Path: path, SinceID: start.EventID, Comments: []collab.CommentRef{{ID: "c1"}}})
 	reject(timelineInput{Path: path, Comments: []collab.CommentRef{{ID: "c1"}, {ID: "c1"}}})
 	reject(timelineInput{Path: path, Comments: []collab.CommentRef{{ID: "c2", Version: 0}}})

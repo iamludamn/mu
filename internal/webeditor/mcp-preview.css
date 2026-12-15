@@ -108,6 +108,8 @@ main:has(.mu-document:where([hidden])) > :is(.mu-comment-trigger:not(.mu-preview
 @container sheet (width < 440px) {
   main .mu-note-nav { padding-inline: 4px; gap: 2px }
   .mu-document .mu-note-nav bdi { font-size: 12px }
+  .mu-document .mu-note-nav > button:not(.mu-icon-button):disabled { display: none }
+  .mu-document .mu-note-nav .mu-batch-send { padding-inline: 5px }
 }
 
 /* Excerpts keep Mu's Markdown decorations without the full sheet's writing space. */

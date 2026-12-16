@@ -372,6 +372,12 @@ async function checkToolbar(win) {
   assert.ok(await contents.executeJavaScript(`getComputedStyle(document.querySelector('.mu-note-nav')).borderBottomWidth === '0px' &&
     !document.querySelector('.mu-note-separator').checkVisibility() &&
     !document.querySelector('.mu-note-title > span').checkVisibility()`), 'Mac toolbar omits the divider and duplicate note title');
+  assert.ok(await contents.executeJavaScript(`(() => {
+    const scroller = document.querySelector('.cm-scroller'), style = getComputedStyle(scroller);
+    const inset = getComputedStyle(scroller.querySelector('.cm-content')).paddingTop;
+    return style.marginTop === '0px' && parseFloat(inset) > 0 &&
+      style.maskImage.startsWith('linear-gradient(') && style.maskImage.includes(inset);
+  })()`), 'Top fade ends before the first line of text');
   await checkTitleBar(win, back.y);
   const expectedRadius = Number.parseInt(process.getSystemVersion(), 10) >= 26 ? 12 : 8;
   if (back.paperX !== 4 || back.paperY !== 4 || back.radius !== expectedRadius || back.scrollbar !== 'none') {

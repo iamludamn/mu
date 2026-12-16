@@ -158,9 +158,9 @@ async function start() {
       if (!note) return 1;
       const view = note.view;
       // CodeMirror's line heights are in screen pixels, scrollTop is unscaled.
-      // Use its reading anchor just inside the viewport, past jump margins.
+      // The top scroll margin matches the document padding, so the two cancel.
       const {scrollDOM, state} = view;
-      const y = scrollDOM.scrollTop * view.scaleY + 12 - view.documentPadding.top;
+      const y = scrollDOM.scrollTop * view.scaleY + 12;
       // CodeMirror includes both edges. At a shared edge select the line
       // starting at the anchor, not the one ending there.
       const block = view.lineBlockAtHeight(Math.max(0, y));

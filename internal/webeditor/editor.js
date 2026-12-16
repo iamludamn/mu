@@ -180,6 +180,7 @@ export class NoteEditor {
       doc: raw, selection: {anchor: caret},
       extensions: [
         EditorView.contentAttributes.of({'aria-label': 'Note body', spellcheck: 'false'}),
+        EditorView.scrollMargins.of(view => ({top: view.documentPadding.top})),
         EditorView.lineWrapping, history(), drawSelection({cursorBlinkRate: 1000, drawRangeCursor: false}),
         ViewPlugin.define(view => this.outline = new Outline(view, rows => hooks.outlineChanged(this, rows))),
         windowCaret, textSelection, placeholder('Write your first line…'),

@@ -1,11 +1,18 @@
 /* Match the native writing viewport: paper margins stay put while the document scrolls. */
 .mu-editor-parent { container: mu-writing / inline-size }
-.mu-editor-parent .cm-scroller { margin-block: 36px 20px }
+.mu-editor-parent .cm-scroller { --mu-top-inset: 36px; margin-block: var(--mu-top-inset) 20px }
 .mu-editor-parent .cm-scroller .cm-content { padding: 0 16px 0 8px }
 .mu-editor-parent .cm-content > .cm-line { padding-inline: 0 }
 .mu-editor-parent .cm-content:not(:has(> .cm-line:only-child > br:only-child)) { padding-bottom: 96px }
-@container mu-writing (width < 600px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
-@media (height < 540px) { .mu-editor-parent .cm-scroller { margin-block: 20px 16px } }
+@container mu-writing (width < 600px) { .mu-editor-parent .cm-scroller { --mu-top-inset: 20px; margin-block: var(--mu-top-inset) 16px } }
+@media (height < 540px) { .mu-editor-parent .cm-scroller { --mu-top-inset: 20px; margin-block: var(--mu-top-inset) 16px } }
+
+/* Let text scroll through the Mac toolbar inset. The first line starts below the fade. */
+:root[data-window-controls] .mu-editor-parent .cm-scroller {
+  margin-top: 0;
+  mask-image: linear-gradient(transparent, black var(--mu-top-inset));
+}
+:root[data-window-controls] .mu-editor-parent .cm-scroller .cm-content { padding-top: var(--mu-top-inset) }
 
 .cm-editor .cm-content, .mu-review-block {
   --mu-code-key: #642d45; --mu-code-type: #504634;

@@ -241,8 +241,12 @@
   padding-block: 12px 8px;
 }
 .cm-line.mu-md-h2 {
-  padding-block: 8px 6px;
+  padding-block: 32px 8px;
 }
+/* Keep Markdown blank lines editable without adding a full row to heading gaps. */
+.mu-prose-line + .cm-line:has(> br:only-child):has(+ .mu-prose-line) { line-height: 16px }
+.cm-line:has(> br:only-child):has(+ .mu-md-h2) { line-height: 12px }
+.mu-md-h2 + .cm-line:has(> br:only-child) { line-height: 8px }
 .cm-line.mu-md-h3,
 .cm-line.mu-md-h4 {
   padding-block: 4px;

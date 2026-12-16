@@ -204,6 +204,12 @@ async function checkEditingGeometry(browser, origin) {
       await page.locator('.cm-line:last-child').click();
       await frame();
       const base = await rows();
+      assert.ok(await page.locator('.mu-md-h2').evaluate(el => {
+        const style = getComputedStyle(el);
+        const above = parseFloat(style.paddingTop) + el.previousElementSibling.offsetHeight;
+        const below = parseFloat(style.paddingBottom) + el.nextElementSibling.offsetHeight;
+        return above >= 2 * below && below > 0;
+      }), 'Section heading sits closer to its content than to the previous paragraph');
       await page.keyboard.press('ControlOrMeta+a');
       assert.deepEqual(await rows(), base, 'selecting across a link must not expand the URL');
       await page.locator('.cm-line:last-child').click();

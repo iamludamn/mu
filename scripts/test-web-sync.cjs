@@ -220,6 +220,11 @@ async function checkEditingGeometry(browser, origin) {
       assert.deepEqual(await rows(), base, 'selecting across a link must not expand the URL');
       await page.locator('.cm-line:last-child').click();
       const code = page.locator('.mu-md-inline-code');
+      assert.equal(await page.locator('.cm-content .mu-md-strong').first().evaluate(el => getComputedStyle(el).fontWeight), '600');
+      assert.ok(await code.evaluate(el => {
+        const style = getComputedStyle(el);
+        return style.fontFamily.includes('monospace') && style.backgroundColor === 'rgb(245, 245, 245)' && style.borderWidth === '0px';
+      }), 'Inline code uses a light background without a border');
       const point = await textPoint(code, 3);
       await page.mouse.click(...point);
       await frame();

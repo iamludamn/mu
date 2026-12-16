@@ -287,7 +287,7 @@ function measureTable(state, node, ctx, prior) {
       let lineWidth = 0
       for (const {text, classes} of content) {
         const mono = classes.includes('mu-md-inline-code')
-        ctx.font = (classes.includes('mu-md-em') ? 'italic ' : '') + (i === 0 || classes.includes('strong') ? '700 ' : '400 ') +
+        ctx.font = (classes.includes('mu-md-em') ? 'italic ' : '') + (classes.includes('mu-md-strong') ? '600 ' : i === 0 ? '700 ' : '400 ') +
           (mono ? '12.25px Menlo, monospace' : '14px "Mu Sans", "Mu Han", sans-serif')
         for (const [k, line] of text.split('\n').entries()) {
           if (k) { measured[j] = Math.max(measured[j], lineWidth); lineWidth = 0 }

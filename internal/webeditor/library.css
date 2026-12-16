@@ -166,6 +166,8 @@
   .mu-preview { mask-image: none }
 }
 .mu-preview :where(h4,p,blockquote,pre,ul,ol,table) { margin: 0 0 .65em }
+.mu-preview strong { font-weight: 600 }
+.mu-preview code { font-family: ui-monospace, Menlo, monospace; background: var(--mu-soft); border-radius: 3px; padding-inline: .2em }
 .mu-preview h4 { margin-bottom: .35em; font-size: 1em; font-weight: 600; color: var(--mu-ink) }
 .mu-preview :where(ol,ul) { padding-inline-start: 1.5em }
 .mu-preview li > p { margin-bottom: 0 }

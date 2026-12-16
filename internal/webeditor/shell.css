@@ -281,9 +281,18 @@ input[type="search"]::-webkit-search-cancel-button { filter: grayscale(1) }
 }
 :root[data-window-controls] .mu-note-nav {
   /* Electron reserves 16pt beyond the last traffic light in its overlay. */
+  border-bottom:0;
   --lights-end:calc(var(--mygo-titlebar-inset-left,92px) - 16px);
   height:max(34px,calc(var(--mygo-titlebar-height,50px) - 5px));
   padding:0 max(10px,var(--mygo-titlebar-inset-right,0px)) 4px max(10px,calc(var(--lights-end) - var(--sheet-left) + 6px));
+}
+:root[data-window-controls] .mu-note-nav :is(.mu-note-separator,.mu-note-title > span) { display:none }
+:root[data-window-controls] .mu-note-nav :is(.mu-icon-button,.mu-note-title):not(:hover,:focus-visible,[aria-expanded="true"]) {
+  color:#888;
+}
+:root[data-window-controls] .mu-note-nav .mu-note-title { width:30px; padding:0 }
+@media (hover:hover) {
+  :root[data-window-controls] .mu-note-nav:not(:hover,:focus-within) .mu-note-title:not([aria-expanded="true"]) svg { opacity:0 }
 }
 .mu-slide-over .mu-workspace {
   --outline-width:min(calc(264px * var(--mu-zoom)),calc(100% - 56px * var(--mu-zoom)));

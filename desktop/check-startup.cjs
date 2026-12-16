@@ -369,6 +369,9 @@ async function checkToolbar(win) {
   assert.deepEqual(await contents.executeJavaScript(`[...document.querySelectorAll('.mu-note-nav button')]
     .filter(el => el.checkVisibility()).map(el => el.getAttribute('aria-label'))`),
     ['Back to library', 'Switch notes', 'Open in browser', 'Share via Mu MCP', '事件流']);
+  assert.ok(await contents.executeJavaScript(`getComputedStyle(document.querySelector('.mu-note-nav')).borderBottomWidth === '0px' &&
+    !document.querySelector('.mu-note-separator').checkVisibility() &&
+    !document.querySelector('.mu-note-title > span').checkVisibility()`), 'Mac toolbar omits the divider and duplicate note title');
   await checkTitleBar(win, back.y);
   const expectedRadius = Number.parseInt(process.getSystemVersion(), 10) >= 26 ? 12 : 8;
   if (back.paperX !== 4 || back.paperY !== 4 || back.radius !== expectedRadius || back.scrollbar !== 'none') {

@@ -183,17 +183,16 @@
 .mu-md-task:checked::before { content: ''; width: 8px; height: 4px; border: solid var(--mu-surface); border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg) }
 .cm-line.mu-image-row { text-align: center; padding-block: 8px; line-height: 0 }
 .mu-md-image { max-width: min(100%, 700px); max-height: 320px; height: auto; vertical-align: middle; cursor: zoom-in }
-.cm-line.mu-table-row { font-size: 14px; line-height: 22px; text-align: start; color: var(--mu-ink); }
+.cm-line.mu-table-row { font-size: 14px; line-height: 22px; text-align: start; color: var(--mu-prose); }
 .cm-line.mu-table-row:not(.mu-table-separator) {
   display: flex; align-items: stretch;
-  border: solid var(--mu-line); border-width: 0 0 1px 1px;
+  border-bottom: var(--mu-table-rule);
 }
-.cm-line.mu-table-head { border-top-width: 1px !important; font-weight: 700 }
+.cm-line.mu-table-head { color: var(--mu-muted); font-weight: 700 }
 .mu-table-cell {
   display: inline-block; flex: none; min-width: 0;
   box-sizing: border-box; width: var(--mu-cell);
-  padding: 8px var(--mu-table-pad);
-  border-inline-end: 1px solid var(--mu-line);
+  padding: 9px var(--mu-table-pad);
   text-align: var(--mu-align);
   overflow-wrap: anywhere; white-space: pre-wrap;
 }

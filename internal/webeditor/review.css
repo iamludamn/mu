@@ -68,8 +68,8 @@
 .mu-review-block hr { margin-block: 12px; border: 0; border-top: 1px solid var(--mu-line) }
 .mu-review-block blockquote:not(.mu-quote-prose) { padding: 10px 16px; border: 1px solid var(--mu-line); border-radius: 9px }
 .mu-review-block table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 22px }
-.mu-review-block td { padding: 0; border: 1px solid var(--mu-line); vertical-align: top }
-.mu-review-block tr:first-child { font-weight: 700; color: var(--mu-ink) }
+.mu-review-block td { padding: 0; border-bottom: var(--mu-table-rule); vertical-align: top }
+.mu-review-block tr:first-child { font-weight: 700; color: var(--mu-muted) }
 .mu-review-block .mu-table-cell { display: block; width: auto; --mu-table-pad: min(1.25cqw, 12px) }
 .mu-review-code { padding-block: 12px; border: 1px solid var(--mu-line); border-radius: 6px }
 .mu-review-code .cm-line {

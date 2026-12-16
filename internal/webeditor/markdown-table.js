@@ -333,9 +333,9 @@ export function decorateTable(view, node, add, visibleFrom, visibleTo, cache) {
   const {rows, align, measured, runs, spaces} = cache.tables.get(node.from)
   if (!measured.length) return
   const selection = view.state.selection.main
-  const room = Math.max(1, view.contentDOM.clientWidth - 25)
+  const room = Math.max(1, view.contentDOM.clientWidth - 24)
   const pad = Math.min(12, room / measured.length / 6)
-  const fractions = fitColumns(measured, room, 2 * pad + 1)
+  const fractions = fitColumns(measured, room, 2 * pad)
   for (let i = 0; i < rows.length; i++) {
     const { line, start, cells } = rows[i]
     if (line.to < visibleFrom || line.from > visibleTo) continue

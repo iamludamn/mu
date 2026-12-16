@@ -179,10 +179,9 @@
 .mu-preview blockquote { padding-inline-start: .75em; border-inline-start: 2px solid var(--mu-border-strong) }
 .mu-preview pre { white-space: pre-wrap; color: var(--mu-prose); font: 11px/1.6 ui-monospace, monospace }
 .mu-preview table { border-collapse: collapse; font-size: .95em; width: 100% }
-.mu-preview tr:first-child { color: var(--mu-ink); font-weight: 600 }
-.mu-preview td { padding: 2px 0 }
+.mu-preview tr:first-child { color: var(--mu-muted); font-weight: 700 }
+.mu-preview td { padding: 2px 0; border-bottom: var(--mu-table-rule); vertical-align: top }
 .mu-preview td + td { padding-inline-start: .6em }
-.mu-preview tr + tr td { border-top: 1px solid var(--mu-line) }
 .mu-preview hr { margin: 1em 0; border: 0; border-top: 1px solid var(--mu-line) }
 .mu-preview img { max-width: 100%; max-height: 96px; border-radius: 4px }
 

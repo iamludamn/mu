@@ -197,6 +197,12 @@ async function checkEditingGeometry(browser, origin) {
     };
     const cells = page.locator('.mu-table-cell');
     await cells.nth(5).waitFor();
+    assert.ok(await page.locator('.mu-table-row:not(.mu-table-separator)').evaluateAll(rows => {
+      const [head, body] = rows.map(row => getComputedStyle(row));
+      return head.color !== body.color && Number(head.fontWeight) > Number(body.fontWeight) &&
+        rows.every(row => getComputedStyle(row).borderWidth === '0px 0px 1px' &&
+          [...row.querySelectorAll('.mu-table-cell')].every(cell => getComputedStyle(cell).borderWidth === '0px'));
+    }), 'Tables use a distinct header and only horizontal row rules');
     await page.evaluate(() => document.fonts.ready.then(() => true));
     const cdp = await page.context().newCDPSession(page);
     for (const scale of [1, 1.25]) {

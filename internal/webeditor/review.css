@@ -66,8 +66,8 @@
 .mu-review-block li::marker { color: var(--mu-muted) }
 .mu-review-task .mu-md-task { margin: 0 calc(1.5em - 15px) 0 -1.5em; font-size: inherit; cursor: default }
 .mu-review-block hr { margin-block: 12px; border: 0; border-top: 1px solid var(--mu-line) }
-.mu-review-block blockquote { padding: 10px 16px; border: 1px solid var(--mu-line) }
-.mu-review-block blockquote:not(.mu-quote-prose) { border-radius: 9px }
+.mu-review-block blockquote { padding: 10px 16px }
+.mu-review-block blockquote:not(.mu-quote-prose) { border: 1px solid var(--mu-line); border-radius: 9px }
 .mu-review-block table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 22px }
 .mu-review-block td { padding: 0; border: 1px solid var(--mu-line); vertical-align: top }
 .mu-review-block tr:first-child { font-weight: 700; color: var(--mu-ink) }

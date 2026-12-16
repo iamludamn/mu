@@ -106,13 +106,13 @@
 }
 .cm-line.mu-quote-first:not(.mu-quote-prose) { border-radius: 9px 9px 0 0; padding-top: 12px; background-clip: padding-box }
 .cm-line.mu-quote-last:not(.mu-quote-prose) { border-end-start-radius: 9px; border-end-end-radius: 9px; padding-bottom: 12px }
+.cm-line.mu-quote-prose { background: var(--mu-surface); text-align: start }
 .mu-editor-parent .cm-content > .mu-quote-prose {
   padding-inline: 16px;
-  border-inline: 1px solid var(--mu-line);
   line-height: 22px;
 }
-.mu-quote-prose.mu-quote-first { border-top: 1px solid var(--mu-line); padding-top: 10px }
-.mu-quote-prose.mu-quote-last { border-bottom: 1px solid var(--mu-line); padding-bottom: 10px }
+.mu-quote-prose.mu-quote-first { padding-top: 10px }
+.mu-quote-prose.mu-quote-last { padding-bottom: 10px }
 /* Keep the blank line editable while tightening the gap around a quote. */
 .cm-line:has(> br:only-child):has(+ .mu-quote-prose.mu-quote-first),
 .mu-quote-prose.mu-quote-last + .cm-line:has(> br:only-child) { line-height: 18px }

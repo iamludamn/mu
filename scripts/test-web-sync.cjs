@@ -125,11 +125,10 @@ async function checkDocumentBlocks(browser, origin) {
         const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
         return Math.abs(box.width - width) < 1 && lines.length > 1 &&
           lines.every(r => r.left - box.left >= 15 && box.right - r.right >= 15) &&
-          a.borderRadius === '0px' && b.borderRadius === '0px' &&
-          a.borderTopStyle === 'solid' && b.borderBottomStyle === 'solid' &&
-          a.borderBottomWidth === '0px' && b.borderTopWidth === '0px' &&
+          [a, b].every(style => style.textAlign === 'start' &&
+            style.backgroundColor === 'rgb(255, 255, 255)' && style.borderWidth === '0px') &&
           a.paddingTop === b.paddingBottom && parseFloat(a.paddingTop) > 0;
-      }, frame.width), 'Wrapped prose quote has inset text and a single square frame aligned with the HTML block');
+      }, frame.width), 'Wrapped prose quote is inset, left-aligned and borderless on white');
       const numbers = frames.nth(0).contentFrame();
       assert.equal(await numbers.locator('.bars progress').evaluate(el => el.position), .7);
       const metrics = await numbers.locator('.metrics').evaluate(el => ({

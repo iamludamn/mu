@@ -110,9 +110,9 @@
   background: var(--mu-surface);
   font: inherit;
   text-align: start;
-  color: rgb(from var(--mu-prose) r g b / 70%);
+  color: rgb(from var(--mu-prose) r g b / 60%);
 }
-.mu-quote-prose :is(.mu-md-strong, .mu-md-em) { color: rgb(from var(--mu-ink) r g b / 70%) }
+.mu-quote-prose :is(.mu-md-strong, .mu-md-em) { color: rgb(from var(--mu-ink) r g b / 60%) }
 .cm-line.mu-md-quote:is(.mu-md-list, .mu-list-cont, .mu-md-code, .mu-md-fence) { text-align: start }
 .mu-editor-parent .cm-content > .mu-md-list, .mu-editor-parent .cm-content > .mu-list-cont {
   padding-inline-start: min(50%, var(--mu-gutter));

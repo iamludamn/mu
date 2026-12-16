@@ -127,7 +127,7 @@ async function checkDocumentBlocks(browser, origin) {
           rows.every(row => {
             const style = getComputedStyle(row), box = row.getBoundingClientRect();
             return Math.abs(box.right - body.right) < 1 && style.font === getComputedStyle(prose).font &&
-              style.color.endsWith('/ 0.7)') && style.borderWidth === '0px' &&
+              style.color.endsWith('/ 0.6)') && style.borderWidth === '0px' &&
               style.backgroundColor === 'rgb(255, 255, 255)';
           });
       }), 'Wrapped quotes align with prose and use translucent text on white');

@@ -106,16 +106,13 @@
 }
 .cm-line.mu-quote-first:not(.mu-quote-prose) { border-radius: 9px 9px 0 0; padding-top: 12px; background-clip: padding-box }
 .cm-line.mu-quote-last:not(.mu-quote-prose) { border-end-start-radius: 9px; border-end-end-radius: 9px; padding-bottom: 12px }
-.cm-line.mu-quote-prose { background: var(--mu-surface); text-align: start }
-.mu-editor-parent .cm-content > .mu-quote-prose {
-  padding-inline: 16px;
-  line-height: 22px;
+.cm-line.mu-quote-prose {
+  background: var(--mu-surface);
+  font: inherit;
+  text-align: start;
+  color: rgb(from var(--mu-prose) r g b / 70%);
 }
-.mu-quote-prose.mu-quote-first { padding-top: 10px }
-.mu-quote-prose.mu-quote-last { padding-bottom: 10px }
-/* Keep the blank line editable while tightening the gap around a quote. */
-.cm-line:has(> br:only-child):has(+ .mu-quote-prose.mu-quote-first),
-.mu-quote-prose.mu-quote-last + .cm-line:has(> br:only-child) { line-height: 18px }
+.mu-quote-prose :is(.mu-md-strong, .mu-md-em) { color: rgb(from var(--mu-ink) r g b / 70%) }
 .cm-line.mu-md-quote:is(.mu-md-list, .mu-list-cont, .mu-md-code, .mu-md-fence) { text-align: start }
 .mu-editor-parent .cm-content > .mu-md-list, .mu-editor-parent .cm-content > .mu-list-cont {
   padding-inline-start: min(50%, var(--mu-gutter));
@@ -266,7 +263,7 @@
 .mu-editor-parent .cm-content { box-sizing: border-box }
 .mu-md-under { text-decoration: underline; text-underline-offset: 2px }
 /* MyGo leaves a 12px text inset at the right and wraps at a whole body-digit advance. */
-.mu-editor-parent .cm-content > .cm-line:not(.mu-md-quote,.mu-md-code,.mu-md-fence,.mu-table-row,.mu-md-rule,.mu-image-row) {
+.mu-editor-parent .cm-content > .cm-line:not(.mu-md-quote:not(.mu-quote-prose),.mu-md-code,.mu-md-fence,.mu-table-row,.mu-md-rule,.mu-image-row) {
   max-width: round(down, calc(100% - 12px), var(--mu-prose-digit));
 }
 @property --mu-prose-digit { syntax: '<length>'; inherits: true; initial-value: 10px }

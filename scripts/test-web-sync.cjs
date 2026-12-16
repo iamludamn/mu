@@ -103,7 +103,7 @@ async function checkDocumentBlocks(browser, origin) {
     await page.waitForFunction(() => document.activeElement?.matches('.cm-content'));
     const notes = groups.map(group => '```mu-html height=480\n<div class="flow">\n' + group + '\n</div>\n```');
     const caption = '> ' + '每一行列出执行方、处理逻辑和外部依赖。'.repeat(5) + '\n> 按行横读。';
-    await page.keyboard.insertText('Document blocks\n\n##### 执行方与依赖对照表\n\n' + caption + '\n\n' + notes.join('\n\n') + '\n');
+    await page.keyboard.insertText('Document blocks\n\n执行方与依赖对照表\n\n' + caption + '\n\n' + notes.join('\n\n') + '\n');
     await page.getByLabel('Note body').blur();
     const frames = page.locator('.mu-html-preview iframe');
     await frames.nth(2).contentFrame().locator('.columns').waitFor();
@@ -117,18 +117,20 @@ async function checkDocumentBlocks(browser, origin) {
       }
       const quote = page.locator('.mu-md-quote');
       assert.equal(await quote.count(), 2);
-      const frame = await frames.first().boundingBox();
-      assert.ok(await quote.evaluateAll(([first, last], width) => {
-        const a = getComputedStyle(first), b = getComputedStyle(last);
-        const box = first.getBoundingClientRect(), range = new Range();
-        range.selectNodeContents(first);
+      assert.ok(await quote.evaluateAll(rows => {
+        const prose = document.querySelector('.cm-line.mu-prose-line');
+        const body = prose.getBoundingClientRect();
+        const range = new Range();
+        range.selectNodeContents(rows[0]);
         const lines = [...range.getClientRects()].filter(rect => rect.width > 0);
-        return Math.abs(box.width - width) < 1 && lines.length > 1 &&
-          lines.every(r => r.left - box.left >= 15 && box.right - r.right >= 15) &&
-          [a, b].every(style => style.textAlign === 'start' &&
-            style.backgroundColor === 'rgb(255, 255, 255)' && style.borderWidth === '0px') &&
-          a.paddingTop === b.paddingBottom && parseFloat(a.paddingTop) > 0;
-      }, frame.width), 'Wrapped prose quote is inset, left-aligned and borderless on white');
+        return lines.length > 1 && lines.every(r => Math.abs(r.left - body.left) < 1) &&
+          rows.every(row => {
+            const style = getComputedStyle(row), box = row.getBoundingClientRect();
+            return Math.abs(box.right - body.right) < 1 && style.font === getComputedStyle(prose).font &&
+              style.color.endsWith('/ 0.7)') && style.borderWidth === '0px' &&
+              style.backgroundColor === 'rgb(255, 255, 255)';
+          });
+      }), 'Wrapped quotes align with prose and use translucent text on white');
       const numbers = frames.nth(0).contentFrame();
       assert.equal(await numbers.locator('.bars progress').evaluate(el => el.position), .7);
       const metrics = await numbers.locator('.metrics').evaluate(el => ({

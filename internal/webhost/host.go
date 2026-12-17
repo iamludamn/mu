@@ -30,11 +30,20 @@ import (
 var assets embed.FS
 
 type Host struct {
-	URL    string
-	server *http.Server
+	URL     string
+	server  *http.Server
+	cleanup func()
 }
 
 func Start(workspace *webworkspace.Workspace, address string) (*Host, error) {
+	return start(workspace, address, false)
+}
+
+func StartDesktop(workspace *webworkspace.Workspace, address string) (*Host, error) {
+	return start(workspace, address, true)
+}
+
+func start(workspace *webworkspace.Workspace, address string, desktop bool) (*Host, error) {
 	if _, err := fs.Stat(assets, "assets/client/app.js"); err != nil {
 		return nil, errors.New("browser client missing: run python3 scripts/build-web.py before building Mu")
 	}
@@ -50,7 +59,12 @@ func Start(workspace *webworkspace.Workspace, address string) (*Host, error) {
 	prefix := "/" + rand.Text() + "/"
 	files, _ := fs.Sub(assets, "assets/client")
 	server := &http.Server{Handler: routes(workspace, addr, prefix, files), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
-	h := &Host{"http://" + addr + prefix, server}
+	h := &Host{URL: "http://" + addr + prefix, server: server}
+	if desktop {
+		if err := h.enableLinks(workspace, addr, prefix); err != nil {
+			log.Print("Local MCP browser links unavailable")
+		}
+	}
 	go func() {
 		if err := server.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Print(err)
@@ -60,6 +74,9 @@ func Start(workspace *webworkspace.Workspace, address string) (*Host, error) {
 }
 
 func (h *Host) Close() {
+	if h.cleanup != nil {
+		h.cleanup()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := h.server.Shutdown(ctx); err != nil {

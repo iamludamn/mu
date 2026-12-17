@@ -40,7 +40,11 @@ func run(dir string, useProfileFolder bool, mode clientMode, listen string) erro
 		return err
 	}
 	defer workspace.Close()
-	host, err := webhost.Start(workspace, listen)
+	start := webhost.Start
+	if mode == desktopHelper {
+		start = webhost.StartDesktop
+	}
+	host, err := start(workspace, listen)
 	if err != nil {
 		return err
 	}
@@ -258,5 +262,7 @@ func runBridge() error {
 	if err != nil {
 		return err
 	}
-	return backend.RunBridge(context.Background(), client, &mcp.StdioTransport{})
+	return backend.RunBridge(context.Background(), client, &mcp.StdioTransport{}, func(ctx context.Context, path string) (string, error) {
+		return webhost.DesktopLink(ctx, profile.Directory, client.Endpoint, path)
+	})
 }

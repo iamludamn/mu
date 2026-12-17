@@ -2,10 +2,12 @@ package backend
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,13 +46,22 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 	defer cancel()
 	local, agent := mcp.NewInMemoryTransports()
 	done := make(chan error, 1)
-	go func() { done <- RunBridge(ctx, profile, local) }()
+	const path = "project/设计.md"
+	const address = "http://127.0.0.1:1234/open/example"
+	go func() {
+		done <- RunBridge(ctx, profile, local, func(_ context.Context, name string) (string, error) {
+			if name != path {
+				return "", errors.New("unavailable")
+			}
+			return address, nil
+		})
+	}()
 	s, err := skillClient(t).Connect(ctx, agent, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tools, err := s.ListTools(ctx, nil)
-	if err != nil || len(tools.Tools) != 9 {
+	if err != nil || len(tools.Tools) != 10 {
 		t.Fatalf("offline discovery: %v %v", tools, err)
 	}
 	checkPlainReplyTool(t, tools.Tools)
@@ -66,8 +77,14 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		if err != nil || result.IsError != fail {
 			t.Fatalf("%s: %v %v", name, result, err)
 		}
+		if !fail && (name == "read_note" || name == "write_note" || name == "get_note_link" || name == "get_timeline") {
+			if result.StructuredContent.(map[string]any)["browserUrl"] != address || !strings.Contains(result.Content[0].(*mcp.TextContent).Text, address) {
+				t.Fatal("missing browser link", name)
+			}
+		}
 	}
-	const path = "project/设计.md"
+	call("get_note_link", pathInput{Path: host.URL + "/app/#note=" + path}, false)
+	call("get_note_link", pathInput{Path: "missing.md"}, true)
 	call("list_notes", struct{}{}, true)
 	if os.Getenv("MU_CHROMIUM") != "" {
 		call("export_mu_html", exportInput{HTML: "<p>Preview offline</p>"}, false)
@@ -102,6 +119,7 @@ func TestBridgeDiscoversToolsOfflineAndRecovers(t *testing.T) {
 		}
 		refs = append(refs, collab.CommentRef{ID: id})
 	}
+	call("get_timeline", timelineInput{Path: link}, false)
 	timeline := callCollab[timelineResult](t, s, "get_timeline", timelineInput{Path: link})
 	batch := settleInput{Path: link, Revision: timeline.Revision, Comments: refs, Body: "**done**"}
 	summary := callCollab[commentResult](t, s, "settle_comments", batch)

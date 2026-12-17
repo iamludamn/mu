@@ -28,12 +28,15 @@ type revisionResult struct {
 	Revision string `json:"revision"`
 }
 
-// Keep the HTTP server and stdio bridge on identical tool names and input
-// schemas. A bridge can advertise tools before the remote host is reachable.
+// Use the same input schemas for shared HTTP and stdio tools. A bridge can advertise tools before the remote host is reachable.
 func addTool[In, Out any](s *mcp.Server, forward mcp.ToolHandler, tool *mcp.Tool, handler mcp.ToolHandlerFor[In, Out]) {
 	if forward == nil {
 		mcp.AddTool(s, tool, handler)
 		return
+	}
+	switch tool.Name {
+	case "read_note", "write_note", "get_timeline":
+		tool.Description += " " + browserHint
 	}
 	mcp.AddTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, _ In) (*mcp.CallToolResult, any, error) {
 		result, err := forward(ctx, req)
@@ -42,8 +45,12 @@ func addTool[In, Out any](s *mcp.Server, forward mcp.ToolHandler, tool *mcp.Tool
 }
 
 func (n *Notebook) toolServer(forward mcp.ToolHandler, endpoint string) *mcp.Server {
+	instructions := skillHint
+	if forward != nil {
+		instructions += " " + browserHint
+	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "mu", Version: "1.0.0"}, &mcp.ServerOptions{
-		Instructions: skillHint,
+		Instructions: instructions,
 		Capabilities: &mcp.ServerCapabilities{Extensions: map[string]any{skillsExtension: struct{}{}}},
 	})
 	addHTMLSkill(s)

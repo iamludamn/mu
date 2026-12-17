@@ -187,6 +187,10 @@ The first sync combines the local and cloud notes. While Mu is running, it check
 
 For the self-hosted Go server, the desktop helper also provides a **stdio** entry point. On macOS, configure the agent's MCP server named `mu` with command `/Applications/Mu.app/Contents/Resources/bin/mu-workspace` and the single argument `-mcp`. It uses Mu's `sync.json` and `sync.token`. The helper advertises tools locally, then connects to the configured remote MCP server on demand. It does not open the editor or lock the notes folder. The remote server must be reachable to read and write.
 
+With Mu running on the same Mac and using the matching sync profile, stdio adds `browserUrl` to successful `read_note`, `write_note` and `get_timeline` results when the local note is available. Agents are instructed to include a clickable link in their reply. Use `get_note_link` with a note path or Share URL to get a fresh link even when the remote server is offline. Remote operations still work if the desktop is closed.
+
+Open the link in a browser on this Mac within 15 minutes. It works once and expires when Mu closes. It redirects to **Open in Browser**, which grants access to the **whole workspace**. Keep both addresses private. The remote HTTP MCP server never issues these links.
+
 **Share** saves the note, syncs it, verifies the remote revision and copies a single link such as `https://notes.example.com/app/#note=projects/design.md`. Paste the link into an agent connected to the same notebook. Mu MCP accepts the link in `path` for both reading and editing. Writes still require the current revision from `read_note`.
 
 The link points to the current note at that path. It includes the notebook address and relative filename, carries no credentials and grants no access. To open it in a browser, [serve the web app at the notebook URL](docs/self-hosting.md#serve-the-browser-app-at-the-notebook-url) and connect the browser to the same notebook.

@@ -179,6 +179,22 @@ async function measure(page, url, directory, bodies, modifier) {
   console.log('PASS saved Markdown, IME commit and editing after reload');
 }
 
+async function checkMixedProse(page, url, directory) {
+  const lines = [
+    '中文段落保留两端对齐。'.repeat(8),
+    'OMD通过 `server/discover` 检查服务的 `capabilities.extensions["io.modelcontextprotocol/events"]`。',
+    '检查服务的 veryLongServiceIdentifierWithoutSpaces 取值。',
+    '检查服务的 https://example.test/events 地址。',
+  ];
+  await fs.writeFile(path.join(directory, 'wrap.md'), '# Wrap\n\n' + lines.join('\n\n'));
+  await page.goto(url + '#note=wrap.md');
+  const prose = page.locator('.cm-line.mu-prose-line');
+  await prose.filter({hasText: 'veryLongServiceIdentifierWithoutSpaces'}).waitFor();
+  const aligned = await prose.evaluateAll(rows => rows.map(row => getComputedStyle(row).textAlign === 'justify'));
+  assert.deepEqual(aligned, [true, false, false, false]);
+  console.log('PASS mixed Chinese prose alignment');
+}
+
 async function run() {
   const [binary, executablePath] = args.filter(arg => arg !== soundOption);
   if (!binary) throw new Error('Usage: node product.cjs /path/to/mdnote [/path/to/chromium]');
@@ -202,6 +218,7 @@ async function run() {
     console.log('Chromium', browser.version(), process.platform);
     const page = await browser.newPage({viewport: {width: 920, height: 740}, deviceScaleFactor: 1, reducedMotion: 'reduce'});
     await measure(page, url, directory, bodies, mac ? 'Meta' : 'Control');
+    await checkMixedProse(page, url, directory);
   } finally {
     if (browser) await browser.close();
     if (host?.pid && host.exitCode === null && host.signalCode === null) {

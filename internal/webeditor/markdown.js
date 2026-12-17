@@ -275,8 +275,10 @@ function presentation(options) {
           }
           if (name === 'Paragraph' && node.parent?.name === 'Document') {
             for (let n = Math.max(start.number, first); n <= Math.min(end.number, last); n++) {
-              const chinese = /\p{Script=Han}/u.test(state.doc.line(n).text)
-              lineStyle(n, chinese ? 'mu-prose-line mu-justify' : 'mu-prose-line')
+              // A long token wrapping as a unit can stretch a few Han glyphs across the row.
+              const text = state.doc.line(n).text
+              const justify = /\p{Script=Han}/u.test(text) && !/`|https?:\/\/|[!-~]{12,}/i.test(text)
+              lineStyle(n, justify ? 'mu-prose-line mu-justify' : 'mu-prose-line')
             }
           } else if (name === 'Blockquote') {
             const cls = isProseQuote(node) ? 'mu-md-quote mu-quote-prose' : 'mu-md-quote'
